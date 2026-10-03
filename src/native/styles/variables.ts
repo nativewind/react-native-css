@@ -92,6 +92,10 @@ export function varResolver(
       }
 
       renderGuards?.push(["n", name, variables[name]]);
+    } else {
+      // Guard the absence too, so an ancestor that later provides the variable
+      // replaces the :root / fallback value.
+      renderGuards?.push(["v", name, undefined]);
     }
 
     const rootValue = get(rootVariables(name));
