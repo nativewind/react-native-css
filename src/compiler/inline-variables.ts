@@ -386,6 +386,36 @@ function foldPart(
       type: "function",
       value: { name: part.value.name, arguments: nextArgs },
     };
+  } else if (part.type === "unresolved-color") {
+    const color = part.value;
+
+    switch (color.type) {
+      case "rgb":
+      case "hsl": {
+        const alpha = foldTokenList(color.alpha, vars, isFoldable);
+        return alpha
+          ? { type: "unresolved-color", value: { ...color, alpha } }
+          : part;
+      }
+      case "light-dark": {
+        const light = foldTokenList(color.light, vars, isFoldable);
+        const dark = foldTokenList(color.dark, vars, isFoldable);
+        if (!light && !dark) {
+          return part;
+        }
+
+        return {
+          type: "unresolved-color",
+          value: {
+            type: "light-dark",
+            light: light ?? color.light,
+            dark: dark ?? color.dark,
+          },
+        };
+      }
+      default:
+        color satisfies never;
+    }
   }
 
   return part;
