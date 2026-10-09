@@ -101,8 +101,7 @@ export function calculateProps(
   let writtenEdges = 0;
 
   const transforms: TransformRecord[] = [];
-  const pseudoElementVariables: Partial<Record<PseudoElement, InlineVariable>> =
-    {};
+  const pseudoElementScopes = new Map<PseudoElement, PseudoElementScope>();
 
   // css-variables-1 §3: a var() substitutes the element's computed custom property, so every rule's variables are assigned before any declaration resolves
   for (const rule of rules) {
@@ -113,15 +112,19 @@ export function calculateProps(
         Object.assign((inheritedVariables ??= { [VAR_SYMBOL]: true }), rule);
       }
     } else if (rule.v) {
-      // A pseudo-element's own variables shadow the element's, which it otherwise inherits
-      const variables: InlineVariable = rule.pe
-        ? (pseudoElementVariables[rule.pe] ??= Object.create(inlineVariables))
+      const declared = rule.pe
+        ? readPseudoElementScope(pseudoElementScopes, rule.pe).declared
         : inlineVariables;
 
       for (const variable of rule.v) {
-        variables[variable[0]] = variable[1];
+        declared[variable[0]] = variable[1];
       }
     }
+  }
+
+  // A pseudo-element's own variables shadow the element's, which it otherwise inherits
+  for (const { declared, resolved } of pseudoElementScopes.values()) {
+    Object.assign(resolved, inlineVariables, declared);
   }
 
   for (const rule of rules) {
@@ -186,7 +189,8 @@ export function calculateProps(
       applyDeclarations(
         get,
         rule.d,
-        (rule.pe && pseudoElementVariables[rule.pe]) ?? inlineVariables,
+        (rule.pe && pseudoElementScopes.get(rule.pe)?.resolved) ??
+          inlineVariables,
         inheritedVariables,
         transforms,
         guards,
@@ -419,6 +423,30 @@ function removeOverriddenSplitSides(
       guards,
     ),
   );
+}
+
+interface PseudoElementScope {
+  /** The variables the pseudo-element's own rules declare */
+  declared: InlineVariable;
+  /** What its declarations resolve against: the element's variables, then its own */
+  resolved: InlineVariable;
+}
+
+function readPseudoElementScope(
+  scopes: Map<PseudoElement, PseudoElementScope>,
+  pseudoElement: PseudoElement,
+): PseudoElementScope {
+  let scope = scopes.get(pseudoElement);
+
+  if (!scope) {
+    scope = {
+      declared: { [VAR_SYMBOL]: "inline" },
+      resolved: { [VAR_SYMBOL]: "inline" },
+    };
+    scopes.set(pseudoElement, scope);
+  }
+
+  return scope;
 }
 
 export function applyDeclarations(
