@@ -38,6 +38,7 @@ import type {
   UnresolvedColor,
 } from "lightningcss";
 
+import { narrowFontFamily } from "../utilities/font-family";
 import { toRNProperty } from "../utilities/property-names";
 import { isStyleFunction } from "../utilities/style-descriptor";
 import { NO_TEXT_SHADOW } from "../utilities/text-shadow";
@@ -1138,7 +1139,25 @@ export function parseUnparsedDeclaration(
       ]);
     }
   } else {
-    const value = parseUnparsed(declaration.value.value, builder, property);
+    let value = parseUnparsed(declaration.value.value, builder, property);
+
+    if (property === "font-family") {
+      // A stack LightningCSS could not type is still one family, so only a leading var() waits for render
+      const narrowing = narrowFontFamily(value);
+
+      switch (narrowing.kind) {
+        case "family":
+          value = narrowing.family;
+          break;
+        case "none":
+          value = undefined;
+          break;
+        case "deferred":
+          break;
+        default:
+          narrowing satisfies never;
+      }
+    }
 
     if (
       property === "experimental_backgroundImage" &&
