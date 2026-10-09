@@ -3,6 +3,7 @@ import { I18nManager } from "react-native";
 
 import type {
   InlineVariable,
+  PseudoElement,
   StyleDeclaration,
   StyleDescriptor,
   StyleRule,
@@ -100,6 +101,8 @@ export function calculateProps(
   let writtenEdges = 0;
 
   const transforms: TransformRecord[] = [];
+  const pseudoElementVariables: Partial<Record<PseudoElement, InlineVariable>> =
+    {};
 
   // css-variables-1 §3: a var() substitutes the element's computed custom property, so every rule's variables are assigned before any declaration resolves
   for (const rule of rules) {
@@ -110,8 +113,13 @@ export function calculateProps(
         Object.assign((inheritedVariables ??= { [VAR_SYMBOL]: true }), rule);
       }
     } else if (rule.v) {
+      // A pseudo-element's own variables shadow the element's, which it otherwise inherits
+      const variables: InlineVariable = rule.pe
+        ? (pseudoElementVariables[rule.pe] ??= Object.create(inlineVariables))
+        : inlineVariables;
+
       for (const variable of rule.v) {
-        inlineVariables[variable[0]] = variable[1];
+        variables[variable[0]] = variable[1];
       }
     }
   }
@@ -178,7 +186,7 @@ export function calculateProps(
       applyDeclarations(
         get,
         rule.d,
-        inlineVariables,
+        (rule.pe && pseudoElementVariables[rule.pe]) ?? inlineVariables,
         inheritedVariables,
         transforms,
         guards,
