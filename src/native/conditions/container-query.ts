@@ -57,14 +57,23 @@ export function guardContainers(
   }
 }
 
+// The ancestor compounds arrive outermost first; each resolves in the scope of the one inside it (Selectors 4 §16.1)
 export function testContainerQueries(
   queries: ContainerQuery[],
   inheritedContainers: ContainerContextValue,
   get: Getter,
 ) {
-  return queries.every((query) => {
-    return testContainerQuery(query, inheritedContainers, get);
-  });
+  let scope = inheritedContainers;
+
+  for (const query of [...queries].reverse()) {
+    if (!testContainerQuery(query, scope, get)) {
+      return false;
+    }
+
+    scope = scope[query.n ?? DEFAULT_CONTAINER_NAME]!.scope;
+  }
+
+  return true;
 }
 
 export function testContainerQuery(
