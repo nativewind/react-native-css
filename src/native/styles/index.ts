@@ -12,6 +12,7 @@ import {
   INTERACTION_FOCUS,
   INTERACTION_HOVER,
   INTERACTION_LAYOUT,
+  INTERACTION_TOUCH,
   type ComponentState,
   type Config,
 } from "../react/useNativeCss";
@@ -258,7 +259,10 @@ function applyInteractions(
     );
   }
 
-  if (interactions & INTERACTION_ACTIVE) {
+  if (
+    interactions & INTERACTION_ACTIVE ||
+    (interactions & INTERACTION_TOUCH && inline?.onPress)
+  ) {
     result.onPress = getInteractionHandler(
       weakKey,
       "onPress",
@@ -273,6 +277,23 @@ function applyInteractions(
       weakKey,
       "onPressOut",
       inline?.onPressOut,
+    );
+  } else if (interactions & INTERACTION_TOUCH) {
+    // Touch events bubble to every ancestor without a responder claim, so observing them leaves the subtree's gestures alone.
+    result.onTouchStart = getInteractionHandler(
+      weakKey,
+      "onTouchStart",
+      inline?.onTouchStart,
+    );
+    result.onTouchEnd = getInteractionHandler(
+      weakKey,
+      "onTouchEnd",
+      inline?.onTouchEnd,
+    );
+    result.onTouchCancel = getInteractionHandler(
+      weakKey,
+      "onTouchCancel",
+      inline?.onTouchCancel,
     );
   }
 

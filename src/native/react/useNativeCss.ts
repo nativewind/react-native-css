@@ -54,6 +54,8 @@ export const INTERACTION_FOCUS = 4;
 export const INTERACTION_LAYOUT = 8;
 /** Not an interaction: an inline direction made this element a variable provider. Kept here as every render already reads these */
 export const PROVIDES_DIRECTION = 16;
+/** A container that answers `:active` from the touches inside it, unless it handles presses itself */
+export const INTERACTION_TOUCH = 32;
 
 const defaultConfigs: Config[] = [
   { source: "className", target: "style", keepsProvider: false },

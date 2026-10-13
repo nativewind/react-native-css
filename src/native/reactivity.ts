@@ -725,6 +725,8 @@ function createReactivityState() {
 
     hoverFamily: weakFamily(() => observable(false)),
     activeFamily: weakFamily(() => observable<boolean>(false)),
+    /** A container's `:active` as its queries read it, apart from `activeFamily`, whose presence makes an element pressable */
+    containerActiveFamily: weakFamily(() => observable<boolean>(false)),
     focusFamily: weakFamily(() => observable<boolean>(false)),
 
     dimensions,
@@ -760,6 +762,7 @@ export const {
   observableBatch,
   hoverFamily,
   activeFamily,
+  containerActiveFamily,
   focusFamily,
   dimensions,
   vw,
