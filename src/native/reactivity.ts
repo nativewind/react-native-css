@@ -277,6 +277,12 @@ export function family<Key, Result = Key, Args extends any = void>(
       size() {
         return map.size;
       },
+      getOrInsert(key: Key, value: Result) {
+        if (!map.has(key)) {
+          map.set(key, value);
+        }
+        return map.get(key) as Result;
+      },
       clear() {
         return map.clear();
       },

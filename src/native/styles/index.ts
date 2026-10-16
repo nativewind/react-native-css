@@ -147,8 +147,17 @@ export const stylesFamily = family(
 
     const obs = observable((read) => calculateProps(read, sortedRules));
 
-    const unsubscribe = obs.unsubscribe;
+    const { get, unsubscribe } = obs;
     return Object.assign(obs, {
+      get: (effect?: Effect) => {
+        const wasUnobserved = obs.observers.size === 0;
+        const value = get(effect);
+        // React runs an element's effects again after cleaning them up (StrictMode, a re-shown <Activity>), so the entry it holds comes back
+        if (effect && wasUnobserved) {
+          stylesFamily.getOrInsert(hash, obs);
+        }
+        return value;
+      },
       unsubscribe: (effect: Effect) => {
         unsubscribe(effect);
         if (obs.observers.size === 0) {
