@@ -95,8 +95,6 @@ export const config: Config = { source: "a", target: "a", nativeStyleMapping: un
 export const effect: Effect = {
   observers: new Set(),
   run() {},
-  dependencies: undefined,
-  snapshots: undefined,
 };
 `;
 

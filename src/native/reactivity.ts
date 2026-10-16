@@ -15,10 +15,6 @@ import type { ReducedMotionPreference } from "../runtime.types";
 export type Effect = {
   observers: Set<Observable<any, any>>;
   run(): void;
-  /** Dependencies recorded by the last cleanupEffect() */
-  dependencies?: Observable<any, any>[] | undefined;
-  /** Dependency values recorded by the last cleanupEffect() */
-  snapshots?: [Observable<any, any>, unknown][] | undefined;
 };
 
 export type Observable<Value, Arg = Value> = {
@@ -177,26 +173,11 @@ export function observable<Value, Arg = Value>(
 
 export function cleanupEffect(effect: Effect) {
   if (!effect) return;
-  const dependencies = (effect.dependencies = Array.from(effect.observers));
-  // Snapshot before detaching so computed observables return cached values
-  effect.snapshots = dependencies.map(
-    (observable) =>
-      [observable, observable.get()] as [Observable<any, any>, unknown],
-  );
+  const dependencies = Array.from(effect.observers);
   effect.observers.clear();
   for (const dep of dependencies) {
     dep.unsubscribe(effect);
   }
-}
-
-/** Whether any of the effect's dependencies changed since cleanupEffect() */
-export function hasChangedDependencies(effect: Effect): boolean {
-  const snapshots = effect.snapshots;
-  if (!snapshots) return false;
-  for (const [observable, value] of snapshots) {
-    if (!Object.is(observable.get(), value)) return true;
-  }
-  return false;
 }
 
 export function batch(update: () => void) {
@@ -230,6 +211,21 @@ export function recordReads(): { read: Getter; reads: RenderReads } {
     },
     reads,
   };
+}
+
+/** Whether two passes read the same observables, whatever their versions */
+export function readSameObservables(left: RenderReads, right: RenderReads) {
+  const leftObservables = new Set(left.map(([observable]) => observable));
+  const rightObservables = new Set(right.map(([observable]) => observable));
+  if (leftObservables.size !== rightObservables.size) {
+    return false;
+  }
+  for (const observable of leftObservables) {
+    if (!rightObservables.has(observable)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Make `effect` observe exactly what a committed render read, answering whether any of it moved since */
