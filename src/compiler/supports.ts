@@ -1,4 +1,9 @@
-import type { SupportsCondition } from "lightningcss";
+import type { Rule, SupportsCondition, SupportsRule } from "lightningcss";
+
+// The compiler keeps or drops an @supports block at build time, so its rules apply unconditionally or not at all
+export function rulesTheCompilerKeeps(rule: SupportsRule): Rule[] {
+  return supportsConditionValid(rule.condition) ? rule.rules : [];
+}
 
 export function supportsConditionValid(condition: SupportsCondition): boolean {
   if (condition.type === "and") {
