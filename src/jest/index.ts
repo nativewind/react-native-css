@@ -1,12 +1,9 @@
-import { Appearance, Dimensions } from "react-native";
-
 import { inspect } from "node:util";
 
 import { compile, type CompilerOptions } from "react-native-css/compiler";
 import { StyleCollection } from "react-native-css/native";
-import { resetVariableRegistries } from "react-native-css/native-internal";
 
-import { colorScheme, dimensions } from "../native/reactivity";
+import { resetBetweenTests } from "./reset";
 
 declare global {
   /* eslint-disable @typescript-eslint/no-namespace */
@@ -19,15 +16,7 @@ declare global {
 
 export const testID = "react-native-css";
 
-beforeEach(() => {
-  StyleCollection.styles.clear();
-  resetVariableRegistries();
-  dimensions.set(Dimensions.get("window"));
-  Appearance.setColorScheme(
-    "unspecified" as Parameters<typeof Appearance.setColorScheme>[0],
-  );
-  colorScheme.set(null);
-});
+beforeEach(resetBetweenTests);
 
 const debugDefault = Boolean(
   process.env.REACT_NATIVE_CSS_TEST_DEBUG &&
