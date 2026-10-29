@@ -4,6 +4,7 @@ import type {
   KeyframesRule,
 } from "lightningcss";
 
+import { timingFunctionValue } from "../utilities/style-descriptor";
 import type { StyleDescriptor } from "./compiler.types";
 import { parseDeclaration } from "./declarations";
 import type { StylesheetBuilder } from "./stylesheet";
@@ -44,10 +45,7 @@ export function parseEasingFunction(
 ): StyleDescriptor {
   const easingFn = parseEasingFunctionList(value);
 
-  if (easingFn.length === 1) {
-    return easingFn[0];
-  }
-  return easingFn;
+  return timingFunctionValue(easingFn);
 }
 
 export function extractKeyFrames(
