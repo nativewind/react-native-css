@@ -123,17 +123,7 @@ const VALUE_CENSUS: Record<ValueKind, readonly Shape[]> = {
     { property: "margin-top", value: "-4px" },
     { property: "width", value: "1rem" },
   ],
-  "angle": [
-    {
-      property: "rotate",
-      value: "45deg",
-      knownDivergence: {
-        kept: { transform: [{ rotate: "45deg" }] },
-        openDefect:
-          "the runtime keeps `rotate`, where the compiler writes rotateZ; #389 writes rotateZ on both",
-      },
-    },
-  ],
+  "angle": [{ property: "rotate", value: "45deg" }],
   "function": [
     { property: "width", value: "calc(10px + 2px)" },
     { property: "transform", value: "translateX(10px)" },
