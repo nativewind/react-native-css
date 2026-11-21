@@ -293,15 +293,6 @@ describe("a registered property", () => {
     expect(foldedValue(sheet, "b", "width")).toBe(20);
   });
 
-  test("an undeclared property folds to its initial value", () => {
-    const sheet = compile(
-      `@property --x { syntax: "*"; inherits: false; initial-value: 10px; }
-       .b { width: var(--x); }`,
-    ).stylesheet();
-
-    expect(foldedValue(sheet, "b", "width")).toBe(10);
-  });
-
   test("a typed initial value is left to the runtime", () => {
     const sheet = compile(
       `@property --x { syntax: "<length>"; inherits: false; initial-value: 10px; }

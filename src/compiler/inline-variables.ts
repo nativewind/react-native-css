@@ -335,7 +335,6 @@ function collectVariableScope(
   nonInheriting: ReadonlySet<string>,
 ): VariableScope {
   const declared = new Map<string, CustomDeclaration[]>();
-  const initialValues = new Map<string, TokenOrValue[]>();
 
   const annotateBlock = (block: DeclarationBlock, ruleScope: RuleScope) => {
     for (const declaration of declarationsOf(block)) {
@@ -395,14 +394,6 @@ function collectVariableScope(
           annotateRule(child, ruleScope);
         }
         return;
-      case "property":
-        if (
-          rule.value.initialValue?.type === "token-list" &&
-          !ruleScope.conditional
-        ) {
-          initialValues.set(rule.value.name, rule.value.initialValue.value);
-        }
-        return;
       default:
         return;
     }
@@ -432,21 +423,14 @@ function collectVariableScope(
     }
   }
 
-  // Where nothing declares a registered property, every element holds its initial value (css-properties-values-api-1 §3.3)
-  for (const [name, initialValue] of initialValues) {
-    if (declared.has(name) || exclude.includes(name)) continue;
-
-    scope.vars.set(name, { value: [...initialValue, VALUE_SEPARATOR] });
-    scope.universalNames.add(name);
-  }
-
   // A non-inheriting property has one value on every element only when universal rules are all that declare it
   const runtimeVariables = new Set(
     Array.from(nonInheriting).filter((name) => {
       const declarations = declared.get(name);
-      return declarations
-        ? declarations.some(({ reach }) => reach !== "every-element")
-        : !scope.vars.has(name);
+      return (
+        declarations === undefined ||
+        declarations.some(({ reach }) => reach !== "every-element")
+      );
     }),
   );
 
