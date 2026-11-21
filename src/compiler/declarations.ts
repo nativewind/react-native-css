@@ -1142,21 +1142,6 @@ function isSoleInitial(tokens: TokenOrValue[]) {
   );
 }
 
-function isRatioGroup(
-  group: readonly unknown[],
-): group is [number, "/", number] {
-  return (
-    group.length === 3 &&
-    typeof group[0] === "number" &&
-    group[1] === "/" &&
-    typeof group[2] === "number"
-  );
-}
-
-function ratioDescriptor(width: number, height: number): StyleDescriptor {
-  return width === height ? 1 : `${width}/${height}`;
-}
-
 export function reduceParseUnparsed(
   tokenOrValues: TokenOrValue[],
   builder: StylesheetBuilder,
@@ -1203,8 +1188,17 @@ export function reduceParseUnparsed(
       } else {
         return [[first]];
       }
-    } else if (isRatioGroup(group)) {
-      return [[ratioDescriptor(group[0], group[2])]];
+    } else if (
+      // This is a special case for <ratio> values
+      group.includes("/") &&
+      group.every((item) =>
+        typeof item === "string" && item === "/"
+          ? item
+          : typeof item === "number",
+      )
+    ) {
+      // eslint-disable-next-line @typescript-eslint/no-base-to-string
+      return [[group.join(" ")]];
     } else {
       return [group];
     }
@@ -2662,7 +2656,12 @@ export function parseAspectRatio({
   } else if (value.auto) {
     return "auto";
   } else {
-    return ratioDescriptor(...value.ratio);
+    const [width, height] = value.ratio;
+    if (width === height) {
+      return 1;
+    } else {
+      return `${width}/${height}`;
+    }
   }
 }
 

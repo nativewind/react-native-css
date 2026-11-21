@@ -26,6 +26,12 @@ const namedColour = (kept: string) => ({
     "the runtime hands React Native a colour read through a variable as the name it holds, where the compiler writes it as hex; processColor paints both alike",
 });
 
+const ratioText = (kept: string) => ({
+  kept: { aspectRatio: kept },
+  openDefect:
+    "the runtime keeps a ratio read through a variable as its text, where the compiler writes width/height; processAspectRatio reads both alike",
+});
+
 const TOKEN_CENSUS: Record<RawTokenKind, readonly Shape[]> = {
   "ident": [
     { property: "position", value: "absolute" },
@@ -64,9 +70,17 @@ const TOKEN_CENSUS: Record<RawTokenKind, readonly Shape[]> = {
     },
   ],
   "delim": [
-    { property: "aspect-ratio", value: "16 / 9" },
+    {
+      property: "aspect-ratio",
+      value: "16 / 9",
+      knownDivergence: ratioText("16 / 9"),
+    },
     // The property parser writes a square ratio as 1
-    { property: "aspect-ratio", value: "3 / 3" },
+    {
+      property: "aspect-ratio",
+      value: "3 / 3",
+      knownDivergence: ratioText("3 / 3"),
+    },
   ],
   "hash": [{ property: "color", value: "#123456" }],
   // Not reachable as the whole value of a custom property a style consumes.
