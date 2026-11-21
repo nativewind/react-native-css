@@ -86,7 +86,6 @@ test("a property registered with inherits: false resolves at runtime", () => {
 test("a registered initial value applies where nothing declares the property", () => {
   registerCSS(`
     @property --initial-a { syntax: "*"; inherits: false; initial-value: 10px; }
-    @supports (display: grid) { *, ::before { --initial-a: 20px; } }
     .a { width: var(--initial-a); }
   `);
 

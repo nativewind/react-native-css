@@ -9,7 +9,6 @@ import type {
 } from "lightningcss";
 
 import type { UniqueVarInfo } from "./compiler.types";
-import { rulesTheCompilerKeeps } from "./supports";
 
 // A custom property is scoped to the elements its rule matches (css-variables-1 §2), so a value folds only where every matching element provably holds it
 export function inlineVariables(
@@ -17,8 +16,6 @@ export function inlineVariables(
   exclude: readonly string[],
   nonInheriting: ReadonlySet<string>,
 ) {
-  emptyDroppedSupportsBlocks(stylesheet.rules);
-
   const scope = collectVariableScope(stylesheet, exclude, nonInheriting);
 
   for (const name of [...scope.vars.keys()]) {
@@ -101,28 +98,6 @@ function forEachDeclarationBlock(
       case "layer-block":
       case "container":
         forEachDeclarationBlock(rule.value.rules, visit);
-        break;
-    }
-  }
-}
-
-// A block the compiler drops never applies, so it is emptied before anything counts what it declares or reads
-function emptyDroppedSupportsBlocks(rules: Rule[]): void {
-  for (const rule of rules) {
-    switch (rule.type) {
-      case "supports":
-        rule.value.rules = rulesTheCompilerKeeps(rule.value);
-        emptyDroppedSupportsBlocks(rule.value.rules);
-        break;
-      case "style":
-        emptyDroppedSupportsBlocks(rule.value.rules ?? []);
-        break;
-      case "media":
-      case "layer-block":
-      case "container":
-        emptyDroppedSupportsBlocks(rule.value.rules);
-        break;
-      default:
         break;
     }
   }
@@ -414,7 +389,6 @@ function collectVariableScope(
           });
         }
         return;
-      // Every @supports block the compiler drops is empty by now, so the ones left apply unconditionally
       case "supports":
       case "layer-block":
         for (const child of rule.value.rules) {

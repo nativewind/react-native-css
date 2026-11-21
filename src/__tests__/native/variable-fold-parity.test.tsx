@@ -243,13 +243,6 @@ test.each([
     "a b",
   ],
   [
-    "a registered initial value beside a fallback block the compiler drops",
-    `@property --scope-c { syntax: "*"; inherits: false; initial-value: 10px; }
-     @supports (display: grid) { *, ::before { --scope-c: 20px; } }
-     .a { width: var(--scope-c); }`,
-    "a",
-  ],
-  [
     "a declaration inside an @supports block the compiler keeps",
     `@supports (color: color-mix(in lab, red, red)) { :root { --scope-d: 10px; } }
      .a { width: var(--scope-d); }`,

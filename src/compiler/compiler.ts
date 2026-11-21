@@ -39,7 +39,7 @@ import { extractKeyFrames } from "./keyframes";
 import { lightningcssLoader } from "./lightningcss-loader";
 import { parseMediaQuery } from "./media-query";
 import { StylesheetBuilder } from "./stylesheet";
-import { rulesTheCompilerKeeps, supportsConditionValid } from "./supports";
+import { supportsConditionValid } from "./supports";
 
 const defaultLogger = debug("react-native-css:compiler");
 
@@ -343,8 +343,10 @@ function extractRule(
       }
       break;
     case "supports":
-      for (const supportedRule of rulesTheCompilerKeeps(rule.value)) {
-        extractRule(supportedRule, builder, mapping);
+      if (supportsConditionValid(rule.value.condition)) {
+        for (const layerRule of rule.value.rules) {
+          extractRule(layerRule, builder, mapping);
+        }
       }
       break;
     case "property":

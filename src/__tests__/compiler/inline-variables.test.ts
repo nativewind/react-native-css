@@ -258,43 +258,6 @@ describe("@supports is decided when the stylesheet compiles", () => {
 
     expect(foldedValue(sheet, "child", "width")).toBe(10);
   });
-
-  test("a dropped block's declarations do not apply", () => {
-    const sheet = compile(
-      `@supports (display: grid) { :root { --x: 10px; } }
-       .child { width: var(--x); }`,
-    ).stylesheet();
-
-    expect(foldedValue(sheet, "child", "width")).toBeUndefined();
-  });
-
-  test("a dropped block's read keeps no declaration", () => {
-    const sheet = compile(
-      `.a { --x: 10px; height: 1px; }
-       @supports (display: grid) { .b { width: var(--x); } }`,
-    ).stylesheet();
-
-    expect(declaredValue(sheet, "a", "x")).toBeUndefined();
-  });
-
-  test("a dropped block nested in a rule keeps no declaration", () => {
-    const sheet = compile(
-      `.a { --x: 10px; height: 1px; }
-       .b { height: 2px; @supports (display: grid) { width: var(--x); } }`,
-    ).stylesheet();
-
-    expect(declaredValue(sheet, "a", "x")).toBeUndefined();
-  });
-
-  test("a dropped block's declaration is not a second definition", () => {
-    const sheet = compile(
-      `@supports (display: grid) { :root { --x: 20px; } }
-       :root { --x: 10px; }
-       .child { width: var(--x); }`,
-    ).stylesheet();
-
-    expect(foldedValue(sheet, "child", "width")).toBe(10);
-  });
 });
 
 describe("a registered property", () => {
@@ -333,19 +296,6 @@ describe("a registered property", () => {
   test("an undeclared property folds to its initial value", () => {
     const sheet = compile(
       `@property --x { syntax: "*"; inherits: false; initial-value: 10px; }
-       .b { width: var(--x); }`,
-    ).stylesheet();
-
-    expect(foldedValue(sheet, "b", "width")).toBe(10);
-  });
-
-  test("the initial value wins over a fallback block the compiler drops", () => {
-    // Tailwind's shape: the fallback serves browsers without @property, and the compiler drops it
-    const sheet = compile(
-      `@property --x { syntax: "*"; inherits: false; initial-value: 10px; }
-       @supports ((-webkit-hyphens: none) and (not (margin-trim: inline))) {
-         *, ::before, ::after, ::backdrop { --x: 20px; }
-       }
        .b { width: var(--x); }`,
     ).stylesheet();
 
