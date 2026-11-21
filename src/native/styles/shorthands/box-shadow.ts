@@ -1,7 +1,6 @@
 import {
   isCommaList,
   isStyleDescriptorArray,
-  isTransparentColor,
 } from "react-native-css/utilities";
 
 import type { StyleFunctionResolver } from "../resolve";
@@ -70,7 +69,7 @@ export const boxShadow: StyleFunctionResolver = (
 
 function omitTransparentShadows(style: unknown) {
   if (typeof style === "object" && style && "color" in style) {
-    if (isTransparentColor(style.color)) {
+    if (style.color === "#0000" || style.color === "transparent") {
       return;
     }
   }

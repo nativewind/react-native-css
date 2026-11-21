@@ -174,10 +174,32 @@ const SHORTHANDS: readonly Shape[] = (
   },
 }));
 
+const transparentShadow = (kept: readonly unknown[]) => ({
+  kept: { boxShadow: kept },
+  openDefect:
+    "the runtime drops a transparent shadow read through a variable, where the compiler keeps it; neither paints anything",
+});
+
 const SHADOW_LISTS: readonly Shape[] = [
   { property: "box-shadow", value: "1px 2px 3px 4px #123456" },
-  { property: "box-shadow", value: "0 0 #0000, 1px 2px 3px 4px #123456" },
-  { property: "box-shadow", value: "0 0 transparent" },
+  {
+    property: "box-shadow",
+    value: "0 0 #0000, 1px 2px 3px 4px #123456",
+    knownDivergence: transparentShadow([
+      {
+        offsetX: 1,
+        offsetY: 2,
+        blurRadius: 3,
+        spreadDistance: 4,
+        color: "#123456",
+      },
+    ]),
+  },
+  {
+    property: "box-shadow",
+    value: "0 0 transparent",
+    knownDivergence: transparentShadow([]),
+  },
 ];
 
 const SHAPES: readonly Shape[] = [

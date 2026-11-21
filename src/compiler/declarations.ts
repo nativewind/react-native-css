@@ -36,7 +36,7 @@ import type {
   UnresolvedColor,
 } from "lightningcss";
 
-import { isStyleFunction, isTransparentColor } from "../utilities";
+import { isStyleFunction } from "../utilities";
 import { isMappingProperty } from "./atRules";
 import type {
   StyleDescriptor,
@@ -2531,18 +2531,11 @@ export function parseBoxShadow(
   { value }: DeclarationType<"box-shadow">,
   builder: StylesheetBuilder,
 ) {
-  const shadows = value
-    .map((shadow) => ({ shadow, color: parseColor(shadow.color, builder) }))
-    .filter(({ color }) => !isTransparentColor(color));
-
-  // A transparent shadow paints nothing, so it is dropped as the runtime drops one it reads from a variable
-  if (shadows.length === 0 && value.length > 0) {
-    builder.addDescriptor("box-shadow", [{}, "boxShadow", [], 1]);
-    return;
-  }
-
-  for (const [index, { shadow, color }] of shadows.entries()) {
-    builder.addDescriptor(`&.boxShadow.[${index}].color`, color);
+  for (const [index, shadow] of value.entries()) {
+    builder.addDescriptor(
+      `&.boxShadow.[${index}].color`,
+      parseColor(shadow.color, builder),
+    );
     builder.addDescriptor(
       `&.boxShadow.[${index}].offsetX`,
       parseLength(shadow.xOffset, builder),
