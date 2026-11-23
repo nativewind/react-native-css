@@ -383,6 +383,12 @@ function extractRule(
 
       const declarationBlock = value.declarations;
       if (declarationBlock) {
+        mapping = {
+          ...mapping,
+          ...parsePropDeclarations(declarationBlock.declarations),
+          ...parsePropDeclarations(declarationBlock.importantDeclarations),
+        };
+
         if (declarationBlock.declarations?.length) {
           builder.newNestedRule({ mapping });
           for (const declaration of declarationBlock.declarations) {
