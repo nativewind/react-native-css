@@ -97,4 +97,35 @@ describe("vite resolver", () => {
       expect.objectContaining({ name: "react-native-css" }),
     ]);
   });
+
+  it("registers the resolveId hook with Rolldown on Vite 8", async () => {
+    const { plugin } = setup();
+
+    // Vite 8's shim for esbuild plugins throws on `build.resolve`
+    const config = (
+      plugin.config as unknown as (this: unknown) => {
+        optimizeDeps: {
+          esbuildOptions?: unknown;
+          rolldownOptions: { plugins: { name: string; resolveId: unknown }[] };
+        };
+      }
+    ).call({ meta: { rolldownVersion: "1.0.0" } });
+
+    expect(config.optimizeDeps.esbuildOptions).toBeUndefined();
+    expect(config.optimizeDeps.rolldownOptions.plugins).toHaveLength(1);
+
+    const rolldownResolveId = config.optimizeDeps.rolldownOptions.plugins[0]
+      ?.resolveId as ResolveIdHook;
+    const resolve = jest.fn().mockResolvedValue({ id: "/resolved/components" });
+
+    await rolldownResolveId.call({ resolve }, "react-native", appFile, {});
+    await rolldownResolveId.call({ resolve }, "react-native", ownFile, {});
+
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(resolve).toHaveBeenCalledWith(
+      "react-native-css/components",
+      appFile,
+      expect.objectContaining({ skipSelf: true }),
+    );
+  });
 });

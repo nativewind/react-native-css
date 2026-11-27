@@ -1,6 +1,6 @@
 import { sep } from "node:path";
 
-import type { Plugin } from "vite";
+import type { Plugin, Rollup } from "vite";
 
 /**
  * The specifier `vite-plugin-rnw` and most React Native Web setups alias
@@ -71,6 +71,23 @@ export function reactNativeCSS(): Plugin {
     enforce: "pre",
 
     config() {
+      /**
+       * Vite 8 pre-bundles with Rolldown, which runs Rollup-style `resolveId`
+       * hooks. Its shim for esbuild plugins throws on `build.resolve`, which
+       * fails dependency optimization outright, so register the hook itself.
+       */
+      const meta = (this as { meta?: { rolldownVersion?: string } } | undefined)
+        ?.meta;
+      if (meta?.rolldownVersion) {
+        return {
+          optimizeDeps: {
+            rolldownOptions: {
+              plugins: [{ name: ESBUILD_PLUGIN_NAME, resolveId }],
+            },
+          },
+        } as never;
+      }
+
       return {
         optimizeDeps: {
           /**
@@ -105,18 +122,25 @@ export function reactNativeCSS(): Plugin {
       };
     },
 
-    async resolveId(source, importer, options) {
-      if (!REACT_NATIVE_SPECIFIER.test(source)) {
-        return null;
-      }
-
-      if (isFromThisModule(importer)) {
-        return null;
-      }
-
-      return this.resolve(COMPONENTS, importer, { ...options, skipSelf: true });
-    },
+    resolveId,
   };
+}
+
+async function resolveId(
+  this: Pick<Rollup.PluginContext, "resolve">,
+  source: string,
+  importer: string | undefined,
+  options: Parameters<Rollup.PluginContext["resolve"]>[2],
+) {
+  if (!REACT_NATIVE_SPECIFIER.test(source)) {
+    return null;
+  }
+
+  if (isFromThisModule(importer)) {
+    return null;
+  }
+
+  return this.resolve(COMPONENTS, importer, { ...options, skipSelf: true });
 }
 
 export default reactNativeCSS;
