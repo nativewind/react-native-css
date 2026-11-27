@@ -51,3 +51,11 @@ await test("Node ESM Babel default remains callable and rewrites imports", async
   );
   assert.match(result.code, /react-native-css\/components/);
 });
+
+await test("Node ESM Vite uses the CommonJS plugin", async () => {
+  const esm = await import("react-native-css/vite");
+  const commonjs = require("react-native-css/vite");
+  assert.equal(esm.reactNativeCSS, commonjs.reactNativeCSS);
+  assert.equal(esm.default, commonjs.reactNativeCSS);
+  assert.equal(esm.reactNativeCSS().name, "react-native-css");
+});

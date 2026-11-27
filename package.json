@@ -137,7 +137,7 @@
       "source": "./src/vite/index.ts",
       "import": {
         "types": "./dist/typescript/module/src/vite/index.d.ts",
-        "default": "./dist/module/vite/index.js"
+        "default": "./node/vite.mjs"
       },
       "require": {
         "types": "./dist/typescript/commonjs/src/vite/index.d.ts",

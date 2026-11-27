@@ -60,6 +60,29 @@ describe("vite resolver", () => {
     expect(resolve).not.toHaveBeenCalled();
   });
 
+  it("does not redirect imports from this package's own source", async () => {
+    const { resolve, call } = setup();
+
+    const ownSource = resolvePath(__dirname, "../../components/View.tsx");
+
+    await expect(call("react-native", ownSource)).resolves.toBeNull();
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("redirects an app inside a folder named react-native-css", async () => {
+    const { resolve, call } = setup();
+
+    const nestedApp = resolvePath("/work/react-native-css/app/src/App.tsx");
+
+    await call("react-native", nestedApp);
+
+    expect(resolve).toHaveBeenCalledWith(
+      "react-native-css/components",
+      nestedApp,
+      expect.objectContaining({ skipSelf: true }),
+    );
+  });
+
   it("strips Vite's query suffix before checking the importer", async () => {
     const { resolve, call } = setup();
 
