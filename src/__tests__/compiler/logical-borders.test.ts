@@ -109,6 +109,20 @@ describe("logical border styles", () => {
     });
   });
 
+  // Every Tailwind `border-x-*` / `border-y-*` width utility writes these through `--tw-border-style`
+  test.each([
+    "border-inline-style",
+    "border-inline-start-style",
+    "border-inline-end-style",
+    "border-block-style",
+    "border-block-start-style",
+    "border-block-end-style",
+  ])("%s: var() is dropped without warning", (property) => {
+    const { rule, warnings } = getRule(`${property}: var(--tw-border-style);`);
+    expect(rule).toBeUndefined();
+    expect(warnings).toStrictEqual({});
+  });
+
   test("border-inline shorthand with a dashed style warns", () => {
     const { warnings } = getRule("border-inline: 2px dashed red;");
     expect(warnings).toStrictEqual({
@@ -129,14 +143,14 @@ describe("a two-edge logical property via var() compiles to a runtime call", () 
     [
       "border-inline-color: var(--c);",
       ["borderStartColor", "borderEndColor"],
-      [{}, "var", "c", 1],
-      [{}, "var", "c", 1],
+      [{}, "axisColorStart", [{}, "var", "c", 1], 1],
+      [{}, "axisColorEnd", [{}, "var", "c", 1], 1],
     ],
     [
       "border-inline-color: var(--c, red);",
       ["borderStartColor", "borderEndColor"],
-      [{}, "var", ["c", "red"], 1],
-      [{}, "var", ["c", "red"], 1],
+      [{}, "axisColorStart", [{}, "var", ["c", "red"], 1], 1],
+      [{}, "axisColorEnd", [{}, "var", ["c", "red"], 1], 1],
     ],
     [
       "border-inline-color: var(--a) var(--b);",
@@ -153,8 +167,8 @@ describe("a two-edge logical property via var() compiles to a runtime call", () 
     [
       "border-block-color: var(--c);",
       ["borderTopColor", "borderBottomColor"],
-      [{}, "var", "c", 1],
-      [{}, "var", "c", 1],
+      [{}, "axisColorStart", [{}, "var", "c", 1], 1],
+      [{}, "axisColorEnd", [{}, "var", "c", 1], 1],
     ],
     [
       "border-block-color: var(--a) var(--b);",
