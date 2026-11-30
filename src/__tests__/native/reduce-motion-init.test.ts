@@ -12,6 +12,8 @@ function importReactivityWith(
   accessibilityInfo: AccessibilityInfoDouble | undefined,
 ) {
   jest.resetModules();
+  // The module pins its state on globalThis, which outlives the registry reset, so a re-import builds a fresh one only once it is gone
+  globalThis.__react_native_css_reactivity = undefined;
   // A Proxy over requireActual rather than a spread: spreading react-native eagerly triggers its lazy DevMenu getter and throws
   jest.doMock("react-native", () => {
     const actual = jest.requireActual<Record<string, unknown>>("react-native");
