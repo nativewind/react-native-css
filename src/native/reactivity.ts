@@ -255,16 +255,7 @@ export function toVariableRecord(
   return record;
 }
 
-/** Device Preferences ********************************************************/
-
-// A user preference as the device reports it, unknown until it answers, and as the app overrides it until set(undefined), the shape MQ5 §13's requestOverride() and clearOverride() give the web
-export function devicePreference<Value>() {
-  const device = observable<Value | undefined>(undefined);
-  const preference = observable<Value | undefined, Value | undefined>(
-    (read, override) => override ?? read(device),
-  );
-  return { device, preference } as const;
-}
+/** Reduced Motion ************************************************************/
 
 function toReducedMotionPreference(
   isReduceMotionEnabled: boolean,
@@ -325,17 +316,13 @@ function createReactivityState() {
   );
   Appearance.addChangeListener((event) => colorScheme.set(event.colorScheme));
 
-  // React Native reads the setting only through a callback, so the device's preference is unknown until AccessibilityInfo answers
-  const { device: deviceReducedMotion, preference: reducedMotion } =
-    devicePreference<ReducedMotionPreference>();
-
-  // The answer AccessibilityInfo's read gave, which the jest helper restores between tests; a change event after it is newer
-  const deviceReducedMotionAnswer = observable<
-    ReducedMotionPreference | undefined
-  >(undefined);
+  // React Native reads the setting only through a callback, so the preference is unknown until AccessibilityInfo answers
+  const reducedMotion = observable<ReducedMotionPreference | undefined>(
+    undefined,
+  );
 
   followReduceMotionChanges(AccessibilityInfo, (preference) =>
-    deviceReducedMotion.set(preference),
+    reducedMotion.set(preference),
   );
 
   // React Native rejects where the platform has no accessibility module, and a test double may leave out the call: either way the user has stated no preference to it
@@ -343,10 +330,9 @@ function createReactivityState() {
     .then(() => AccessibilityInfo.isReduceMotionEnabled())
     .then(toReducedMotionPreference, () => "no-preference" as const)
     .then((answer) => {
-      deviceReducedMotionAnswer.set(answer);
       // A change event that arrived first is newer than the answer
-      if (deviceReducedMotion.get() === undefined) {
-        deviceReducedMotion.set(answer);
+      if (reducedMotion.get() === undefined) {
+        reducedMotion.set(answer);
       }
     });
 
@@ -370,8 +356,6 @@ function createReactivityState() {
     vw,
     vh,
     colorScheme,
-    deviceReducedMotion,
-    deviceReducedMotionAnswer,
     reducedMotion,
 
     ContainerContext: createContext<ContainerContextValue>({}),
@@ -406,8 +390,6 @@ export const {
   vw,
   vh,
   colorScheme,
-  deviceReducedMotion,
-  deviceReducedMotionAnswer,
   reducedMotion,
   ContainerContext,
   containerLayoutFamily,

@@ -10,7 +10,6 @@ import type {
   ColorScheme,
   Props,
   ReactComponent,
-  ReducedMotion,
   Styled,
   StyledConfiguration,
   StyledOptions,
@@ -20,7 +19,6 @@ import { usePassthrough } from "./react/usePassthrough";
 import {
   cleanupEffect,
   colorScheme as colorSchemeObs,
-  reducedMotion as reducedMotionObs,
   toVariableRecord,
   VAR_SYMBOL,
   type Effect,
@@ -79,15 +77,6 @@ export const colorScheme: ColorScheme = {
     return colorSchemeObs.set(
       value === "light" || value === "dark" ? value : null,
     );
-  },
-};
-
-export const reducedMotion: ReducedMotion = {
-  get() {
-    return reducedMotionObs.get();
-  },
-  set(value) {
-    reducedMotionObs.set(value ?? undefined);
   },
 };
 
