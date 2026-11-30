@@ -1,0 +1,19 @@
+{
+  "name": "react-native-css",
+  "version": "4.0.0-rc.1",
+  "sourceCommit": "5755630208b767567f63fd8e4a39038cfe460d36",
+  "archive": "react-native-css-4.0.0-rc.1.tgz",
+  "sha256": "fafbbf1305879273725a24b65f793a05e8a4f0a1d03095d73504375d3c8dcc89",
+  "integrity": "sha512-oEgt+0yJWHg5iwnfbKSTECMRmyNIJ7+EBBo5Dkg43inxduKeINtZ8Zg3lwEm2luaDgSc11vYrHLWAeTzGEQkIw==",
+  "consumerDependencies": {
+    "@babel/core": "7.29.7",
+    "@expo/metro-config": "57.0.12",
+    "expo": "57.0.22",
+    "lightningcss": "1.30.1",
+    "react": "19.2.3",
+    "react-native": "0.86.3",
+    "react-native-reanimated": "4.5.1",
+    "react-native-worklets": "0.10.1",
+    "typescript": "6.0.3"
+  }
+}
