@@ -8,7 +8,7 @@ import type {
 import { Specificity as S } from "react-native-css/utilities";
 
 import type { RenderGuard } from "../conditions/guards";
-import { applyValue, getDeepPath } from "../objects";
+import { applyValue } from "../objects";
 import {
   VAR_SYMBOL,
   type Getter,
@@ -30,9 +30,9 @@ export function calculateProps(
   let normal: Record<string, any> | undefined;
   let important: Record<string, any> | undefined;
 
-  const delayedStyles: (() => void)[] = [];
   const transforms: TransformRecord[] = [];
 
+  // css-variables-1 §3: a var() substitutes the element's computed custom property, so every rule's variables are assigned before any declaration resolves
   for (const rule of rules) {
     if (VAR_SYMBOL in rule) {
       if (typeof rule[VAR_SYMBOL] === "string") {
@@ -40,48 +40,44 @@ export function calculateProps(
       } else {
         Object.assign(inheritedVariables, rule);
       }
-      continue;
-    }
-
-    if (rule.v) {
+    } else if (rule.v) {
       for (const variable of rule.v) {
         inlineVariables[variable[0]] = variable[1];
       }
     }
-
-    if (rule.d) {
-      const isImportant = Boolean(rule.s?.[S.Important]);
-      let topLevelTarget = isImportant ? (important ??= {}) : (normal ??= {});
-      let target = topLevelTarget;
-
-      const ruleTarget = rule.target || "style";
-
-      if (typeof ruleTarget === "string") {
-        target = target[ruleTarget] ??= {};
-      } else if (ruleTarget) {
-        for (const path of ruleTarget) {
-          target = target[path] ??= {};
-        }
-      }
-
-      applyDeclarations(
-        get,
-        rule.d,
-        inlineVariables,
-        inheritedVariables,
-        delayedStyles,
-        transforms,
-        guards,
-        target,
-        topLevelTarget,
-        ruleTarget,
-        isImportant,
-      );
-    }
   }
 
-  for (const delayedStyle of delayedStyles) {
-    delayedStyle();
+  for (const rule of rules) {
+    if (VAR_SYMBOL in rule || !rule.d) {
+      continue;
+    }
+
+    const isImportant = Boolean(rule.s?.[S.Important]);
+    let topLevelTarget = isImportant ? (important ??= {}) : (normal ??= {});
+    let target = topLevelTarget;
+
+    const ruleTarget = rule.target || "style";
+
+    if (typeof ruleTarget === "string") {
+      target = target[ruleTarget] ??= {};
+    } else if (ruleTarget) {
+      for (const path of ruleTarget) {
+        target = target[path] ??= {};
+      }
+    }
+
+    applyDeclarations(
+      get,
+      rule.d,
+      inlineVariables,
+      inheritedVariables,
+      transforms,
+      guards,
+      target,
+      topLevelTarget,
+      ruleTarget,
+      isImportant,
+    );
   }
 
   if (transforms.length > 0) {
@@ -254,7 +250,6 @@ export function applyDeclarations(
   declarations: StyleDeclaration[],
   inlineVariables: InlineVariable,
   inheritedVariables: VariableContextValue,
-  delayedStyles: (() => void)[] = [],
   transforms: TransformRecord[] = [],
   guards: RenderGuard[] = [],
   target: Record<string, any> = {},
@@ -329,43 +324,19 @@ export function applyDeclarations(
         continue;
       }
 
-      const shouldDelay = declaration[2];
+      value = resolveValue(value, get, {
+        inlineVariables,
+        inheritedVariables,
+        renderGuards: guards,
+        calculateProps,
+      });
 
-      if (shouldDelay) {
-        /**
-         * We need to delay the resolution of this value until after all
-         * styles have been calculated. But another style might override
-         * this value. So we set a placeholder value and only override
-         * if the placeholder is preserved
-         *
-         * This also ensures the props exist, so setValue will properly
-         * mutate the props object and not create a new one
-         */
-        const originalValue = value;
-        value = { [prop]: true };
-
-        delayedStyles.push(() => {
-          if (getDeepPath(target, prop) === value) {
-            delete target[prop];
-            value = resolveValue(originalValue, get, {
-              inlineVariables,
-              inheritedVariables,
-              renderGuards: guards,
-              calculateProps,
-            });
-            applyValue(target, prop, value);
-          }
-        });
+      // A runtime value that resolves to nothing removes the property, as css-variables-1 §3.1 resets one a var() leaves without a value
+      if (value === undefined && declaration[2]) {
+        delete target[prop];
       } else {
-        value = resolveValue(value, get, {
-          inlineVariables,
-          inheritedVariables,
-          renderGuards: guards,
-          calculateProps,
-        });
+        applyValue(target, prop, value);
       }
-
-      applyValue(target, prop, value);
     }
   }
 }
