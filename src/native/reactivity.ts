@@ -1,6 +1,7 @@
 /* eslint-disable */
 import { createContext } from "react";
 import {
+  AccessibilityInfo,
   Appearance,
   Dimensions,
   type ColorSchemeName,
@@ -8,6 +9,8 @@ import {
 } from "react-native";
 
 import type { StyleDescriptor } from "react-native-css/compiler";
+
+import type { ReducedMotionPreference } from "../runtime.types";
 
 export type Effect = {
   observers: Set<Observable<any, any>>;
@@ -252,6 +255,14 @@ export function toVariableRecord(
   return record;
 }
 
+/** Reduced Motion ************************************************************/
+
+function toReducedMotionPreference(
+  isReduceMotionEnabled: boolean,
+): ReducedMotionPreference {
+  return isReduceMotionEnabled ? "reduce" : "no-preference";
+}
+
 /******************************* Process globals ******************************/
 
 export type ContainerContextValue = Record<
@@ -286,6 +297,28 @@ function createReactivityState() {
   );
   Appearance.addChangeListener((event) => colorScheme.set(event.colorScheme));
 
+  // React Native reads the setting only through a callback, so the preference is unknown until AccessibilityInfo answers
+  const reducedMotion = observable<ReducedMotionPreference | undefined>(
+    undefined,
+  );
+
+  AccessibilityInfo.addEventListener(
+    "reduceMotionChanged",
+    (isReduceMotionEnabled: boolean) => {
+      reducedMotion.set(toReducedMotionPreference(isReduceMotionEnabled));
+    },
+  );
+
+  // React Native rejects where the platform has no accessibility module, and the user has stated no preference to it
+  void AccessibilityInfo.isReduceMotionEnabled()
+    .then(toReducedMotionPreference, () => "no-preference" as const)
+    .then((answer) => {
+      // A change event that arrived first is newer than the answer
+      if (reducedMotion.get() === undefined) {
+        reducedMotion.set(answer);
+      }
+    });
+
   const containerLayoutFamily = weakFamily(() => {
     return observable<LayoutRectangle>({
       x: 0,
@@ -306,6 +339,7 @@ function createReactivityState() {
     vw,
     vh,
     colorScheme,
+    reducedMotion,
 
     ContainerContext: createContext<ContainerContextValue>({}),
     containerLayoutFamily,
@@ -339,6 +373,7 @@ export const {
   vw,
   vh,
   colorScheme,
+  reducedMotion,
   ContainerContext,
   containerLayoutFamily,
   containerWidthFamily,
