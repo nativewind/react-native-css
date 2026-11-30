@@ -1269,7 +1269,8 @@ export function parseUnparsed(
       property,
       allowAuto,
     );
-    if (!args) return;
+    // `0` and `false` are values, not absences
+    if (args === undefined) return;
     if (Array.isArray(args) && args.length === 1) {
       return args[0];
     } else if (

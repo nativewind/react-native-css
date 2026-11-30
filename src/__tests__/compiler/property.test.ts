@@ -316,7 +316,7 @@ test("an inheriting property with one declaration is still inlined", () => {
   inherits: true;
   initial-value: 0px;
 }
-.parent { --folded: 10px; }
+:root { --folded: 10px; }
 .child { width: var(--folded); }
 `);
 
@@ -404,7 +404,7 @@ test.each([
 test("a property left unregistered is inlined like any other declared once", () => {
   const result = compile(`
 @property --t { syntax: "<transform-function>"; inherits: false; initial-value: rotate(45deg); }
-.parent { --t: rotate(10deg); }
+:root { --t: rotate(10deg); }
 .child { transform: var(--t); }
 `).stylesheet();
 
@@ -433,7 +433,7 @@ test("an @property nested in @media is not registered", () => {
 
 test("the last @property declaration of a name decides what the inliner folds", () => {
   const consumers = `
-.parent { --flip: 10px; }
+:root { --flip: 10px; }
 .child { width: var(--flip); }
 `;
   const child = (css: string) =>

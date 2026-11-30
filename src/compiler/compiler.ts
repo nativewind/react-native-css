@@ -5,7 +5,6 @@ import { debug } from "debug";
 import {
   type ContainerRule,
   type CustomAtRules,
-  type Declaration,
   type MediaRule,
   type ParsedComponent,
   type PropertyRule,
@@ -24,7 +23,6 @@ import type {
   ContainerQuery,
   StyleDescriptor,
   StyleRuleMapping,
-  UniqueVarInfo,
 } from "./compiler.types";
 import { parseContainerCondition } from "./container-query";
 import {
@@ -40,7 +38,6 @@ import { inlineVariables } from "./inline-variables";
 import { extractKeyFrames } from "./keyframes";
 import { lightningcssLoader } from "./lightningcss-loader";
 import { parseMediaQuery } from "./media-query";
-import { isUniversalSelector } from "./selector-builder";
 import { StylesheetBuilder } from "./stylesheet";
 import { supportsConditionValid } from "./supports";
 
@@ -104,8 +101,6 @@ export function compile(code: Buffer | string, options: CompilerOptions = {}) {
    * Due to the above issue, we run lightningcss twice
    */
 
-  const vars = new Map<string, UniqueVarInfo>();
-
   // Determine the effective rem multiplier for compile-time inlining.
   // If inlineRem is explicitly set, use that. Otherwise, scan for
   // :root { font-size: Npx } in the CSS to allow CSS-based configuration.
@@ -117,7 +112,7 @@ export function compile(code: Buffer | string, options: CompilerOptions = {}) {
     options.inlineRem = effectiveRem;
   }
 
-  const inlining = options.inlineVariables !== false;
+  const inlining = options.inlineVariables;
 
   const firstPassVisitor: Visitor<CustomAtRules> = {
     // Registered from the first pass, since lightningcss prints only the last @property of a name, valid or not
@@ -127,24 +122,15 @@ export function compile(code: Buffer | string, options: CompilerOptions = {}) {
         builder,
       );
 
-      if (!inlining) {
+      if (inlining === false) {
         return sheet;
       }
 
-      const universalDeclarations = countUniversalDeclarations(sheet.rules);
-
-      // A non-inheriting property has one value on every element only when universal rules are all that declare it
-      const runtimeVariables = new Set(
-        Array.from(nonInheriting).filter((name) => {
-          const declarations = vars.get(name)?.count;
-          return (
-            declarations === undefined ||
-            universalDeclarations.get(name) !== declarations
-          );
-        }),
+      return inlineVariables(
+        sheet,
+        inlining?.exclude ?? [],
+        nonInheriting,
       );
-
-      return inlineVariables(sheet, vars, runtimeVariables);
     },
     Rule(rule) {
       if (
@@ -192,32 +178,7 @@ export function compile(code: Buffer | string, options: CompilerOptions = {}) {
     };
   }
 
-  let countVariable: ((decl: Declaration) => void) | undefined;
-
-  if (options.inlineVariables !== false) {
-    const exclusionList: string[] = options.inlineVariables?.exclude ?? [];
-
-    countVariable = (decl) => {
-      if (
-        decl.property === "custom" &&
-        decl.value.name.startsWith("--") &&
-        !exclusionList.includes(decl.value.name)
-      ) {
-        const entry = vars.get(decl.value.name) ?? {
-          count: 0,
-          value: [
-            ...decl.value.value,
-            { type: "token", value: { type: "white-space", value: " " } },
-          ],
-        };
-        entry.count++;
-        vars.set(decl.value.name, entry);
-      }
-    };
-  }
-
   firstPassVisitor.Declaration = (decl) => {
-    countVariable?.(decl);
     return unparseIndividualTransform(decl);
   };
 
@@ -528,40 +489,6 @@ function registerProperties(
   }
 
   return nonInheriting;
-}
-
-// Counts each custom property's declarations in universal rules every element shares: at the top level, in a layer or under an @supports, whose declarations the inliner reads too, and not under @media or @container
-function countUniversalDeclarations(
-  rules: readonly Rule[],
-  counts = new Map<string, number>(),
-) {
-  for (const rule of rules) {
-    switch (rule.type) {
-      case "style":
-        if (rule.value.selectors.some(isUniversalSelector)) {
-          const { declarations = [], importantDeclarations = [] } =
-            rule.value.declarations ?? {};
-          for (const declaration of [
-            ...declarations,
-            ...importantDeclarations,
-          ]) {
-            if (declaration.property === "custom") {
-              const { name } = declaration.value;
-              counts.set(name, (counts.get(name) ?? 0) + 1);
-            }
-          }
-        }
-        break;
-      case "layer-block":
-        countUniversalDeclarations(rule.value.rules, counts);
-        break;
-      case "supports":
-        countUniversalDeclarations(rule.value.rules, counts);
-        break;
-    }
-  }
-
-  return counts;
 }
 
 function parsePropertyInitialValue(
