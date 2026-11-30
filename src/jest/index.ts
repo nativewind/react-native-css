@@ -37,7 +37,7 @@ const debugDefault = Boolean(
 
 export function registerCSS(
   css: string,
-  options: CompilerOptions & { debug?: boolean | undefined } = {},
+  options: CompilerOptions & { debug?: boolean | "verbose" | undefined } = {},
 ) {
   const { debug = debugDefault } = options;
   const compiled = compileWithAutoDebug(css, options);
@@ -66,14 +66,16 @@ export function compileWithAutoDebug(
     ...options
   }: CompilerOptions & { debug?: boolean | "verbose" | undefined } = {},
 ) {
-  const logger = debug
-    ? (text: string) => {
-        // Just log the rules
-        if (text.startsWith("[") && debug === "verbose") {
-          console.log(`Rules:\n---\n${text}`);
+  const logger =
+    options.logger ??
+    (debug
+      ? (text: string) => {
+          // Just log the rules
+          if (text.startsWith("[") && debug === "verbose") {
+            console.log(`Rules:\n---\n${text}`);
+          }
         }
-      }
-    : undefined;
+      : undefined);
 
   return compile(css, { ...options, logger });
 }
