@@ -263,25 +263,6 @@ function toReducedMotionPreference(
   return isReduceMotionEnabled ? "reduce" : "no-preference";
 }
 
-// A consumer's test double may leave out AccessibilityInfo or its change event, and the read below still answers
-function followReduceMotionChanges(
-  accessibilityInfo:
-    | Readonly<Partial<Pick<typeof AccessibilityInfo, "addEventListener">>>
-    | undefined,
-  onChange: (preference: ReducedMotionPreference) => void,
-): void {
-  if (typeof accessibilityInfo?.addEventListener !== "function") {
-    return;
-  }
-
-  accessibilityInfo.addEventListener(
-    "reduceMotionChanged",
-    (isReduceMotionEnabled: boolean) => {
-      onChange(toReducedMotionPreference(isReduceMotionEnabled));
-    },
-  );
-}
-
 /******************************* Process globals ******************************/
 
 export type ContainerContextValue = Record<
@@ -321,13 +302,15 @@ function createReactivityState() {
     undefined,
   );
 
-  followReduceMotionChanges(AccessibilityInfo, (preference) =>
-    reducedMotion.set(preference),
+  AccessibilityInfo.addEventListener(
+    "reduceMotionChanged",
+    (isReduceMotionEnabled: boolean) => {
+      reducedMotion.set(toReducedMotionPreference(isReduceMotionEnabled));
+    },
   );
 
-  // React Native rejects where the platform has no accessibility module, and a test double may leave out the call: either way the user has stated no preference to it
-  void Promise.resolve()
-    .then(() => AccessibilityInfo.isReduceMotionEnabled())
+  // React Native rejects where the platform has no accessibility module, and the user has stated no preference to it
+  void AccessibilityInfo.isReduceMotionEnabled()
     .then(toReducedMotionPreference, () => "no-preference" as const)
     .then((answer) => {
       // A change event that arrived first is newer than the answer

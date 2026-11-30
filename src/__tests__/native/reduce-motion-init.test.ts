@@ -102,29 +102,4 @@ describe("the reduced-motion preference", () => {
 
     expect(reducedMotion.get()).toBe("no-preference");
   });
-
-  test("is no-preference where AccessibilityInfo has no getter, without failing the import", async () => {
-    const { reducedMotion } = importReactivityWith({
-      addEventListener: () => ({ remove: () => undefined }),
-    });
-    await settle();
-
-    expect(reducedMotion.get()).toBe("no-preference");
-  });
-
-  test("is no-preference where react-native has no AccessibilityInfo, without failing the import", async () => {
-    const { reducedMotion } = importReactivityWith(undefined);
-    await settle();
-
-    expect(reducedMotion.get()).toBe("no-preference");
-  });
-
-  test("takes AccessibilityInfo's answer where it has no change event, without failing the import", async () => {
-    const { reducedMotion } = importReactivityWith({
-      isReduceMotionEnabled: () => Promise.resolve(true),
-    });
-    await settle();
-
-    expect(reducedMotion.get()).toBe("reduce");
-  });
 });
