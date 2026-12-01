@@ -263,8 +263,9 @@ export function applyDeclarations(
   important = false,
 ) {
   const originalTarget = target;
-  // A list these declarations write replaces the one an earlier rule declared, so each starts a new list
-  const startedLists = new WeakSet<object>();
+  // A list these declarations write replaces the one an earlier rule declared, so each starts a new list.
+  // A list's entries are written together, so remembering the last one started is enough
+  let startedList: unknown;
 
   for (const declaration of declarations) {
     target = originalTarget;
@@ -300,9 +301,8 @@ export function applyDeclarations(
             if (prop.startsWith("[") && prop.endsWith("]")) {
               prop = Number(prop.slice(1, -1));
 
-              if (!startedLists.has(previousTarget[previousProp])) {
-                previousTarget[previousProp] = [];
-                startedLists.add(previousTarget[previousProp]);
+              if (previousTarget[previousProp] !== startedList) {
+                previousTarget[previousProp] = startedList = [];
                 target = previousTarget[previousProp];
               }
             }
