@@ -18,7 +18,8 @@ import { mappingToConfig, useNativeCss } from "./react/useNativeCss";
 import { usePassthrough } from "./react/usePassthrough";
 import {
   cleanupEffect,
-  colorScheme as colorSchemeObs,
+  requestedColorScheme,
+  resolveColorScheme,
   toVariableRecord,
   VAR_SYMBOL,
   type Effect,
@@ -71,12 +72,17 @@ export const styled: Styled = (
 
 export const colorScheme: ColorScheme = {
   get() {
-    return colorSchemeObs.get() ?? Appearance.getColorScheme() ?? "light";
+    return resolveColorScheme((observable) => observable.get());
   },
   set(value) {
-    return colorSchemeObs.set(
-      value === "light" || value === "dark" ? value : null,
+    const requested = value === "light" || value === "dark" ? value : null;
+    Appearance.setColorScheme(
+      (requested ?? "unspecified") as Parameters<
+        typeof Appearance.setColorScheme
+      >[0],
     );
+    // Appearance answers null only without its native module, where nothing but this library holds the request
+    requestedColorScheme.set(Appearance.getColorScheme() ?? requested);
   },
 };
 
