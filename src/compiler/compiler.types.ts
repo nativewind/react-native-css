@@ -1,7 +1,8 @@
 /* eslint-disable */
 import type { Debugger } from "debug";
 import type {
-  MediaFeatureNameFor_MediaFeatureId,
+  ContainerSizeFeatureId,
+  MediaFeatureId,
   TokenOrValue,
 } from "lightningcss";
 
@@ -193,7 +194,7 @@ export type MediaCondition =
   // Unknown (MQ5 §3.1): a term the compiler cannot decide, such as a value outside its feature's syntax or a container style() query
   | ["?"]
   // Boolean
-  | ["!!", MediaFeatureNameFor_MediaFeatureId]
+  | ["!!", MediaFeatureName]
   // Not
   | ["!", MediaCondition]
   // And
@@ -201,27 +202,59 @@ export type MediaCondition =
   // Or
   | ["|", MediaCondition[]]
   // Comparison
-  | [
-      MediaFeatureComparison,
-      MediaFeatureNameFor_MediaFeatureId | "dir",
-      MediaFeatureOperand,
-    ]
+  | [MediaFeatureComparison, MediaValueFeatureName, MediaFeatureOperand]
+  | MediaRatioComparison
   // [Start, End]
   | [
       "[]",
-      MediaFeatureNameFor_MediaFeatureId,
+      MediaValueFeatureName,
       MediaFeatureOperand, // Start
       MediaFeatureComparison, // Start comparison
       MediaFeatureOperand, // End
       MediaFeatureComparison, // End comparison
-    ];
+    ]
+  | MediaRatioInterval;
+
+// The features lightningcss parses in a media or container query, and this library's dir and platform; the compiler leaves any other name an unknown term
+export type MediaFeatureName =
+  | MediaFeatureId
+  | ContainerSizeFeatureId
+  | "dir"
+  | "platform";
+
+// The features whose value is a <ratio>
+export type MediaRatioFeatureName = "aspect-ratio" | "device-aspect-ratio";
+
+export type MediaValueFeatureName = Exclude<
+  MediaFeatureName,
+  MediaRatioFeatureName
+>;
+
+// A variant for each ratio feature, so a reader that answers one ratio feature must answer the other
+export type MediaRatioComparison<
+  Name extends MediaRatioFeatureName = MediaRatioFeatureName,
+> = Name extends MediaRatioFeatureName
+  ? [MediaFeatureComparison, Name, MediaFeatureRatio]
+  : never;
+
+export type MediaRatioInterval<
+  Name extends MediaRatioFeatureName = MediaRatioFeatureName,
+> = Name extends MediaRatioFeatureName
+  ? [
+      "[]",
+      Name,
+      MediaFeatureRatio, // Start
+      MediaFeatureComparison, // Start comparison
+      MediaFeatureRatio, // End
+      MediaFeatureComparison, // End comparison
+    ]
+  : never;
 
 // JSON writes undefined in an array as null, so null is what a device reads for a value the compiler could not resolve
-export type MediaFeatureOperand =
-  | number
-  | string
-  | StyleFunction
-  | null;
+export type MediaFeatureOperand = number | string | StyleFunction | null;
+
+// A <ratio>'s two numbers, which Chromium and Firefox compare by cross-multiplying
+export type MediaFeatureRatio = [numerator: number, denominator: number];
 
 export type MediaFeatureComparison = "=" | ">" | ">=" | "<" | "<=";
 
