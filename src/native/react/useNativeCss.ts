@@ -3,8 +3,7 @@ import {
   createElement,
   Fragment,
   useContext,
-  useEffect,
-  useRef,
+  useLayoutEffect,
   useState,
   type ComponentType,
 } from "react";
@@ -17,11 +16,12 @@ import { testGuards, type RenderGuard } from "../conditions/guards";
 import {
   cleanupEffect,
   ContainerContext,
-  hasChangedDependencies,
+  observeReads,
   weakFamily,
   type ContainerContextValue,
   type Effect,
   type Getter,
+  type RenderReads,
   type VariableContextValue,
 } from "../reactivity";
 import { animatedComponentFamily } from "../reanimated";
@@ -41,6 +41,8 @@ export type ComponentState = {
   /** Reactive tracking */
   ruleEffect: Effect;
   ruleEffectGetter: Getter;
+  /** What the rule pass that produced this state read, for the commit to observe */
+  ruleReads: RenderReads;
   styleEffect: Effect;
 
   /** The components props */
@@ -60,6 +62,8 @@ export type ComponentState = {
   pressable?: undefined | boolean;
 };
 
+type RuleEffect = Effect & { committed: ComponentState };
+
 /**
  * useNativeCss is the native implementation of the useCssElement hook.
  */
@@ -71,16 +75,26 @@ export function useNativeCss(
   const inheritedVariables = useContext(VariableContext);
   const inheritedContainers = useContext(ContainerContext);
 
+  let isInitialRender = false;
   const [state, setState] = useState((): ComponentState => {
+    isInitialRender = true;
     /**
      * When fired, this effect will force the rules to be re-evaluated.
      * This will cause a re-render if there are different rules
      *
      * Use this when a rule condition changes, e.g FastRefresh or media queries
      */
-    const ruleEffect: Effect = {
+    const ruleEffect: RuleEffect = {
       observers: new Set(),
-      run: () => setState((state) => updateRules(state)),
+      committed: undefined!,
+      run: () => {
+        // Not an updater: React computes one eagerly from its last rendered state, which a render it discards still writes
+        const committed = ruleEffect.committed;
+        const next = updateRules(committed);
+        if (next !== committed) {
+          setState(next);
+        }
+      },
     };
 
     /**
@@ -98,6 +112,7 @@ export function useNativeCss(
       {
         ruleEffect,
         ruleEffectGetter: (observable) => observable.get(ruleEffect),
+        ruleReads: [],
         styleEffect,
         configs,
         inheritedContainers,
@@ -110,39 +125,47 @@ export function useNativeCss(
       false,
       false,
     );
-    // State initializers may be discarded by React StrictMode. Subscribe once
-    // the component commits instead of retaining an abandoned initializer.
-    cleanupEffect(ruleEffect);
+    ruleEffect.committed = initialState;
     return initialState;
   });
 
-  // Distinguishes a fresh mount from an effect replay (Activity, StrictMode)
-  const hasCommittedRef = useRef(false);
+  // React may discard a render, so a render subscribes nothing and one layout effect
+  // subscribes both ruleEffect and styleEffect when a render commits.
+  let readVersion: number | undefined;
+  const { ruleEffect, ruleReads, styleEffect, stylesObs } = state;
 
-  useEffect(() => {
-    // Reconnect subscriptions after React replays an effect setup.
-    if (state.ruleEffect.observers.size === 0) {
-      if (hasCommittedRef.current || hasChangedDependencies(state.ruleEffect)) {
-        // Replay, or conditions changed since the initializer: recalculate.
-        state.ruleEffect.run();
-        state.styleEffect.run();
-      } else {
-        // Fresh mount: resubscribe to the initializer's dependencies.
-        // styleEffect resubscribes itself during render.
-        for (const observable of state.ruleEffect.dependencies ?? []) {
-          observable.get(state.ruleEffect);
-        }
+  useLayoutEffect(() => {
+    (ruleEffect as RuleEffect).committed = state;
+    if (observeReads(ruleEffect, ruleReads) === "moved") {
+      ruleEffect.run();
+    }
+    if (stylesObs) {
+      // React replays the latest render's effect (StrictMode, a re-shown <Activity>), so readVersion is what it showed
+      stylesObs.get(styleEffect);
+      if (stylesObs.version !== readVersion) {
+        styleEffect.run();
       }
     }
-    hasCommittedRef.current = true;
     return () => {
-      cleanupEffect(state.ruleEffect);
-      cleanupEffect(state.styleEffect);
+      cleanupEffect(ruleEffect);
+      stylesObs?.unsubscribe(styleEffect);
     };
-  }, [state.ruleEffect, state.styleEffect]);
+  }, [ruleReads, stylesObs]);
 
-  // Check if our derived state has changed (e.g the className prop)
+  // Check if our derived state has changed (e.g the className prop).
+  // Skip on the initial mount render and on the immediate retry render after
+  // updateRules() when props and contexts are identical to what updateRules
+  // just evaluated.
+  const canSkipGuards =
+    isInitialRender ||
+    (state.stylesObs !== undefined &&
+      state.stylesObs.observers.size === 0 &&
+      originalProps === state.currentProps &&
+      inheritedVariables === state.inheritedVariables &&
+      inheritedContainers === state.inheritedContainers);
+
   if (
+    !canSkipGuards &&
     testGuards(state, originalProps, inheritedVariables, inheritedContainers)
   ) {
     /**
@@ -168,6 +191,7 @@ export function useNativeCss(
     originalProps,
     type === Image ? adaptImageProps : undefined,
   );
+  readVersion = stylesObs?.version;
 
   if (type === View && props?.onPress) {
     type = Pressable;

@@ -15,14 +15,12 @@ import type { ReducedMotionPreference } from "../runtime.types";
 export type Effect = {
   observers: Set<Observable<any, any>>;
   run(): void;
-  /** Dependencies recorded by the last cleanupEffect() */
-  dependencies?: Observable<any, any>[] | undefined;
-  /** Dependency values recorded by the last cleanupEffect() */
-  snapshots?: [Observable<any, any>, unknown][] | undefined;
 };
 
 export type Observable<Value, Arg = Value> = {
   observers: Set<Effect>;
+  /** Advances each time the value changes, so a read can be checked later without subscribing */
+  readonly version: number;
   get: (effect?: Effect) => Value;
   set: (arg: Arg) => void;
   run: () => void;
@@ -35,50 +33,99 @@ export type ObservableBatch = {
   current?: Set<Effect>;
 };
 
+declare global {
+  var __react_native_css_changes: { count: number } | undefined;
+}
+
+/** Advances whenever any observable's value changes, so an unobserved value checked since then skips re-walking its sources. Pinned like the reactivity state for dual-package splits. */
+const changes = (globalThis.__react_native_css_changes ??= { count: 0 });
+
 export function observable<Value, Arg = Value>(
   init: Value | Read<Value, Arg>,
   equality: (value1: Value, value2: Value) => boolean = Object.is,
 ) {
-  let value: Value;
-  let isStatic = typeof init !== "function";
-  let didInit: boolean | undefined;
+  const isStatic = typeof init !== "function";
+  let value = (isStatic ? init : undefined) as Value;
   let lastArg: Arg | undefined;
-
-  if (typeof init !== "function") {
-    value = init;
-    didInit = true;
-  }
+  let hasComputed = false;
+  /** Lazily allocated only when a computed observable reads at least one source */
+  let sources: Map<Observable<any, any>, number> | undefined;
+  /** The value of `changes.count` when `sources` were last confirmed current */
+  let checkedAt = -1;
 
   const observers = new Set<Effect>();
   const effect: Effect = {
     observers: new Set(),
     run: () => {
-      if (!isStatic) {
-        cleanupEffect(effect);
-        const nextValue = (init as Read<Value, Arg>)(getter, lastArg);
-        if (equality(value, nextValue)) {
-          return;
-        }
-        value = nextValue;
+      if (isStatic || compute(lastArg)) {
+        notify();
       }
-
-      notify();
     },
   };
 
-  const getter: Getter = (observable) =>
-    observable.get(observers.size > 0 ? effect : undefined);
+  const getter: Getter = (source) => {
+    const sourceValue = source.get(observers.size > 0 ? effect : undefined);
+    (sources ??= new Map()).set(source, source.version);
+    return sourceValue;
+  };
+
+  /** Computes the value, answering whether it changed. Subscribes to the sources only while observed. */
+  function compute(arg: Arg | undefined) {
+    cleanupEffect(effect);
+    const isFirstComputation = !hasComputed;
+    sources = undefined;
+    let nextValue: Value;
+    try {
+      nextValue = (init as Read<Value, Arg>)(getter, arg);
+    } catch (error) {
+      // A computation that threw produced no value, so the next read computes again rather than trusting a partial read
+      hasComputed = false;
+      sources = undefined;
+      checkedAt = -1;
+      throw error;
+    }
+    hasComputed = true;
+    if (!isFirstComputation && equality(value, nextValue)) {
+      checkedAt = changes.count;
+      return false;
+    }
+    value = nextValue;
+    obs.version++;
+    changes.count++;
+    checkedAt = changes.count;
+    return true;
+  }
 
   function get(subscriber?: Effect) {
+    // While observed, a computed value is kept current by its sources
+    const isObserved = observers.size > 0;
     if (subscriber) {
-      if (observers.size === 0 && !isStatic) didInit = false;
       observers.add(subscriber);
       subscriber.observers.add(obs);
     }
-    if (!didInit) {
-      cleanupEffect(effect);
-      value = (init as Read<Value, Arg>)(getter, lastArg);
-      didInit = observers.size > 0;
+    if (isStatic || isObserved) {
+      return value;
+    }
+
+    let current = hasComputed;
+    if (current && sources !== undefined && checkedAt !== changes.count) {
+      // Bring each source up to date first, and compute again if any moved
+      for (const [source, seenVersion] of sources) {
+        source.get();
+        if (source.version !== seenVersion) {
+          current = false;
+          break;
+        }
+      }
+      if (current) checkedAt = changes.count;
+    }
+
+    if (!current) {
+      compute(lastArg);
+    } else if (subscriber && sources !== undefined) {
+      for (const source of sources.keys()) {
+        source.get(effect);
+      }
     }
 
     return value;
@@ -90,17 +137,13 @@ export function observable<Value, Arg = Value>(
         return;
       }
       value = arg as unknown as Value;
+      obs.version++;
+      changes.count++;
     } else {
-      cleanupEffect(effect);
-      const nextValue = (init as Read<Value, Arg>)(getter, arg);
-
-      didInit = observers.size > 0;
       lastArg = arg;
-
-      if (equality(value, nextValue)) {
+      if (!compute(arg)) {
         return;
       }
-      value = nextValue;
     }
 
     notify();
@@ -109,24 +152,29 @@ export function observable<Value, Arg = Value>(
   }
 
   function notify() {
-    Array.from(observers).forEach((observer) => {
-      if (observableBatch.current) {
-        observableBatch.current.add(observer);
-      } else {
-        observer.run();
+    if (observers.size === 0) return;
+    if (observableBatch.current) {
+      const batchSet = observableBatch.current;
+      for (const observer of observers) {
+        batchSet.add(observer);
       }
-    });
+      return;
+    }
+    const snapshot = Array.from(observers);
+    for (let i = 0; i < snapshot.length; i++) {
+      snapshot[i]!.run();
+    }
   }
 
-  const obs: Observable<Value, Arg> = {
+  const obs: Observable<Value, Arg> & { version: number } = {
     observers,
+    version: 0,
     get,
     set,
     run: effect.run,
     unsubscribe(subscriber) {
       if (observers.delete(subscriber) && observers.size === 0 && !isStatic) {
         cleanupEffect(effect);
-        didInit = false;
       }
       subscriber.observers.delete(obs);
     },
@@ -136,27 +184,11 @@ export function observable<Value, Arg = Value>(
 }
 
 export function cleanupEffect(effect: Effect) {
-  if (!effect) return;
-  const dependencies = (effect.dependencies = Array.from(effect.observers));
-  // Snapshot before detaching so computed observables return cached values
-  effect.snapshots = dependencies.map(
-    (observable) =>
-      [observable, observable.get()] as [Observable<any, any>, unknown],
-  );
-  effect.observers.clear();
-  for (const dep of dependencies) {
+  if (!effect || effect.observers.size === 0) return;
+  for (const dep of effect.observers) {
     dep.unsubscribe(effect);
   }
-}
-
-/** Whether any of the effect's dependencies changed since cleanupEffect() */
-export function hasChangedDependencies(effect: Effect): boolean {
-  const snapshots = effect.snapshots;
-  if (!snapshots) return false;
-  for (const [observable, value] of snapshots) {
-    if (!Object.is(observable.get(), value)) return true;
-  }
-  return false;
+  effect.observers.clear();
 }
 
 export function batch(update: () => void) {
@@ -171,6 +203,76 @@ export function batch(update: () => void) {
   }
 
   observableBatch.current = undefined;
+}
+
+/** What a render read, stored flat as [observable0, version0, observable1, version1, ...] */
+export type RenderReads = readonly unknown[];
+
+export const EMPTY_READS: RenderReads = [];
+
+/** Read an observable unsubscribed and append [observable, version] into a flat reads array */
+export function recordRead<Value>(
+  reads: unknown[],
+  observable: Observable<Value, any>,
+): Value {
+  const value = observable.get();
+  reads.push(observable, observable.version);
+  return value;
+}
+
+/** Whether two passes read the same observables, whatever their versions */
+export function readSameObservables(left: RenderReads, right: RenderReads) {
+  if (left === right) return true;
+  // A pass over the same rules reads them in the same order, so compare in place before building sets
+  if (left.length === right.length) {
+    let i = 0;
+    while (i < left.length && left[i] === right[i]) i += 2;
+    if (i === left.length) return true;
+  }
+  const leftObservables = new Set<unknown>();
+  for (let i = 0; i < left.length; i += 2) {
+    leftObservables.add(left[i]);
+  }
+  const rightObservables = new Set<unknown>();
+  for (let i = 0; i < right.length; i += 2) {
+    rightObservables.add(right[i]);
+  }
+  if (leftObservables.size !== rightObservables.size) {
+    return false;
+  }
+  for (const observable of leftObservables) {
+    if (!rightObservables.has(observable)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Make `effect` observe exactly what a committed render read, answering whether any of it moved since */
+export function observeReads(
+  effect: Effect,
+  reads: RenderReads,
+): "moved" | "unmoved" {
+  // An effect that observes nothing yet has nothing to release
+  const read =
+    effect.observers.size > 0 ? new Set<Observable<any, any>>() : undefined;
+  let moved = false;
+  for (let i = 0; i < reads.length; i += 2) {
+    const observable = reads[i] as Observable<any, any>;
+    read?.add(observable);
+    observable.get(effect);
+    if (observable.version !== reads[i + 1]) {
+      moved = true;
+    }
+  }
+  if (read) {
+    for (const observable of effect.observers) {
+      if (!read.has(observable)) {
+        observable.unsubscribe(effect);
+      }
+    }
+  }
+  return moved ? "moved" : "unmoved";
 }
 
 /** Family Helpers ************************************************************/
@@ -195,6 +297,12 @@ export function family<Key, Result = Key, Args extends any = void>(
       },
       size() {
         return map.size;
+      },
+      getOrInsert(key: Key, value: Result) {
+        const existing = map.get(key);
+        if (existing !== undefined || map.has(key)) return existing!;
+        map.set(key, value);
+        return value;
       },
       clear() {
         return map.clear();

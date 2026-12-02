@@ -25,6 +25,7 @@ const stateFor = (configs: Config[]): ComponentState => {
     inheritedVariables,
     ruleEffect,
     ruleEffectGetter: (observable) => observable.get(ruleEffect),
+    ruleReads: [],
     styleEffect: { observers: new Set(), run: () => undefined },
   };
 };
