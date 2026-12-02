@@ -90,8 +90,7 @@ export const useCssElement = <
   incomingProps: Props,
   mapping: M,
 ) => {
-  const [config] = useState(() => mappingToConfig(mapping));
-  return useNativeCss(component, incomingProps, config);
+  return useNativeCss(component, incomingProps, mappingToConfig(mapping));
 };
 
 export function useNativeVariable(name: string) {
