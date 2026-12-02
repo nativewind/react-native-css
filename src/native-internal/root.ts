@@ -1,5 +1,3 @@
-import { Platform, PlatformColor } from "react-native";
-
 import type { StyleDescriptor, VariableValue } from "react-native-css/compiler";
 import { isDeepEqual } from "react-native-css/utilities";
 
@@ -60,15 +58,11 @@ declare global {
 
 function seedRootRegistry(root: ReturnType<typeof rootVariableFamily>) {
   root("__rn-css-rem").set([[14]]);
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+  // color's initial value, CanvasText, is concrete: Android paints no color from ?attr/textColorPrimary, and iOS resolves a border's, outline's or shadow's PlatformColor against the system appearance (react/react-native#57836)
   root("__rn-css-color").set([
-    [
-      Platform.OS === "ios"
-        ? PlatformColor("label", "labelColor")
-        : PlatformColor("?attr/textColorPrimary", "SystemBaseHighColor"),
-    ],
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ] as any);
+    ["#FFFFFF", [["=", "prefers-color-scheme", "dark"]]],
+    ["#000000"],
+  ]);
 }
 
 // Seeded with the registries, so a copy that loads after the stylesheet inject keeps the project's rem
