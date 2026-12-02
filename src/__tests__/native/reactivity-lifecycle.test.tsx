@@ -9,6 +9,7 @@ import {
 import { Text } from "react-native";
 
 import { act, render, renderAsync } from "@testing-library/react-native";
+import { styled } from "react-native-css";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
 import { useNativeVariable } from "react-native-css/native";
@@ -576,6 +577,97 @@ test("an element Activity hid follows rules that changed while it was hidden", a
       height: 5,
       width: 10,
     });
+  } finally {
+    await screen.unmountAsync();
+    setViewport(originalWidth, originalHeight);
+  }
+});
+
+test("a media query firing after a prop update with unchanged rule observables uses the latest committed props", () => {
+  registerCSS(`
+    .audit-committed-props { height: 5px; }
+    @media (min-width: 600px) { .audit-committed-props[disabled] { width: 20px; } }
+  `);
+  const originalWidth = vw.get();
+  const originalHeight = vh.get();
+  setViewport(500, 500);
+  const screen = render(
+    <View
+      testID="sample"
+      className="audit-committed-props"
+      // @ts-expect-error test attribute prop on View
+      disabled={false}
+      style={{ opacity: 1 }}
+    />,
+  );
+  try {
+    // Changing style trips testGuards (forceUpdate) while stylesObs and ruleReads observables stay identical.
+    screen.rerender(
+      <View
+        testID="sample"
+        className="audit-committed-props"
+        // @ts-expect-error test attribute prop on View
+        disabled={true}
+        style={{ opacity: 0.5 }}
+      />,
+    );
+    act(() => {
+      vw.set(700);
+    });
+    expect(screen.getByTestId("sample").props.style).toStrictEqual([
+      { height: 5, width: 20 },
+      { opacity: 0.5 },
+    ]);
+  } finally {
+    screen.unmount();
+    setViewport(originalWidth, originalHeight);
+  }
+});
+
+test("an element Activity hid after a viewport update does not spuriously re-render when shown unchanged, and still catches up when changed", async () => {
+  registerCSS(".audit-activity-version { width: 10vw; }");
+  const originalWidth = vw.get();
+  const originalHeight = vh.get();
+  setViewport(500, 500);
+  let renders = 0;
+  function Probe({ style }: { style?: unknown }) {
+    renders += 1;
+    return <Text testID="probe">{JSON.stringify(style)}</Text>;
+  }
+  const StyledProbe = styled(Probe);
+  function Sample({ mode }: { mode: "visible" | "hidden" }) {
+    return (
+      <Activity mode={mode}>
+        <StyledProbe className="audit-activity-version" />
+      </Activity>
+    );
+  }
+  const screen = await renderAsync(<Sample mode="visible" />);
+  try {
+    expect(screen.getByTestId("probe").props.children).toBe('{"width":50}');
+    await act(() => {
+      vw.set(600);
+      return Promise.resolve();
+    });
+    expect(screen.getByTestId("probe").props.children).toBe('{"width":60}');
+
+    await screen.rerenderAsync(<Sample mode="hidden" />);
+    const rendersBeforeShow = renders;
+    await screen.rerenderAsync(<Sample mode="visible" />);
+    expect(screen.getByTestId("probe").props.children).toBe('{"width":60}');
+    // Only the normal reveal render runs — no spurious styleEffect.run() catch-up render
+    expect(renders).toBe(rendersBeforeShow + 1);
+
+    await screen.rerenderAsync(<Sample mode="hidden" />);
+    await act(() => {
+      vw.set(700);
+      return Promise.resolve();
+    });
+    const rendersBeforeChangedShow = renders;
+    await screen.rerenderAsync(<Sample mode="visible" />);
+    expect(screen.getByTestId("probe").props.children).toBe('{"width":70}');
+    // The reveal render already read the new value, so no catch-up render follows
+    expect(renders).toBe(rendersBeforeChangedShow + 1);
   } finally {
     await screen.unmountAsync();
     setViewport(originalWidth, originalHeight);
