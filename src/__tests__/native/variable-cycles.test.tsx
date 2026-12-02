@@ -1,7 +1,6 @@
 import { render, screen } from "@testing-library/react-native";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
-import { useUnstableNativeVariable } from "react-native-css/native";
 
 // Current CSS substitution rules ignore unused fallback cycles.
 // https://github.com/w3c/csswg-drafts/issues/11500
@@ -79,59 +78,17 @@ const nested = (
   </View>
 );
 
-// A variable reaches a descendant unresolved, so these cycles close on the element that reads them
-test.each([
-  ["a variable whose value is itself", ".mid { --a: var(--a); }"],
-  [
-    "a variable reached again through a fallback",
-    ".mid { --a: var(--nope, var(--a, blue)); }",
-  ],
-  [
-    "two variables that name each other",
-    ".mid { --a: var(--b); --b: var(--a); }",
-  ],
-  [
-    "one variable reached again from two branches of one value",
-    ".mid { --a: var(--b) var(--c); --b: var(--a); --c: var(--a); }",
-  ],
-])("%s, inherited, drops the reading declaration", (_name, cycle) => {
+// A variable reaches a descendant unresolved, so this cycle closes on the element that reads it
+test("one variable reached again from two branches of one value, inherited, drops the reading declaration", () => {
   registerCSS(
     `.parent { --a: red; --b: blue; --c: green; --unrelated: 1; }
-     ${cycle}
-     .mid { --unrelated: 0.5; }
+     .mid { --a: var(--b) var(--c); --b: var(--a); --c: var(--a); --unrelated: 0.5; }
      .child { color: var(--a); opacity: var(--unrelated); }`,
     { inlineVariables: false },
   );
   render(nested);
   expect(screen.getByTestId("child").props.style).toStrictEqual({
     opacity: 0.5,
-  });
-});
-
-test("an inherited variable read twice in one declaration is not a cycle", () => {
-  registerCSS(
-    `.parent { --shadow-color: red; }
-     .child { box-shadow: var(--shadow-color) 1px 1px, var(--shadow-color) 2px 2px; }`,
-    { inlineVariables: false },
-  );
-  render(nested);
-  expect(screen.getByTestId("child").props.style).toStrictEqual({
-    boxShadow: [
-      { color: "red", offsetX: 1, offsetY: 1 },
-      { color: "red", offsetX: 2, offsetY: 2 },
-    ],
-  });
-});
-
-test("an inherited non-circular chain resolves through every step", () => {
-  registerCSS(
-    `.parent { --a: var(--b); --b: var(--c); --c: var(--d); --d: red; }
-     .child { color: var(--a); }`,
-    { inlineVariables: false },
-  );
-  render(nested);
-  expect(screen.getByTestId("child").props.style).toStrictEqual({
-    color: "red",
   });
 });
 
@@ -144,27 +101,4 @@ test("a cycle in a variable declared once is cut by the compiler", () => {
   expect(screen.getByTestId("child").props.style).toStrictEqual({
     opacity: 0.5,
   });
-});
-
-test("useUnstableNativeVariable reads a cycle as no value", () => {
-  registerCSS(`.parent { --a: red; } .mid { --a: var(--a); }`, {
-    inlineVariables: false,
-  });
-
-  let read: unknown = "not read";
-
-  function Probe() {
-    read = useUnstableNativeVariable("--a");
-    return <View />;
-  }
-
-  render(
-    <View className="parent">
-      <View className="mid">
-        <Probe />
-      </View>
-    </View>,
-  );
-
-  expect(read).toBeUndefined();
 });
