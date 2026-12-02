@@ -3,7 +3,7 @@ import {
   family,
   observable,
   observeReads,
-  recordReads,
+  recordRead,
   weakFamily,
   type Effect,
   type Getter,
@@ -234,11 +234,11 @@ test("an observable's version moves only when its value changes", () => {
 test("recorded reads subscribe nothing until a commit observes them", () => {
   const source = observable(10);
   const value = observable((get) => get(source) * 2);
-  const recorded = recordReads();
-  expect(recorded.read(value)).toBe(20);
+  const reads: unknown[] = [];
+  expect(recordRead(reads, value)).toBe(20);
   expect(value.observers.size).toBe(0);
   const subscriber: Effect = { observers: new Set(), run: jest.fn() };
-  expect(observeReads(subscriber, recorded.reads)).toBe("unmoved");
+  expect(observeReads(subscriber, reads)).toBe("unmoved");
   expect(value.observers.has(subscriber)).toBe(true);
   cleanupEffect(subscriber);
 });
@@ -246,12 +246,12 @@ test("recorded reads subscribe nothing until a commit observes them", () => {
 test("observing recorded reads answers moved for a change since the read", () => {
   const source = observable(10);
   const value = observable((get) => get(source) * 2);
-  const recorded = recordReads();
-  recorded.read(value);
+  const reads: unknown[] = [];
+  recordRead(reads, value);
   source.set(30);
   const run = jest.fn();
   const subscriber: Effect = { observers: new Set(), run };
-  expect(observeReads(subscriber, recorded.reads)).toBe("moved");
+  expect(observeReads(subscriber, reads)).toBe("moved");
   expect(run).not.toHaveBeenCalled();
   cleanupEffect(subscriber);
 });
@@ -260,12 +260,12 @@ test("observing recorded reads releases what the effect observed and the commit 
   const first = observable(1);
   const second = observable(2);
   const subscriber: Effect = { observers: new Set(), run: jest.fn() };
-  const before = recordReads();
-  before.read(first);
-  observeReads(subscriber, before.reads);
-  const after = recordReads();
-  after.read(second);
-  observeReads(subscriber, after.reads);
+  const before: unknown[] = [];
+  recordRead(before, first);
+  observeReads(subscriber, before);
+  const after: unknown[] = [];
+  recordRead(after, second);
+  observeReads(subscriber, after);
   expect(first.observers.size).toBe(0);
   expect(second.observers.has(subscriber)).toBe(true);
   cleanupEffect(subscriber);

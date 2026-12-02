@@ -75,7 +75,9 @@ export function useNativeCss(
   const inheritedVariables = useContext(VariableContext);
   const inheritedContainers = useContext(ContainerContext);
 
+  let isInitialRender = false;
   const [state, setState] = useState((): ComponentState => {
+    isInitialRender = true;
     /**
      * When fired, this effect will force the rules to be re-evaluated.
      * This will cause a re-render if there are different rules
@@ -150,8 +152,20 @@ export function useNativeCss(
     };
   }, [ruleReads, stylesObs]);
 
-  // Check if our derived state has changed (e.g the className prop)
+  // Check if our derived state has changed (e.g the className prop).
+  // Skip on the initial mount render and on the immediate retry render after
+  // updateRules() when props and contexts are identical to what updateRules
+  // just evaluated.
+  const canSkipGuards =
+    isInitialRender ||
+    (state.stylesObs !== undefined &&
+      state.stylesObs.observers.size === 0 &&
+      originalProps === state.currentProps &&
+      inheritedVariables === state.inheritedVariables &&
+      inheritedContainers === state.inheritedContainers);
+
   if (
+    !canSkipGuards &&
     testGuards(state, originalProps, inheritedVariables, inheritedContainers)
   ) {
     /**

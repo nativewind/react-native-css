@@ -9,14 +9,16 @@ import { getDeepPath } from "../objects";
 import {
   activeFamily,
   containerLayoutFamily,
+  EMPTY_READS,
   focusFamily,
   hoverFamily,
   readSameObservables,
-  recordReads,
+  recordRead,
   VAR_SYMBOL,
   weakFamily,
   type ContainerContextValue,
   type Getter,
+  type RenderReads,
   type VariableContextValue,
 } from "../reactivity";
 import { stylesFamily } from "../styles";
@@ -34,12 +36,23 @@ export function updateRules(
   forceUpdate = false,
   isRerender = true,
 ): ComponentState {
-  // React may discard the render this pass runs in, so it subscribes nothing and the commit observes what it read
-  const ruleReads = recordReads();
+  // React may discard the render this pass runs in, so it subscribes nothing and the commit observes what it read.
+  // Allocate reads lazily so unstyled views share EMPTY_READS, and only create a Getter closure if needed.
+  let ruleReadsArr: unknown[] | undefined;
+  let readGetter: Getter | undefined;
+  const getRead: () => Getter = () =>
+    (readGetter ??= (obs) => recordRead((ruleReadsArr ??= []), obs));
+
   const guards: RenderGuard[] = [];
   const rules = new Set<StyleRule | InlineVariable | VariableContextValue>();
   if (forceUpdate) {
-    state = { ...state, guards, currentProps };
+    state = {
+      ...state,
+      guards,
+      currentProps,
+      inheritedVariables,
+      inheritedContainers,
+    };
   }
 
   let usesVariables = false;
@@ -66,10 +79,15 @@ export function updateRules(
 
     const styleRuleSet = [];
 
-    if (typeof source === "string") {
+    if (typeof source === "string" && source.length > 0) {
       const classNames = source.split(/\s+/);
-      for (const className of classNames) {
-        styleRuleSet.push(...ruleReads.read(StyleCollection.styles(className)));
+      ruleReadsArr ??= [];
+      for (let i = 0; i < classNames.length; i++) {
+        const className = classNames[i]!;
+        if (className.length === 0) continue;
+        styleRuleSet.push(
+          ...recordRead(ruleReadsArr, StyleCollection.styles(className)),
+        );
       }
     }
 
@@ -88,7 +106,7 @@ export function updateRules(
             INLINE_RULE_SYMBOL in item &&
             typeof item[INLINE_RULE_SYMBOL] === "string"
           ) {
-            pushInlineRule(ruleReads.read, item, styleRuleSet);
+            pushInlineRule(getRead(), item, styleRuleSet);
           }
         }
       } else if (
@@ -102,7 +120,7 @@ export function updateRules(
         INLINE_RULE_SYMBOL in target &&
         typeof target[INLINE_RULE_SYMBOL] === "string"
       ) {
-        pushInlineRule(ruleReads.read, target, styleRuleSet);
+        pushInlineRule(getRead(), target, styleRuleSet);
       }
     }
 
@@ -123,10 +141,11 @@ export function updateRules(
       }
 
       if (
+        (rule.p || rule.m || rule.aq || rule.cq) &&
         !testRule(
           rule,
           state.ruleEffectGetter,
-          ruleReads.read,
+          getRead(),
           currentProps,
           guards,
           inheritedContainers,
@@ -215,16 +234,20 @@ export function updateRules(
 
   pressable = activeFamily.has(state.ruleEffectGetter);
 
+  const ruleReads: RenderReads = ruleReadsArr ?? EMPTY_READS;
+
   if (!rules.size && !state.stylesObs && !inlineVariables.size) {
     return {
       ...state,
       currentProps,
+      inheritedVariables,
+      inheritedContainers,
       guards,
       animated,
       pressable,
       variables,
       containers,
-      ruleReads: ruleReads.reads,
+      ruleReads,
     };
   }
 
@@ -247,7 +270,7 @@ export function updateRules(
         ruleVariableNames,
         inlineVariables,
         state.variables,
-        ruleReads.read,
+        getRead(),
       );
     }
 
@@ -256,11 +279,10 @@ export function updateRules(
     }
   }
 
-  // Generate a StyleObservable for this unique set of rules / variables
+  // Generate a StyleObservable for this unique set of rules / variables.
+  // Style guards are read lazily by testGuards() on subsequent renders, avoiding
+  // an extra stylesObs.get() and array copy during updateRules().
   const stylesObs = stylesFamily(generateStateHash(state, rules), rules);
-
-  // Get the guards without subscribing to the observable; the style effect subscribes when the component commits
-  guards.push(...stylesObs.get().guards);
 
   // If these are the same styles with no inline variables, we can skip the update.
   // When forceUpdate created a new state (changed currentProps/guards), return a
@@ -270,21 +292,23 @@ export function updateRules(
     !inlineVariables.size &&
     !publishedChanged
   ) {
-    return !forceUpdate && readSameObservables(state.ruleReads, ruleReads.reads)
+    return !forceUpdate && readSameObservables(state.ruleReads, ruleReads)
       ? state
-      : { ...state, ruleReads: ruleReads.reads };
+      : { ...state, ruleReads };
   }
 
   return {
     ...state,
     currentProps,
+    inheritedVariables,
+    inheritedContainers,
     stylesObs,
     variables,
     containers,
     guards,
     animated,
     pressable,
-    ruleReads: ruleReads.reads,
+    ruleReads,
   };
 }
 

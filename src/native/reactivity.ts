@@ -205,29 +205,38 @@ export function batch(update: () => void) {
   observableBatch.current = undefined;
 }
 
-/** What a render read, each observable beside its version when read */
-export type RenderReads = readonly (readonly [
-  observable: Observable<any, any>,
-  version: number,
-])[];
+/** What a render read, stored flat as [observable0, version0, observable1, version1, ...] */
+export type RenderReads = readonly unknown[];
 
-/** A getter that subscribes nothing and records each read, for a render React may still discard */
-export function recordReads(): { read: Getter; reads: RenderReads } {
-  const reads: (readonly [Observable<any, any>, number])[] = [];
-  return {
-    read: (observable) => {
-      const value = observable.get();
-      reads.push([observable, observable.version]);
-      return value;
-    },
-    reads,
-  };
+export const EMPTY_READS: RenderReads = [];
+
+/** Read an observable unsubscribed and append [observable, version] into a flat reads array */
+export function recordRead<Value>(
+  reads: unknown[],
+  observable: Observable<Value, any>,
+): Value {
+  const value = observable.get();
+  reads.push(observable, observable.version);
+  return value;
 }
 
 /** Whether two passes read the same observables, whatever their versions */
 export function readSameObservables(left: RenderReads, right: RenderReads) {
-  const leftObservables = new Set(left.map(([observable]) => observable));
-  const rightObservables = new Set(right.map(([observable]) => observable));
+  if (left === right) return true;
+  // A pass over the same rules reads them in the same order, so compare in place before building sets
+  if (left.length === right.length) {
+    let i = 0;
+    while (i < left.length && left[i] === right[i]) i += 2;
+    if (i === left.length) return true;
+  }
+  const leftObservables = new Set<unknown>();
+  for (let i = 0; i < left.length; i += 2) {
+    leftObservables.add(left[i]);
+  }
+  const rightObservables = new Set<unknown>();
+  for (let i = 0; i < right.length; i += 2) {
+    rightObservables.add(right[i]);
+  }
   if (leftObservables.size !== rightObservables.size) {
     return false;
   }
@@ -244,18 +253,23 @@ export function observeReads(
   effect: Effect,
   reads: RenderReads,
 ): "moved" | "unmoved" {
-  const read = new Set<Observable<any, any>>();
+  // An effect that observes nothing yet has nothing to release
+  const read =
+    effect.observers.size > 0 ? new Set<Observable<any, any>>() : undefined;
   let moved = false;
-  for (const [observable, version] of reads) {
-    read.add(observable);
+  for (let i = 0; i < reads.length; i += 2) {
+    const observable = reads[i] as Observable<any, any>;
+    read?.add(observable);
     observable.get(effect);
-    if (observable.version !== version) {
+    if (observable.version !== reads[i + 1]) {
       moved = true;
     }
   }
-  for (const observable of Array.from(effect.observers)) {
-    if (!read.has(observable)) {
-      observable.unsubscribe(effect);
+  if (read) {
+    for (const observable of effect.observers) {
+      if (!read.has(observable)) {
+        observable.unsubscribe(effect);
+      }
     }
   }
   return moved ? "moved" : "unmoved";
