@@ -33,16 +33,25 @@ export type ObservableBatch = {
   current?: Set<Effect>;
 };
 
+declare global {
+  var __react_native_css_changes: { count: number } | undefined;
+}
+
+/** Advances whenever any observable's value changes, so an unobserved value checked since then skips re-walking its sources. Pinned like the reactivity state for dual-package splits. */
+const changes = (globalThis.__react_native_css_changes ??= { count: 0 });
+
 export function observable<Value, Arg = Value>(
   init: Value | Read<Value, Arg>,
   equality: (value1: Value, value2: Value) => boolean = Object.is,
 ) {
   const isStatic = typeof init !== "function";
   let value = (isStatic ? init : undefined) as Value;
-  let version = 0;
   let lastArg: Arg | undefined;
-  /** What a computed value was last computed from, each source beside its version then */
+  let hasComputed = false;
+  /** Lazily allocated only when a computed observable reads at least one source */
   let sources: Map<Observable<any, any>, number> | undefined;
+  /** The value of `changes.count` when `sources` were last confirmed current */
+  let checkedAt = -1;
 
   const observers = new Set<Effect>();
   const effect: Effect = {
@@ -56,67 +65,66 @@ export function observable<Value, Arg = Value>(
 
   const getter: Getter = (source) => {
     const sourceValue = source.get(observers.size > 0 ? effect : undefined);
-    sources?.set(source, source.version);
+    (sources ??= new Map()).set(source, source.version);
     return sourceValue;
   };
 
   /** Computes the value, answering whether it changed. Subscribes to the sources only while observed. */
   function compute(arg: Arg | undefined) {
     cleanupEffect(effect);
-    const isFirstComputation = sources === undefined;
-    sources = new Map();
+    const isFirstComputation = !hasComputed;
+    sources = undefined;
     let nextValue: Value;
     try {
       nextValue = (init as Read<Value, Arg>)(getter, arg);
     } catch (error) {
       // A computation that threw produced no value, so the next read computes again rather than trusting a partial read
+      hasComputed = false;
       sources = undefined;
+      checkedAt = -1;
       throw error;
     }
+    hasComputed = true;
     if (!isFirstComputation && equality(value, nextValue)) {
+      checkedAt = changes.count;
       return false;
     }
     value = nextValue;
-    version++;
+    obs.version++;
+    changes.count++;
+    checkedAt = changes.count;
     return true;
   }
 
-  /** The sources of a value that is still current, bringing each computed source up to date first */
-  function currentSources() {
-    if (sources === undefined) {
-      return undefined;
-    }
-    for (const [source, seenVersion] of sources) {
-      source.get();
-      if (source.version !== seenVersion) {
-        return undefined;
-      }
-    }
-    return sources;
-  }
-
-  function subscribe(subscriber: Effect) {
-    observers.add(subscriber);
-    subscriber.observers.add(obs);
-  }
-
   function get(subscriber?: Effect) {
-    if (isStatic) {
-      if (subscriber) subscribe(subscriber);
+    // While observed, a computed value is kept current by its sources
+    const isObserved = observers.size > 0;
+    if (subscriber) {
+      observers.add(subscriber);
+      subscriber.observers.add(obs);
+    }
+    if (isStatic || isObserved) {
       return value;
     }
 
-    // While observed, a computed value is kept current by its sources
-    const isObserved = observers.size > 0;
-    if (subscriber) subscribe(subscriber);
-    if (!isObserved) {
-      const current = currentSources();
-      if (current === undefined) {
-        compute(lastArg);
-      } else if (observers.size > 0) {
-        for (const source of current.keys()) {
-          source.get(effect);
+    let current = hasComputed;
+    if (current && sources !== undefined && checkedAt !== changes.count) {
+      // Bring each source up to date first, and compute again if any moved
+      for (const [source, seenVersion] of sources) {
+        source.get();
+        if (source.version !== seenVersion) {
+          current = false;
+          break;
         }
+      }
+      if (current) checkedAt = changes.count;
+    }
+
+    if (!current) {
+      compute(lastArg);
+    } else if (subscriber && sources !== undefined) {
+      for (const source of sources.keys()) {
+        source.get(effect);
       }
     }
 
@@ -129,7 +137,8 @@ export function observable<Value, Arg = Value>(
         return;
       }
       value = arg as unknown as Value;
-      version++;
+      obs.version++;
+      changes.count++;
     } else {
       lastArg = arg;
       if (!compute(arg)) {
@@ -143,20 +152,23 @@ export function observable<Value, Arg = Value>(
   }
 
   function notify() {
-    Array.from(observers).forEach((observer) => {
-      if (observableBatch.current) {
-        observableBatch.current.add(observer);
-      } else {
-        observer.run();
+    if (observers.size === 0) return;
+    if (observableBatch.current) {
+      const batchSet = observableBatch.current;
+      for (const observer of observers) {
+        batchSet.add(observer);
       }
-    });
+      return;
+    }
+    const snapshot = Array.from(observers);
+    for (let i = 0; i < snapshot.length; i++) {
+      snapshot[i]!.run();
+    }
   }
 
-  const obs: Observable<Value, Arg> = {
+  const obs: Observable<Value, Arg> & { version: number } = {
     observers,
-    get version() {
-      return version;
-    },
+    version: 0,
     get,
     set,
     run: effect.run,
@@ -172,12 +184,11 @@ export function observable<Value, Arg = Value>(
 }
 
 export function cleanupEffect(effect: Effect) {
-  if (!effect) return;
-  const dependencies = Array.from(effect.observers);
-  effect.observers.clear();
-  for (const dep of dependencies) {
+  if (!effect || effect.observers.size === 0) return;
+  for (const dep of effect.observers) {
     dep.unsubscribe(effect);
   }
+  effect.observers.clear();
 }
 
 export function batch(update: () => void) {
@@ -274,10 +285,10 @@ export function family<Key, Result = Key, Args extends any = void>(
         return map.size;
       },
       getOrInsert(key: Key, value: Result) {
-        if (!map.has(key)) {
-          map.set(key, value);
-        }
-        return map.get(key) as Result;
+        const existing = map.get(key);
+        if (existing !== undefined || map.has(key)) return existing!;
+        map.set(key, value);
+        return value;
       },
       clear() {
         return map.clear();
