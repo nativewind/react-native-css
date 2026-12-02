@@ -319,13 +319,9 @@ function createReactivityState() {
       }
     });
 
+  // A container has no layout until React Native first lays it out
   const containerLayoutFamily = weakFamily(() => {
-    return observable<LayoutRectangle>({
-      x: 0,
-      y: 0,
-      width: 0,
-      height: 0,
-    });
+    return observable<LayoutRectangle | undefined>(undefined);
   });
 
   return {
@@ -345,12 +341,12 @@ function createReactivityState() {
     containerLayoutFamily,
     containerWidthFamily: weakFamily((key: WeakKey) => {
       return observable((read) => {
-        return read(containerLayoutFamily(key))?.width || 0;
+        return read(containerLayoutFamily(key))?.width ?? 0;
       });
     }),
     containerHeightFamily: weakFamily((key: WeakKey) => {
       return observable((read) => {
-        return read(containerLayoutFamily(key))?.height || 0;
+        return read(containerLayoutFamily(key))?.height ?? 0;
       });
     }),
   };
