@@ -25,8 +25,6 @@ export type NativewindRenderOptions = RenderOptions & {
   theme?: boolean;
   /** Whether to include the preflight in the generated CSS @default false */
   preflight?: boolean;
-  /** Whether to include the plugin in the generated CSS. @default true */
-  plugin?: boolean;
   /** Enable debug logging. @default false - Set process.env.NATIVEWIND_TEST_AUTO_DEBUG and run tests with the node inspector   */
   debug?: boolean | "verbose";
 };
