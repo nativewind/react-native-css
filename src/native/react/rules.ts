@@ -262,13 +262,15 @@ export function updateRules(
   // Get the guards without subscribing to the observable; the style effect subscribes when the component commits
   guards.push(...stylesObs.get().guards);
 
-  // If these are the same styles with no inline variables, we can skip the update
+  // If these are the same styles with no inline variables, we can skip the update.
+  // When forceUpdate created a new state (changed currentProps/guards), return a
+  // fresh ruleReads so the commit effect refreshes ruleEffect.committed.
   if (
     state.stylesObs === stylesObs &&
     !inlineVariables.size &&
     !publishedChanged
   ) {
-    return readSameObservables(state.ruleReads, ruleReads.reads)
+    return !forceUpdate && readSameObservables(state.ruleReads, ruleReads.reads)
       ? state
       : { ...state, ruleReads: ruleReads.reads };
   }

@@ -4,7 +4,6 @@ import {
   Fragment,
   useContext,
   useLayoutEffect,
-  useRef,
   useState,
   type ComponentType,
 } from "react";
@@ -18,7 +17,6 @@ import {
   cleanupEffect,
   ContainerContext,
   observeReads,
-  recordReads,
   weakFamily,
   type ContainerContextValue,
   type Effect,
@@ -64,6 +62,8 @@ export type ComponentState = {
   pressable?: undefined | boolean;
 };
 
+type RuleEffect = Effect & { committed: ComponentState };
+
 /**
  * useNativeCss is the native implementation of the useCssElement hook.
  */
@@ -82,11 +82,12 @@ export function useNativeCss(
      *
      * Use this when a rule condition changes, e.g FastRefresh or media queries
      */
-    const ruleEffect: Effect = {
+    const ruleEffect: RuleEffect = {
       observers: new Set(),
+      committed: undefined!,
       run: () => {
         // Not an updater: React computes one eagerly from its last rendered state, which a render it discards still writes
-        const committed = committedState.current;
+        const committed = ruleEffect.committed;
         const next = updateRules(committed);
         if (next !== committed) {
           setState(next);
@@ -105,7 +106,7 @@ export function useNativeCss(
       run: () => setState((state) => ({ ...state })),
     };
 
-    return updateRules(
+    const initialState = updateRules(
       {
         ruleEffect,
         ruleEffectGetter: (observable) => observable.get(ruleEffect),
@@ -122,35 +123,32 @@ export function useNativeCss(
       false,
       false,
     );
-  });
-  const committedState = useRef(state);
-
-  // React may discard a render, so a render subscribes nothing and its commit subscribes what it read
-  const styleReads = recordReads();
-
-  useLayoutEffect(() => {
-    committedState.current = state;
+    ruleEffect.committed = initialState;
+    return initialState;
   });
 
+  // React may discard a render, so a render subscribes nothing and one layout effect
+  // subscribes both ruleEffect and styleEffect when a render commits.
+  let readVersion: number | undefined;
+  const { ruleEffect, ruleReads, styleEffect, stylesObs } = state;
+
   useLayoutEffect(() => {
-    if (observeReads(state.ruleEffect, state.ruleReads) === "moved") {
-      state.ruleEffect.run();
+    (ruleEffect as RuleEffect).committed = state;
+    if (observeReads(ruleEffect, ruleReads) === "moved") {
+      ruleEffect.run();
     }
-  }, [state.ruleEffect, state.ruleReads]);
-
-  useLayoutEffect(() => {
-    if (observeReads(state.styleEffect, styleReads.reads) === "moved") {
-      state.styleEffect.run();
+    if (stylesObs) {
+      // React replays the latest render's effect (StrictMode, a re-shown <Activity>), so readVersion is what it showed
+      stylesObs.get(styleEffect);
+      if (stylesObs.version !== readVersion) {
+        styleEffect.run();
+      }
     }
-  });
-
-  useLayoutEffect(
-    () => () => {
-      cleanupEffect(state.ruleEffect);
-      cleanupEffect(state.styleEffect);
-    },
-    [state.ruleEffect, state.styleEffect],
-  );
+    return () => {
+      cleanupEffect(ruleEffect);
+      stylesObs?.unsubscribe(styleEffect);
+    };
+  }, [ruleReads, stylesObs]);
 
   // Check if our derived state has changed (e.g the className prop)
   if (
@@ -176,10 +174,10 @@ export function useNativeCss(
 
   let props = getStyledProps(
     state,
-    styleReads.read,
     originalProps,
     type === Image ? adaptImageProps : undefined,
   );
+  readVersion = stylesObs?.version;
 
   if (type === View && props?.onPress) {
     type = Pressable;
