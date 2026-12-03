@@ -255,13 +255,13 @@ export function compile(
       }
     }
 
-    const unparsed = unparseIndividualTransform(decl, effectiveRem);
+    const unparsed = unparseIndividualTransform(decl);
     if (unparsed) {
       return unparsed;
     }
 
     if (inliningPlan) {
-      return foldDeclaration(decl, inliningPlan, locals, effectiveRem);
+      return foldDeclaration(decl, inliningPlan, locals);
     }
 
     return undefined;

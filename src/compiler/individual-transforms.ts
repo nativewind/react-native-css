@@ -9,8 +9,6 @@ import type {
   Translate,
 } from "lightningcss";
 
-import { round } from "./declarations";
-
 /**
  * Carries `translate`, `rotate` and `scale` across the first pass as the tokens
  * they were written as. lightningcss before
@@ -20,11 +18,10 @@ import { round } from "./declarations";
  */
 export function unparseIndividualTransform(
   declaration: Declaration,
-  remMultiplier: number | false = false,
 ): Declaration | undefined {
   switch (declaration.property) {
     case "translate": {
-      const value = translateTokens(declaration.value, remMultiplier);
+      const value = translateTokens(declaration.value);
 
       return value
         ? {
@@ -96,23 +93,12 @@ export function needsDimensionToken(value: number): boolean {
 // No token holds a calc(), which React Native cannot take anyway: the compiler warns for one and ignores the declaration
 function lengthToken(
   value: Length | DimensionPercentageFor_LengthValue,
-  remMultiplier: number | false,
 ): TokenOrValue | undefined {
   switch (value.type) {
     case "value":
     case "dimension": {
       const length = value.value;
       if (needsDimensionToken(length.value)) {
-        if (length.unit === "rem" && remMultiplier !== false) {
-          return {
-            type: "token",
-            value: {
-              type: "dimension",
-              value: round(length.value * remMultiplier),
-              unit: "px",
-            },
-          };
-        }
         return {
           type: "token",
           value: {
@@ -132,17 +118,14 @@ function lengthToken(
 }
 
 // A translate holding a calc() stays parsed, so it reaches the compiler's warning unless lightningcss folds it into a transform beside it
-function translateTokens(
-  value: Translate,
-  remMultiplier: number | false,
-): TokenOrValue[] | undefined {
+function translateTokens(value: Translate): TokenOrValue[] | undefined {
   if (value === "none") {
     return NONE_TOKENS;
   }
 
-  const x = lengthToken(value.x, remMultiplier);
-  const y = lengthToken(value.y, remMultiplier);
-  const z = lengthToken(value.z, remMultiplier);
+  const x = lengthToken(value.x);
+  const y = lengthToken(value.y);
+  const z = lengthToken(value.z);
 
   return x && y && z ? spaceSeparated([x, y, z]) : undefined;
 }

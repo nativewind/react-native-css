@@ -9,7 +9,6 @@ import type {
 } from "lightningcss";
 
 import type { UniqueVarInfo } from "./compiler.types";
-import { round } from "./declarations";
 import { needsDimensionToken } from "./individual-transforms";
 
 export interface VariableInliningPlan {
@@ -91,7 +90,6 @@ export function foldDeclaration(
   declaration: Declaration,
   plan: VariableInliningPlan,
   blockLocalNames: ReadonlySet<string> | undefined,
-  remMultiplier: number | false,
 ): Declaration | Declaration[] | undefined {
   const isFoldable = (name: string) =>
     plan.universalNames.has(name) || blockLocalNames?.has(name) === true;
@@ -114,7 +112,7 @@ export function foldDeclaration(
       property: "custom",
       value: {
         name: declaration.value.name,
-        value: sanitizeTokenList(folded, remMultiplier),
+        value: sanitizeTokenList(folded),
       },
     };
   }
@@ -133,7 +131,7 @@ export function foldDeclaration(
       property: "unparsed",
       value: {
         propertyId: declaration.value.propertyId,
-        value: sanitizeTokenList(folded, remMultiplier),
+        value: sanitizeTokenList(folded),
       },
     };
   }
@@ -400,17 +398,11 @@ function dimensionToken(value: number, unit: string): TokenOrValue {
 // Strips null Option fields (parcel-bundler/lightningcss#1065, #1081) and rewrites
 // out-of-range integer dimensions as raw dimension tokens (#1188) on declarations
 // returned to lightningcss >= 1.30.2.
-function sanitizeTokenList(
-  parts: TokenOrValue[],
-  remMultiplier: number | false,
-): TokenOrValue[] {
-  return parts.map((part) => sanitizeTokenOrValue(part, remMultiplier));
+function sanitizeTokenList(parts: TokenOrValue[]): TokenOrValue[] {
+  return parts.map((part) => sanitizeTokenOrValue(part));
 }
 
-function sanitizeTokenOrValue(
-  part: TokenOrValue,
-  remMultiplier: number | false,
-): TokenOrValue {
+function sanitizeTokenOrValue(part: TokenOrValue): TokenOrValue {
   switch (part.type) {
     case "var": {
       const name =
@@ -424,7 +416,7 @@ function sanitizeTokenOrValue(
             type: "var",
             value: {
               name,
-              fallback: sanitizeTokenList(part.value.fallback, remMultiplier),
+              fallback: sanitizeTokenList(part.value.fallback),
             },
           };
     }
@@ -444,7 +436,7 @@ function sanitizeTokenOrValue(
             type: "env",
             value: {
               ...base,
-              fallback: sanitizeTokenList(part.value.fallback, remMultiplier),
+              fallback: sanitizeTokenList(part.value.fallback),
             },
           };
     }
@@ -453,7 +445,7 @@ function sanitizeTokenOrValue(
         type: "function",
         value: {
           name: part.value.name,
-          arguments: sanitizeTokenList(part.value.arguments, remMultiplier),
+          arguments: sanitizeTokenList(part.value.arguments),
         },
       };
     case "unresolved-color":
@@ -464,7 +456,7 @@ function sanitizeTokenOrValue(
             type: "unresolved-color",
             value: {
               ...part.value,
-              alpha: sanitizeTokenList(part.value.alpha, remMultiplier),
+              alpha: sanitizeTokenList(part.value.alpha),
             },
           };
         case "light-dark":
@@ -472,8 +464,8 @@ function sanitizeTokenOrValue(
             type: "unresolved-color",
             value: {
               type: "light-dark",
-              light: sanitizeTokenList(part.value.light, remMultiplier),
-              dark: sanitizeTokenList(part.value.dark, remMultiplier),
+              light: sanitizeTokenList(part.value.light),
+              dark: sanitizeTokenList(part.value.dark),
             },
           };
         default:
@@ -481,13 +473,9 @@ function sanitizeTokenOrValue(
           return part;
       }
     case "length":
-      if (needsDimensionToken(part.value.value)) {
-        if (part.value.unit === "rem" && remMultiplier !== false) {
-          return dimensionToken(round(part.value.value * remMultiplier), "px");
-        }
-        return dimensionToken(part.value.value, part.value.unit);
-      }
-      return part;
+      return needsDimensionToken(part.value.value)
+        ? dimensionToken(part.value.value, part.value.unit)
+        : part;
     case "angle":
       return needsDimensionToken(part.value.value)
         ? dimensionToken(part.value.value, part.value.type)
