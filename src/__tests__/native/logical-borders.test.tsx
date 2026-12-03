@@ -666,6 +666,79 @@ describe("the block axis reaching the component", () => {
  * deliberate edit, which is why the negative control below pins the eleven
  * names this file exists to keep out.
  */
+describe("a var() axis colour or shorthand resolved at runtime", () => {
+  test.each([
+    [
+      "border-inline-color",
+      { borderStartColor: "#26e", borderEndColor: "#6af" },
+    ],
+    [
+      "border-block-color",
+      { borderTopColor: "#26e", borderBottomColor: "#6af" },
+    ],
+  ])(
+    "%s takes each edge's colour from a two-colour variable",
+    (property, expected) => {
+      registerCSS(`
+        .my-class { ${property}: var(--pair); }
+        :root { --pair: #2266ee #66aaff; }
+        .redefine { --pair: #000; }
+      `);
+
+      render(<View testID={testID} className="my-class" />);
+      expect(screen.getByTestId(testID).props.style).toStrictEqual(expected);
+    },
+  );
+
+  test.each([
+    [
+      "border-inline",
+      {
+        borderStartWidth: 1,
+        borderEndWidth: 1,
+        borderStartColor: "red",
+        borderEndColor: "red",
+      },
+    ],
+    ["border-inline-start", { borderStartWidth: 1, borderStartColor: "red" }],
+    ["border-inline-end", { borderEndWidth: 1, borderEndColor: "red" }],
+    [
+      "border-block",
+      {
+        borderTopWidth: 1,
+        borderBottomWidth: 1,
+        borderTopColor: "red",
+        borderBottomColor: "red",
+      },
+    ],
+    ["border-block-start", { borderTopWidth: 1, borderBlockStartColor: "red" }],
+    ["border-block-end", { borderBottomWidth: 1, borderBlockEndColor: "red" }],
+  ])("%s via var() reaches the edges it names", (property, expected) => {
+    registerCSS(`
+      .my-class { ${property}: var(--shorthand); }
+      ${shorthandDefinitions}
+    `);
+
+    render(<View testID={testID} className="my-class" />);
+    expect(screen.getByTestId(testID).props.style).toStrictEqual(expected);
+  });
+
+  test("a later edge colour replaces a var() shorthand's colour on that edge", () => {
+    registerCSS(`
+      .my-class { border-inline: var(--shorthand); border-inline-end-color: #2266ee; }
+      ${shorthandDefinitions}
+    `);
+
+    render(<View testID={testID} className="my-class" />);
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({
+      borderStartWidth: 1,
+      borderEndWidth: 1,
+      borderStartColor: "red",
+      borderEndColor: "#26e",
+    });
+  });
+});
+
 describe("no logical border property reaches a key React Native lacks", () => {
   /** Every `border-{inline,block}[-start|-end][-width|-style|-color]`. */
   const FAMILY: string[] = ["inline", "block"].flatMap((axis) =>
@@ -799,15 +872,7 @@ describe("no logical border property reaches a key React Native lacks", () => {
     ).toStrictEqual([]);
   });
 
-  // The six three-part shorthands keep a var() for the runtime unparsed, as main does
-  const VAR_COVERED = FAMILY.filter(
-    (property) =>
-      property.endsWith("-color") ||
-      property.endsWith("-width") ||
-      property.endsWith("-style"),
-  );
-
-  test.each(VAR_COVERED)("%s (var) emits only real style keys", (property) => {
+  test.each(FAMILY)("%s (var) emits only real style keys", (property) => {
     registerCSS(`
       .my-class { ${property}: ${varFor(property)}; }
       :root { --style: solid; }
@@ -838,18 +903,7 @@ describe("no logical border property reaches a key React Native lacks", () => {
    * colour, so the style object keeps both and the value that paints is
    * whichever one the platform ranks higher, not the one the scheme selected.
    */
-  // The others send their dark half to the property's own name, as on main
-  const LIGHT_DARK_COVERED = COLOUR_BEARING.filter((property) =>
-    [
-      "border-inline-color",
-      "border-block",
-      "border-block-color",
-      "border-block-start-color",
-      "border-block-end-color",
-    ].includes(property),
-  );
-
-  test.each(LIGHT_DARK_COVERED)(
+  test.each(COLOUR_BEARING)(
     "%s (light-dark) emits only real style keys in both schemes",
     (property) => {
       registerCSS(`.my-class { ${property}: ${lightDarkFor(property)}; }`);

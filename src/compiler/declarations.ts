@@ -108,7 +108,13 @@ const unparsedRuntimeParsing = new Set([
   "animation",
   "animation-name",
   "border",
+  "border-block",
+  "border-block-end",
+  "border-block-start",
   "border-block-width",
+  "border-inline",
+  "border-inline-end",
+  "border-inline-start",
   "border-inline-width",
   "box-shadow",
   "filter",
@@ -519,7 +525,7 @@ function parseBorderBlockStart(
 ) {
   builder.addDescriptor(
     "border-block-start-color",
-    parseColor(value.color, builder),
+    parseColorFor(["border-block-start-color"], value.color, builder),
   );
   builder.addDescriptor(
     "border-top-width",
@@ -538,7 +544,7 @@ function parseBorderBlockEnd(
 ) {
   builder.addDescriptor(
     "border-block-end-color",
-    parseColor(value.color, builder),
+    parseColorFor(["border-block-end-color"], value.color, builder),
   );
   builder.addDescriptor(
     "border-bottom-width",
@@ -555,11 +561,11 @@ function parseBorderInline(
   { value }: DeclarationType<"border-inline">,
   builder: StylesheetBuilder,
 ) {
-  const color = parseColor(value.color, builder);
+  const color = parseColorFor(inlineColorEdges, value.color, builder);
   const width = parseBorderSideWidth(value.width, builder);
 
-  builder.addDescriptor("border-start-color", color);
-  builder.addDescriptor("border-end-color", color);
+  builder.addDescriptor(inlineColorEdges[0], color);
+  builder.addDescriptor(inlineColorEdges[1], color);
   builder.addDescriptor("border-start-width", width);
   builder.addDescriptor("border-end-width", width);
   dropUnsupportedInlineStyle(
@@ -573,7 +579,10 @@ function parseBorderInlineStart(
   { value }: DeclarationType<"border-inline-start">,
   builder: StylesheetBuilder,
 ) {
-  builder.addDescriptor("border-start-color", parseColor(value.color, builder));
+  builder.addDescriptor(
+    "border-start-color",
+    parseColorFor(["border-start-color"], value.color, builder),
+  );
   builder.addDescriptor(
     "border-start-width",
     parseBorderSideWidth(value.width, builder),
@@ -589,7 +598,10 @@ function parseBorderInlineEnd(
   { value }: DeclarationType<"border-inline-end">,
   builder: StylesheetBuilder,
 ) {
-  builder.addDescriptor("border-end-color", parseColor(value.color, builder));
+  builder.addDescriptor(
+    "border-end-color",
+    parseColorFor(["border-end-color"], value.color, builder),
+  );
   builder.addDescriptor(
     "border-end-width",
     parseBorderSideWidth(value.width, builder),
@@ -987,8 +999,8 @@ export function parseUnparsedDeclaration(
     return;
   }
 
+  // A var() keeps the value unknown, and an unknown value is not a known non-solid one, so it drops as quietly as solid
   if (unsupportedLogicalStyles.has(property)) {
-    builder.addWarning("property", property);
     return;
   }
 
@@ -1015,8 +1027,18 @@ export function parseUnparsedDeclaration(
     const value = parseUnparsed(declaration.value.value, builder, property);
     const pair =
       Array.isArray(value) && !isStyleFunction(value) && value.length === 2;
-    builder.addDescriptor(edges[0], pair ? value[0] : value);
-    builder.addDescriptor(edges[1], pair ? value[1] : value);
+
+    if (pair) {
+      builder.addDescriptor(edges[0], value[0]);
+      builder.addDescriptor(edges[1], value[1]);
+    } else if (isStyleFunction(value) && value[1] === "var") {
+      // A variable may hold one colour or two, so each edge picks its own from the resolved value
+      builder.addDescriptor(edges[0], [{}, "axisColorStart", value, 1]);
+      builder.addDescriptor(edges[1], [{}, "axisColorEnd", value, 1]);
+    } else {
+      builder.addDescriptor(edges[0], value);
+      builder.addDescriptor(edges[1], value);
+    }
     return;
   }
 
@@ -1748,9 +1770,10 @@ export function parseColorDeclaration(
   declaration: Extract<Declaration, { value: CssColor }>,
   builder: StylesheetBuilder,
 ) {
+  const property = propertyRename[declaration.property] ?? declaration.property;
   builder.addDescriptor(
-    propertyRename[declaration.property] ?? declaration.property,
-    parseColor(declaration.value, builder),
+    property,
+    parseColorFor([property], declaration.value, builder),
   );
 }
 
