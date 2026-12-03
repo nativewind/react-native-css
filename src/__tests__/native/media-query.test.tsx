@@ -351,6 +351,9 @@ describe("a reduced-motion preference AccessibilityInfo has not answered", () =>
     "(prefers-reduced-motion: reduce)",
     "(prefers-reduced-motion: no-preference)",
     "(prefers-reduced-motion)",
+    "not (prefers-reduced-motion: reduce)",
+    "not (prefers-reduced-motion: no-preference)",
+    "not (prefers-reduced-motion)",
   ])("leaves @media %s unmatched", (query) => {
     registerCSS(
       `.my-class { color: #000000; } @media ${query} { .my-class { color: #010101; } }`,
