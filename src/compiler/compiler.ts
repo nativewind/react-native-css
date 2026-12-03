@@ -35,7 +35,13 @@ import {
   round,
 } from "./declarations";
 import { unparseIndividualTransform } from "./individual-transforms";
-import { inlineVariables } from "./inline-variables";
+import {
+  blockLocalVarNames,
+  declarationCount,
+  foldDeclaration,
+  planVariableInlining,
+  type VariableInliningPlan,
+} from "./inline-variables";
 import { extractKeyFrames } from "./keyframes";
 import { lightningcssLoader } from "./lightningcss-loader";
 import { parseMediaQuery } from "./media-query";
@@ -121,23 +127,30 @@ export function compile(
 
   const inlining = options.inlineVariables;
 
+  let inliningPlan: VariableInliningPlan | undefined;
+  let currentLocals: ReadonlySet<string> | undefined;
+  let remainingInBlock = 0;
+  let keyframeQueue:
+    | { locals: ReadonlySet<string> | undefined; remaining: number }[]
+    | undefined;
+  let keyframeIndex = 0;
+
   const firstPassVisitor: Visitor<CustomAtRules> = {
-    // Registered from the first pass, since lightningcss prints only the last @property of a name, valid or not
-    StyleSheetExit(sheet) {
+    // Registered from the first pass, since lightningcss prints only the last @property of a name, valid or not.
+    // Returns nothing so lightningcss never deserializes untouched rules back across the visitor boundary.
+    StyleSheet(sheet) {
       const nonInheriting = registerProperties(
         collectRegistrations(sheet.rules),
         builder,
       );
 
-      if (inlining === false) {
-        return sheet;
+      if (inlining !== false) {
+        inliningPlan = planVariableInlining(
+          sheet,
+          inlining?.exclude ?? [],
+          nonInheriting,
+        );
       }
-
-      return inlineVariables(
-        sheet,
-        inlining?.exclude ?? [],
-        nonInheriting,
-      );
     },
     Rule(rule) {
       if (
@@ -168,6 +181,41 @@ export function compile(
           "Class-qualified :root selectors are unsupported on native. Use @media (prefers-color-scheme: dark) for dark mode, and React Native Appearance.setColorScheme() for manual selection.",
         );
       }
+
+      if (!inliningPlan) return;
+
+      if (rule.type === "style" || rule.type === "nested-declarations") {
+        keyframeQueue = undefined;
+        const count = declarationCount(rule.value.declarations);
+        currentLocals =
+          count > 0
+            ? blockLocalVarNames(rule.value.declarations, inliningPlan)
+            : undefined;
+        remainingInBlock = currentLocals ? count : 0;
+      } else if (rule.type === "keyframes") {
+        currentLocals = undefined;
+        remainingInBlock = 0;
+        keyframeQueue = undefined;
+        let anyLocals = false;
+        const queue: {
+          locals: ReadonlySet<string> | undefined;
+          remaining: number;
+        }[] = [];
+        for (const keyframe of rule.value.keyframes) {
+          const count = declarationCount(keyframe.declarations);
+          if (count === 0) continue;
+          const locals = blockLocalVarNames(
+            keyframe.declarations,
+            inliningPlan,
+          );
+          if (locals) anyLocals = true;
+          queue.push({ locals, remaining: count });
+        }
+        if (anyLocals) {
+          keyframeQueue = queue;
+          keyframeIndex = 0;
+        }
+      }
     },
   };
 
@@ -186,7 +234,37 @@ export function compile(
   }
 
   firstPassVisitor.Declaration = (decl) => {
-    return unparseIndividualTransform(decl);
+    let locals: ReadonlySet<string> | undefined;
+    if (keyframeQueue !== undefined) {
+      const entry = keyframeQueue[keyframeIndex];
+      if (entry) {
+        locals = entry.locals;
+        entry.remaining--;
+        if (entry.remaining === 0) {
+          keyframeIndex++;
+          if (keyframeIndex >= keyframeQueue.length) {
+            keyframeQueue = undefined;
+          }
+        }
+      }
+    } else if (remainingInBlock > 0) {
+      locals = currentLocals;
+      remainingInBlock--;
+      if (remainingInBlock === 0) {
+        currentLocals = undefined;
+      }
+    }
+
+    const unparsed = unparseIndividualTransform(decl, effectiveRem);
+    if (unparsed) {
+      return unparsed;
+    }
+
+    if (inliningPlan) {
+      return foldDeclaration(decl, inliningPlan, locals, effectiveRem);
+    }
+
+    return undefined;
   };
 
   const { code: firstPass, warnings: firstPassWarnings } = lightningcss({

@@ -9,6 +9,8 @@ import type {
   Translate,
 } from "lightningcss";
 
+import { round } from "./declarations";
+
 /**
  * Carries `translate`, `rotate` and `scale` across the first pass as the tokens
  * they were written as. lightningcss before
@@ -18,10 +20,11 @@ import type {
  */
 export function unparseIndividualTransform(
   declaration: Declaration,
+  remMultiplier: number | false = false,
 ): Declaration | undefined {
   switch (declaration.property) {
     case "translate": {
-      const value = translateTokens(declaration.value);
+      const value = translateTokens(declaration.value, remMultiplier);
 
       return value
         ? {
@@ -81,14 +84,46 @@ function numberOrPercentageToken(value: NumberOrPercentage): TokenOrValue {
     : percentageToken(value.value);
 }
 
+// lightningcss >= 1.30.2 fails to deserialize integers outside i16/u16 bounds into f32 enum variants (parcel-bundler/lightningcss#1188).
+// Emitting a raw dimension token avoids the buffered f32 deserializer while printing identically.
+export function needsDimensionToken(value: number): boolean {
+  return (
+    (Number.isInteger(value) && (value < -32768 || value > 65535)) ||
+    !Number.isFinite(value)
+  );
+}
+
 // No token holds a calc(), which React Native cannot take anyway: the compiler warns for one and ignores the declaration
 function lengthToken(
   value: Length | DimensionPercentageFor_LengthValue,
+  remMultiplier: number | false,
 ): TokenOrValue | undefined {
   switch (value.type) {
     case "value":
-    case "dimension":
-      return { type: "length", value: value.value };
+    case "dimension": {
+      const length = value.value;
+      if (needsDimensionToken(length.value)) {
+        if (length.unit === "rem" && remMultiplier !== false) {
+          return {
+            type: "token",
+            value: {
+              type: "dimension",
+              value: round(length.value * remMultiplier),
+              unit: "px",
+            },
+          };
+        }
+        return {
+          type: "token",
+          value: {
+            type: "dimension",
+            value: length.value,
+            unit: length.unit,
+          },
+        };
+      }
+      return { type: "length", value: length };
+    }
     case "percentage":
       return percentageToken(value.value);
     case "calc":
@@ -97,24 +132,38 @@ function lengthToken(
 }
 
 // A translate holding a calc() stays parsed, so it reaches the compiler's warning unless lightningcss folds it into a transform beside it
-function translateTokens(value: Translate): TokenOrValue[] | undefined {
+function translateTokens(
+  value: Translate,
+  remMultiplier: number | false,
+): TokenOrValue[] | undefined {
   if (value === "none") {
     return NONE_TOKENS;
   }
 
-  const x = lengthToken(value.x);
-  const y = lengthToken(value.y);
-  const z = lengthToken(value.z);
+  const x = lengthToken(value.x, remMultiplier);
+  const y = lengthToken(value.y, remMultiplier);
+  const z = lengthToken(value.z, remMultiplier);
 
   return x && y && z ? spaceSeparated([x, y, z]) : undefined;
 }
 
 function rotateTokens(value: Rotate): TokenOrValue[] {
+  const angleToken: TokenOrValue = needsDimensionToken(value.angle.value)
+    ? {
+        type: "token",
+        value: {
+          type: "dimension",
+          value: value.angle.value,
+          unit: value.angle.type,
+        },
+      }
+    : { type: "angle", value: value.angle };
+
   return spaceSeparated([
     numberToken(value.x),
     numberToken(value.y),
     numberToken(value.z),
-    { type: "angle", value: value.angle },
+    angleToken,
   ]);
 }
 
