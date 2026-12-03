@@ -131,6 +131,11 @@ function translateTokens(value: Translate): TokenOrValue[] | undefined {
 }
 
 function rotateTokens(value: Rotate): TokenOrValue[] {
+  // lightningcss >= 1.32.0 serializes `rotate: none` as "none" instead of a 0deg Z rotation (parcel-bundler/lightningcss#1147).
+  if ((value as Rotate | "none") === "none") {
+    return NONE_TOKENS;
+  }
+
   const angleToken: TokenOrValue = needsDimensionToken(value.angle.value)
     ? {
         type: "token",

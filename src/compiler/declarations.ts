@@ -909,6 +909,12 @@ function parseRotate(
   { value }: DeclarationType<"rotate">,
   builder: StylesheetBuilder,
 ) {
+  // lightningcss >= 1.32.0 serializes `rotate: none` as "none" instead of a 0deg Z rotation (parcel-bundler/lightningcss#1147).
+  if ((value as DeclarationType<"rotate">["value"] | "none") === "none") {
+    builder.addDescriptor("rotate", [{}, "rotateZ", "0deg"]);
+    return;
+  }
+
   const angle = parseAngle(value.angle, builder);
   const rotations: TransformFunction[] = [];
 
