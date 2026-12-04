@@ -51,4 +51,4 @@ Test runtime style application on native platform.
 
 4. **Write the test**: Follow the conventions of the domain.
 
-5. **Run the test**: Execute `yarn test`. Note: ignore `ExperimentalWarning: VM Modules` warnings — they're expected.
+5. **Run the test**: Execute `yarn test`.
