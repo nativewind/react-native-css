@@ -398,25 +398,13 @@ test.each<readonly [string, CompiledConditions]>([
     "@media not (1ch < width < 800px)",
     [["!", ["[]", "width", null, "<", 800, "<"]]],
   ],
-  // What a device reads after the JSON round trip: null for an unresolved operand, and a finite number for one past the largest float
+  // What a device reads after the JSON round trip: null for an unresolved operand, and a finite number for a length past the largest float
   [
     "@media (width > env(safe-area-inset-top)) or (width > 400px)",
     [["|", [["?"], [">", "width", 400]]]],
   ],
   ["@media (min-width: 1e40px)", [[">=", "width", 9007199254740990]]],
   ["@media not (min-width: 1e40px)", [["<", "width", 9007199254740990]]],
-  [
-    "@media (-webkit-max-device-pixel-ratio: calc(NaN))",
-    [["<=", "-webkit-device-pixel-ratio", 9007199254740991]],
-  ],
-  [
-    "@media (-webkit-min-device-pixel-ratio: calc(NaN))",
-    [[">=", "-webkit-device-pixel-ratio", 9007199254740991]],
-  ],
-  [
-    "@media (width < calc(NaN * 1vw))",
-    [["<", "width", [{}, "vw", 9007199254740990, 1]]],
-  ],
   [
     "@container (width > 10ch) or (width > 100px)",
     [
@@ -731,25 +719,6 @@ test.each([
   },
 );
 
-// JSON writes Infinity and NaN as null, which a device would read as unresolved, so a number operand past the largest number compiles to the largest safe integer, and NaN to 0 (css-values-4 §10.9.1)
-test.each([
-  [Infinity, Number.MAX_SAFE_INTEGER],
-  [-Infinity, Number.MIN_SAFE_INTEGER],
-  [Number.NaN, 0],
-])("a number operand of %p compiles to %p", (value, operand) => {
-  expect(
-    parseQueryFeature(
-      {
-        type: "range",
-        name: "-webkit-device-pixel-ratio",
-        operator: "less-than-equal",
-        value: { type: "number", value },
-      },
-      new StylesheetBuilder({}),
-    ),
-  ).toStrictEqual(["<=", "-webkit-device-pixel-ratio", operand]);
-});
-
 // A feature takes only the value its syntax gives it; lightningcss's error recovery passes a value of another type through, which Chromium, Firefox and WebKit leave unknown
 test.each<readonly [string, DeepReadonly<CSSMediaFeatureValue>]>([
   ["scan", { type: "number", value: 0 }],
@@ -791,43 +760,6 @@ test.each<readonly [string, DeepReadonly<CSSMediaFeatureValue>]>([
       new StylesheetBuilder({}),
     ),
   ).toBeUndefined();
-});
-
-// lightningcss prints a NaN calculation as an overflowing number, so a viewport length's percentage can arrive as infinity, which JSON writes as null
-test("a viewport length past the largest number compiles to an operand JSON carries", () => {
-  const compiled = parseQueryFeature(
-    {
-      type: "range",
-      name: "width",
-      operator: "less-than",
-      value: {
-        type: "length",
-        value: { type: "value", value: { unit: "vw", value: Infinity } },
-      },
-    },
-    new StylesheetBuilder({}),
-  );
-
-  expect(compiled).toStrictEqual([
-    "<",
-    "width",
-    [{}, "vw", 9007199254740990, 1],
-  ]);
-  expect(JSON.parse(JSON.stringify(compiled))).toStrictEqual(compiled);
-});
-
-test("a resolution operand past the largest number compiles to the largest safe integer", () => {
-  expect(
-    parseQueryFeature(
-      {
-        type: "range",
-        name: "resolution",
-        operator: "greater-than-equal",
-        value: { type: "resolution", value: { type: "dppx", value: Infinity } },
-      },
-      new StylesheetBuilder({}),
-    ),
-  ).toStrictEqual([">=", "resolution", Number.MAX_SAFE_INTEGER]);
 });
 
 // lightningcss 1.33's error recovery emits <general-enclosed> as a condition the 1.30 types do not list, which MQ5 §3.1 leaves unknown

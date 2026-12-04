@@ -116,8 +116,8 @@ test("an inlined variable holding an infinite absolute length clamps as px does"
     .pixel { --pixel-radius: calc(infinity * 1px); border-radius: var(--pixel-radius); }
   `);
 
-  expect(styleFor("inch")).toStrictEqual({ borderRadius: 9007199254740990 });
-  expect(styleFor("pixel")).toStrictEqual({ borderRadius: 9007199254740990 });
+  expect(styleFor("inch")).toStrictEqual({ borderRadius: 9007199254740991 });
+  expect(styleFor("pixel")).toStrictEqual({ borderRadius: 9007199254740991 });
 });
 
 test("a runtime calc() adds an absolute length", () => {

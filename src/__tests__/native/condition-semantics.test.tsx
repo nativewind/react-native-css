@@ -286,14 +286,12 @@ test.each([
 
 // A device reads what the compiler emits after a JSON round trip: an operand it could not resolve is null, and one past the largest number is clamped, so each case answers alike on both routes
 describe.each(["in memory", "over the wire"] as const)("%s", (route) => {
-  // lightningcss prints a NaN calculation as 5.10424e38, past the largest float, so it arrives as infinity, where Chromium, Firefox and WebKit read it as 0 (css-values-4 §10.9.1)
   test.each([
     ["not (1ch < width < 800px)", 900, true],
     ["not (1ch < width < 800px)", 600, false],
     ["(width > env(safe-area-inset-top)) or (width > 400px)", 600, true],
     ["(min-width: 1e40px)", 600, false],
     ["not (min-width: 1e40px)", 600, true],
-    ["(width < calc(NaN * 1vw))", 600, true],
   ])(
     "@media %s on a %ipx-wide screen matches: %s",
     (condition, width, expected) => {

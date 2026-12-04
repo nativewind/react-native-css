@@ -19,7 +19,7 @@ import type {
   MediaFeatureOperand,
   StyleDescriptor,
 } from "./compiler.types";
-import { parseLength, safeNumber } from "./declarations";
+import { parseLength } from "./declarations";
 import type { StylesheetBuilder } from "./stylesheet";
 
 export function parseMediaQuery(
@@ -321,7 +321,7 @@ function parseMediaFeatureValue(
       return asciiLowerCase(value.value);
     case "integer":
     case "number":
-      return safeNumber(value.value);
+      return value.value;
     case "length":
       switch (value.value.type) {
         case "value":
@@ -336,12 +336,12 @@ function parseMediaFeatureValue(
       switch (value.value.type) {
         case "dpi":
           // Mobile devices use 160 as a standard
-          return safeNumber(value.value.value / 160);
+          return value.value.value / 160;
         case "dpcm":
           // There are 1in = ~2.54cm
-          return safeNumber(value.value.value / (160 * 2.54));
+          return value.value.value / (160 * 2.54);
         case "dppx":
-          return safeNumber(value.value.value);
+          return value.value.value;
         default:
           value.value satisfies never;
           return undefined;
@@ -383,7 +383,7 @@ function parseCalcFn(
 ): StyleDescriptor {
   switch (calc.type) {
     case "number":
-      return safeNumber(calc.value);
+      return calc.value;
     case "value":
       return parseLength(calc.value, builder);
     case "sum":
@@ -392,7 +392,7 @@ function parseCalcFn(
       return [
         {},
         "product",
-        [safeNumber(calc.value[0]), parseCalcFn(calc.value[1], builder)],
+        [calc.value[0], parseCalcFn(calc.value[1], builder)],
       ];
     case "function":
       switch (calc.value.type) {
