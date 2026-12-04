@@ -16,7 +16,7 @@ import {
 import { matches, type Truth } from "./kleene";
 
 export function testMediaQuery(
-  mediaQueries: readonly MediaCondition[],
+  mediaQueries: MediaCondition[],
   get: Getter,
 ): boolean {
   for (const query of mediaQueries) {

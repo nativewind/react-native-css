@@ -9,11 +9,11 @@ import type {
 } from "../reactivity";
 
 export type RenderGuard =
-  | readonly ["a", string, any]
-  | readonly ["d", string, any]
-  | readonly ["v", string, StyleDescriptor]
-  | readonly ["n", string, StyleDescriptor]
-  | readonly ["c", string, ContainerContextValue[string] | undefined];
+  | ["a", string, any]
+  | ["d", string, any]
+  | ["v", string, StyleDescriptor]
+  | ["n", string, StyleDescriptor]
+  | ["c", string, ContainerContextValue[string] | undefined];
 
 function testGuardList(
   guards: RenderGuard[] | undefined,

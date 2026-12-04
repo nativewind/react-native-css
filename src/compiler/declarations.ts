@@ -38,7 +38,6 @@ import type {
 } from "lightningcss";
 
 import { isStyleFunction, toRNProperty } from "../utilities";
-import type { DeepReadonly } from "../utilities/deep-readonly.types";
 import { isMappingProperty } from "./atRules";
 import type {
   StyleDescriptor,
@@ -1520,13 +1519,12 @@ const absoluteUnitPixels = {
 } as const satisfies Partial<Record<LengthUnit, number>>;
 
 export function parseLength(
-  length: DeepReadonly<
+  length:
     | number
     | Length
     | DimensionPercentageFor_LengthValue
     | NumberOrPercentage
-    | LengthValue
-  >,
+    | LengthValue,
   builder: StylesheetBuilder,
 ): StyleDescriptor {
   const { inlineRem = 14 } = builder.getOptions();

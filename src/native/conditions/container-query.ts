@@ -39,8 +39,8 @@ export function testContainerQueries(
 }
 
 export function testContainerQuery(
-  query: Readonly<ContainerQuery>,
-  inheritedContainers: Readonly<ContainerContextValue>,
+  query: ContainerQuery,
+  inheritedContainers: ContainerContextValue,
   guards: RenderGuard[],
   get: Getter,
 ): boolean {

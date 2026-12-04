@@ -155,20 +155,6 @@ export type StyleFunction =
       1, // Should process after styles have been calculated
     ];
 
-// DeepReadonly<StyleDescriptor> exceeds TypeScript's instantiation depth, since it recurses through a tuple's elements
-export type ReadonlyStyleDescriptor =
-  | string
-  | number
-  | boolean
-  | undefined
-  | ReadonlyStyleFunction
-  | readonly ReadonlyStyleDescriptor[];
-
-export type ReadonlyStyleFunction =
-  | readonly [Record<never, never>, string]
-  | readonly [Record<never, never>, string, ReadonlyStyleDescriptor]
-  | readonly [Record<never, never>, string, ReadonlyStyleDescriptor, 1];
-
 /******************************    Variables    *******************************/
 
 export type VariableDescriptor = [string, StyleDescriptor];
@@ -205,23 +191,23 @@ export type AnimationKeyframes = [string | number, StyleDeclaration[]];
 
 export type MediaCondition =
   // Unknown (MQ5 §3.1): a term the compiler cannot decide, such as a value outside its feature's syntax or a container style() query
-  | readonly ["?"]
+  | ["?"]
   // Boolean
-  | readonly ["!!", MediaFeatureNameFor_MediaFeatureId]
+  | ["!!", MediaFeatureNameFor_MediaFeatureId]
   // Not
-  | readonly ["!", MediaCondition]
+  | ["!", MediaCondition]
   // And
-  | readonly ["&", readonly MediaCondition[]]
+  | ["&", MediaCondition[]]
   // Or
-  | readonly ["|", readonly MediaCondition[]]
+  | ["|", MediaCondition[]]
   // Comparison
-  | readonly [
+  | [
       MediaFeatureComparison,
       MediaFeatureNameFor_MediaFeatureId | "dir",
       MediaFeatureOperand,
     ]
   // [Start, End]
-  | readonly [
+  | [
       "[]",
       MediaFeatureNameFor_MediaFeatureId,
       MediaFeatureOperand, // Start
@@ -234,7 +220,7 @@ export type MediaCondition =
 export type MediaFeatureOperand =
   | number
   | string
-  | ReadonlyStyleFunction
+  | StyleFunction
   | null;
 
 export type MediaFeatureComparison = "=" | ">" | ">=" | "<" | "<=";

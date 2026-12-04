@@ -3,7 +3,6 @@ import type {
   ContainerCondition as CSSContainerCondition,
 } from "lightningcss";
 
-import type { DeepReadonly } from "../utilities/deep-readonly.types";
 import type { MediaCondition } from "./compiler.types";
 import { parseQueryFeature } from "./media-query";
 import type { StylesheetBuilder } from "./stylesheet";
@@ -19,7 +18,7 @@ const SIZE_FEATURES: ReadonlySet<string> = new Set<ContainerSizeFeatureId>([
 
 // Chromium and WebKit drop a container query holding an unknown size feature, a keyword its feature does not take, a negative ratio component or env(), so it compiles to nothing; any other value the runtime cannot resolve leaves its feature unknown (CSS Conditional 5 §5.4)
 export function parseContainerCondition(
-  condition: DeepReadonly<CSSContainerCondition>,
+  condition: CSSContainerCondition,
   builder: StylesheetBuilder,
 ): MediaCondition | undefined {
   switch (condition.type) {

@@ -12,7 +12,6 @@ import type {
 
 import { isStyleFunction } from "../utilities";
 import { asciiLowerCase } from "../utilities/ascii-case";
-import type { DeepReadonly } from "../utilities/deep-readonly.types";
 import type {
   MediaCondition,
   MediaFeatureComparison,
@@ -23,7 +22,7 @@ import { parseLength } from "./declarations";
 import type { StylesheetBuilder } from "./stylesheet";
 
 export function parseMediaQuery(
-  query: DeepReadonly<CSSMediaQuery>,
+  query: CSSMediaQuery,
   builder: StylesheetBuilder,
 ) {
   let platformCondition: MediaCondition | undefined;
@@ -109,7 +108,7 @@ function canEvaluateTo(condition: MediaCondition, truth: boolean): boolean {
 }
 
 export function parseMediaQueryCondition(
-  query: DeepReadonly<CSSMediaCondition>,
+  query: CSSMediaCondition,
   builder: StylesheetBuilder,
 ): MediaCondition {
   switch (query.type) {
@@ -209,9 +208,9 @@ const FEATURE_VALUES: ReadonlyMap<string, FeatureValueSyntax> = new Map<
 
 // A feature holding a value outside its syntax compiles to undefined, which a media query reads as unknown (MQ5 §3.2) and a container query as no query
 export function parseQueryFeature(
-  feature: DeepReadonly<
-    QueryFeatureFor_MediaFeatureId | QueryFeatureFor_ContainerSizeFeatureId
-  >,
+  feature:
+    | QueryFeatureFor_MediaFeatureId
+    | QueryFeatureFor_ContainerSizeFeatureId,
   builder: StylesheetBuilder,
 ): MediaCondition | undefined {
   switch (feature.type) {
@@ -250,7 +249,7 @@ export function parseQueryFeature(
 // A value inside the feature's syntax that the compiler cannot resolve compiles to null, which leaves its term unknown; a condition compares only a number, a keyword or a function the runtime resolves
 function parseFeatureOperand(
   name: string,
-  value: DeepReadonly<CSSMediaFeatureValue>,
+  value: CSSMediaFeatureValue,
   builder: StylesheetBuilder,
 ): MediaFeatureOperand | undefined {
   if (isOutsideValueSyntax(name, value)) {
@@ -269,7 +268,7 @@ function parseFeatureOperand(
 // lightningcss's error recovery passes a value of a type its feature does not take through, which the three engines leave unknown
 function isOutsideValueSyntax(
   name: string,
-  value: DeepReadonly<CSSMediaFeatureValue>,
+  value: CSSMediaFeatureValue,
 ): boolean {
   // No browser takes env() as a media feature's value, and Chromium and WebKit drop a container query holding one
   if (value.type === "env") {
@@ -310,7 +309,7 @@ function isOutsideValueSyntax(
 }
 
 function parseMediaFeatureValue(
-  value: DeepReadonly<CSSMediaFeatureValue>,
+  value: CSSMediaFeatureValue,
   builder: StylesheetBuilder,
 ): StyleDescriptor {
   switch (value.type) {
@@ -378,7 +377,7 @@ function parseMediaFeatureOperator(
 }
 
 function parseCalcFn(
-  calc: DeepReadonly<CalcFor_Length>,
+  calc: CalcFor_Length,
   builder: StylesheetBuilder,
 ): StyleDescriptor {
   switch (calc.type) {

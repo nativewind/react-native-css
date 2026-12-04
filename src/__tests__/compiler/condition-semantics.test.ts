@@ -27,7 +27,6 @@ import {
   dimensions,
   type Getter,
 } from "../../native/reactivity";
-import type { DeepReadonly } from "../../utilities/deep-readonly.types";
 
 type CompiledConditions =
   | NonNullable<StyleRule["m"]>
@@ -720,7 +719,7 @@ test.each([
 );
 
 // A feature takes only the value its syntax gives it; lightningcss's error recovery passes a value of another type through, which Chromium, Firefox and WebKit leave unknown
-test.each<readonly [string, DeepReadonly<CSSMediaFeatureValue>]>([
+test.each<readonly [string, CSSMediaFeatureValue]>([
   ["scan", { type: "number", value: 0 }],
   ["overflow-block", { type: "integer", value: 0 }],
   [
