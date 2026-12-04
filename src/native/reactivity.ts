@@ -371,6 +371,22 @@ function toReducedMotionPreference(
   return isReduceMotionEnabled ? "reduce" : "no-preference";
 }
 
+/** Color Scheme **************************************************************/
+
+const namesColorScheme = (
+  value: ColorSchemeName | null | undefined,
+): value is "light" | "dark" => value === "light" || value === "dark";
+
+// A value that names no scheme states no preference, which MQ5 §12.5 answers with light
+export function resolveColorScheme(get: Getter): "light" | "dark" {
+  const reported = get(colorScheme);
+  if (namesColorScheme(reported)) {
+    return reported;
+  }
+  const requested = get(requestedColorScheme);
+  return namesColorScheme(requested) ? requested : "light";
+}
+
 /******************************* Process globals ******************************/
 
 export type ContainerContextValue = Record<
@@ -404,6 +420,11 @@ function createReactivityState() {
     Appearance.getColorScheme(),
   );
   Appearance.addChangeListener((event) => colorScheme.set(event.colorScheme));
+
+  // What Appearance answers after this library's latest request, which stands for the scheme until the platform reports one
+  const requestedColorScheme = observable<ColorSchemeName | null | undefined>(
+    undefined,
+  );
 
   // React Native reads the setting only through a callback, so the preference is unknown until AccessibilityInfo answers
   const reducedMotion = observable<ReducedMotionPreference | undefined>(
@@ -447,6 +468,7 @@ function createReactivityState() {
     vw,
     vh,
     colorScheme,
+    requestedColorScheme,
     reducedMotion,
 
     ContainerContext: createContext<ContainerContextValue>({}),
@@ -481,6 +503,7 @@ export const {
   vw,
   vh,
   colorScheme,
+  requestedColorScheme,
   reducedMotion,
   ContainerContext,
   containerLayoutFamily,
