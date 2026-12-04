@@ -405,15 +405,20 @@ function createReactivityState() {
   );
   Appearance.addChangeListener((event) => colorScheme.set(event.colorScheme));
 
-  // React Native reads the setting only through a callback, so the preference is unknown until AccessibilityInfo answers
-  const reducedMotion = observable<ReducedMotionPreference | undefined>(
+  // React Native reads the setting only through a callback, so the device's preference is unknown until AccessibilityInfo answers
+  const deviceReducedMotion = observable<ReducedMotionPreference | undefined>(
     undefined,
   );
+  // The app's override holds through the device's changes until it is set to undefined
+  const reducedMotion = observable<
+    ReducedMotionPreference | undefined,
+    ReducedMotionPreference | undefined
+  >((read, override) => override ?? read(deviceReducedMotion));
 
   AccessibilityInfo.addEventListener(
     "reduceMotionChanged",
     (isReduceMotionEnabled: boolean) => {
-      reducedMotion.set(toReducedMotionPreference(isReduceMotionEnabled));
+      deviceReducedMotion.set(toReducedMotionPreference(isReduceMotionEnabled));
     },
   );
 
@@ -422,8 +427,8 @@ function createReactivityState() {
     .then(toReducedMotionPreference, () => "no-preference" as const)
     .then((answer) => {
       // A change event that arrived first is newer than the answer
-      if (reducedMotion.get() === undefined) {
-        reducedMotion.set(answer);
+      if (deviceReducedMotion.get() === undefined) {
+        deviceReducedMotion.set(answer);
       }
     });
 
@@ -447,6 +452,7 @@ function createReactivityState() {
     vw,
     vh,
     colorScheme,
+    deviceReducedMotion,
     reducedMotion,
 
     ContainerContext: createContext<ContainerContextValue>({}),
@@ -481,6 +487,7 @@ export const {
   vw,
   vh,
   colorScheme,
+  deviceReducedMotion,
   reducedMotion,
   ContainerContext,
   containerLayoutFamily,
