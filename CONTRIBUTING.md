@@ -88,9 +88,6 @@ Remember to add tests for your pull request if possible. Run the unit tests by:
 yarn test
 ```
 
-> [!NOTE]
-> Ignore any ExperimentalWarning: VM Modules warnings. We are using the experimental [ECMAScript Modules](https://jestjs.io/docs/ecmascript-modules)
-
 ### Debugging
 
 Run the example via the command line with the `debug` script to enable debugging:

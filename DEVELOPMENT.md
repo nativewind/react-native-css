@@ -117,12 +117,11 @@ yarn example start:debug # Rebuild + start with debug logging
 
 ## Testing
 
-- **Runner:** Jest with experimental ESM support (`NODE_OPTIONS="--experimental-vm-modules"`)
+- **Runner:** Jest with the `jest-expo` preset (`.config/jest.config.cjs`)
 - **Convention:** Tests in `src/__tests__/` organized by domain (`babel/`, `compiler/`, `native/`)
 - **Babel tests** use `babel-plugin-tester`
 - **Compiler tests** verify JSON output structure
 - **Run specific suites:** `yarn test babel`, `yarn test compiler`
-- Ignore `ExperimentalWarning: VM Modules` warnings — expected with ESM support
 
 ## Code Conventions
 
