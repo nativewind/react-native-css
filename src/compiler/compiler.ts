@@ -24,6 +24,7 @@ import type {
   StyleDescriptor,
   StyleRuleMapping,
 } from "./compiler.types";
+import { isComputationallyIndependent } from "./computational-independence";
 import { parseContainerCondition } from "./container-query";
 import {
   parseAngle,
@@ -437,7 +438,11 @@ function extractContainer(
   }
 }
 
-// Browsers register the last @property of a name, in a layer, in @container and under an @supports that holds, and one in @media only while it matches
+function isValidRegistration({ initialValue }: PropertyRule): boolean {
+  return initialValue == null || isComputationallyIndependent(initialValue);
+}
+
+// Browsers register the last valid @property of a name, in a layer, in @container and under an @supports that holds, and one in @media only while it matches
 function collectRegistrations(
   rules: readonly Rule[],
   conditional = false,
@@ -446,7 +451,7 @@ function collectRegistrations(
   for (const rule of rules) {
     switch (rule.type) {
       case "property":
-        if (!conditional) {
+        if (!conditional && isValidRegistration(rule.value)) {
           registrations.set(rule.value.name, rule.value);
         }
         break;
