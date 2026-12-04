@@ -13,7 +13,7 @@ export type RenderGuard =
   | ["d", string, any]
   | ["v", string, StyleDescriptor]
   | ["n", string, StyleDescriptor]
-  | ["c", string, WeakKey];
+  | ["c", string, ContainerContextValue[string] | undefined];
 
 function testGuardList(
   guards: RenderGuard[] | undefined,

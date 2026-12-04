@@ -3,104 +3,130 @@ import { I18nManager, PixelRatio, Platform } from "react-native";
 import type { MediaCondition } from "react-native-css/compiler";
 
 import { colorScheme, reducedMotion, vh, vw, type Getter } from "../reactivity";
+import {
+  compareMediaFeature,
+  evaluateCondition,
+  testMediaFeatureInterval,
+  type FeatureReader,
+  type MeasuredFeatureValue,
+  type MediaComparison,
+  type MediaFeatureName,
+  type MediaInterval,
+} from "./compare";
+import { matches } from "./kleene";
 
-export function testMediaQuery(mediaQueries: MediaCondition[], get: Getter) {
-  return mediaQueries.every((query) => test(query, get));
-}
-
-function test(mediaQuery: MediaCondition, get: Getter): boolean {
-  switch (mediaQuery[0]) {
-    case "[]":
+export function testMediaQuery(
+  mediaQueries: MediaCondition[],
+  get: Getter,
+): boolean {
+  for (const query of mediaQueries) {
+    if (!matches(evaluateCondition(query, MEDIA_FEATURES, get))) {
       return false;
-    case "!!":
-      // (prefers-reduced-motion) alone matches reduce, its one value besides no-preference (MQ5 §2.4.2), and nothing before the device answers
-      return (
-        mediaQuery[1] === "prefers-reduced-motion" &&
-        get(reducedMotion) === "reduce"
-      );
-    case "!":
-      return !test(mediaQuery[1], get);
-    case "&":
-      return mediaQuery[1].every((query) => {
-        return test(query, get);
-      });
-    case "|":
-      return mediaQuery[1].some((query) => {
-        return test(query, get);
-      });
-    case ">":
-    case ">=":
-    case "<":
-    case "<=":
-    case "=": {
-      return testComparison(mediaQuery, get);
     }
   }
+  return true;
 }
 
-function testComparison(mediaQuery: MediaCondition, get: Getter): boolean {
+function testComparison(
+  mediaQuery: MediaComparison | MediaInterval,
+  get: Getter,
+): boolean | undefined {
+  if (mediaQuery[0] === "[]") {
+    return testMediaFeatureInterval(
+      mediaQuery,
+      getMediaFeatureValue(mediaQuery[1], get),
+      get,
+    );
+  }
+
+  // Read by index, since Babel compiles a destructured tuple to a helper call that costs more than the comparison
+  const operator = mediaQuery[0];
+  const name = mediaQuery[1];
   const value = mediaQuery[2];
 
-  switch (mediaQuery[1]) {
+  switch (name) {
+    // dir and platform are this library's conditions rather than media features, so neither has a boolean context
     case "dir":
-      return value === (I18nManager.isRTL ? "rtl" : "ltr");
+      return compareMediaFeature(
+        operator,
+        I18nManager.isRTL ? "rtl" : "ltr",
+        value,
+        get,
+      );
+    case "platform":
+    case "display-mode":
+      return (
+        value === "native" ||
+        compareMediaFeature(operator, Platform.OS, value, get)
+      );
+    // Kept from main: every hover comparison holds, so Tailwind's hover: applies wherever a hover arrives, as in Nativewind v4; what hover should answer is undecided
     case "hover":
       return true;
-    case "platform":
-      return value === "native" || value === Platform.OS;
-    case "prefers-color-scheme": {
-      return value === get(colorScheme);
-    }
-    case "prefers-reduced-motion": {
-      return value === get(reducedMotion);
-    }
-    case "display-mode":
-      return value === "native" || Platform.OS === value;
-    case "min-width":
-      return typeof value === "number" && get(vw) >= value;
-    case "max-width":
-      return typeof value === "number" && get(vw) <= value;
-    case "min-height":
-      return typeof value === "number" && get(vh) >= value;
-    case "max-height":
-      return typeof value === "number" && get(vh) <= value;
-    case "orientation":
-      return value === "landscape" ? get(vh) < get(vw) : get(vh) >= get(vw);
-  }
-
-  if (typeof value !== "number") {
-    return false;
-  }
-
-  let left: number | undefined;
-  const right = value;
-
-  switch (mediaQuery[1]) {
-    case "width":
-      left = get(vw);
-      break;
-    case "height":
-      left = get(vh);
-      break;
-    case "resolution":
-      left = PixelRatio.get();
-      break;
     default:
-      return false;
-  }
-
-  switch (mediaQuery[0]) {
-    case "=":
-      return left === right;
-    case ">":
-      return left > right;
-    case ">=":
-      return left >= right;
-    case "<":
-      return left < right;
-    case "<=":
-      return left <= right;
-    default:
-      return false;
+      return compareMediaFeature(
+        operator,
+        getMediaFeatureValue(name, get),
+        value,
+        get,
+      );
   }
 }
+
+function getMediaFeatureValue(
+  name: MediaFeatureName,
+  get: Getter,
+): MeasuredFeatureValue {
+  switch (name) {
+    case "pointer":
+    case "any-pointer":
+      return PRIMARY_POINTER[primaryInput()];
+    case "display-mode":
+      return Platform.OS;
+    case "prefers-color-scheme":
+      return get(colorScheme) ?? undefined;
+    case "prefers-reduced-motion":
+      return get(reducedMotion);
+    case "scripting":
+      return "enabled";
+    case "width":
+      return get(vw);
+    case "height":
+      return get(vh);
+    case "resolution":
+      return PixelRatio.get();
+    case "orientation":
+      return get(vh) < get(vw) ? "landscape" : "portrait";
+    // Windows' high contrast mode forces colors, which react-native-windows reports through its own AppTheme rather than React Native's APIs; no other platform has a forced colors mode (MQ5 §12.4)
+    case "forced-colors":
+      return Platform.OS === "windows" ? undefined : "none";
+    default:
+      return undefined;
+  }
+}
+
+const MEDIA_FEATURES: FeatureReader<Getter> = {
+  read: getMediaFeatureValue,
+  compare: testComparison,
+};
+
+type PrimaryInput = "touchscreen" | "mouse" | "remote";
+
+// A TV's remote moves focus rather than a pointer, and Mac Catalyst runs an iOS app under a mouse
+function primaryInput(): PrimaryInput {
+  if (Platform.isTV) {
+    return "remote";
+  }
+
+  if (Platform.OS === "ios") {
+    return Platform.isMacCatalyst === true ? "mouse" : "touchscreen";
+  }
+
+  return Platform.OS === "android" ? "touchscreen" : "mouse";
+}
+
+// MQ5 §7.1 answers for the primary input, as Safari and Chrome do on a phone or tablet; React Native reports no other input device, so any-pointer answers for the primary input too
+const PRIMARY_POINTER = {
+  touchscreen: "coarse",
+  mouse: "fine",
+  remote: "none",
+} as const satisfies Readonly<Record<PrimaryInput, string>>;

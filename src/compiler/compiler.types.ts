@@ -190,6 +190,8 @@ export type AnimationKeyframes = [string | number, StyleDeclaration[]];
 /******************************    Conditions    ******************************/
 
 export type MediaCondition =
+  // Unknown (MQ5 §3.1): a term the compiler cannot decide, such as a value outside its feature's syntax or a container style() query
+  | ["?"]
   // Boolean
   | ["!!", MediaFeatureNameFor_MediaFeatureId]
   // Not
@@ -202,17 +204,24 @@ export type MediaCondition =
   | [
       MediaFeatureComparison,
       MediaFeatureNameFor_MediaFeatureId | "dir",
-      StyleDescriptor,
+      MediaFeatureOperand,
     ]
   // [Start, End]
   | [
       "[]",
       MediaFeatureNameFor_MediaFeatureId,
-      StyleDescriptor, // Start
+      MediaFeatureOperand, // Start
       MediaFeatureComparison, // Start comparison
-      StyleDescriptor, // End
+      MediaFeatureOperand, // End
       MediaFeatureComparison, // End comparison
     ];
+
+// JSON writes undefined in an array as null, so null is what a device reads for a value the compiler could not resolve
+export type MediaFeatureOperand =
+  | number
+  | string
+  | StyleFunction
+  | null;
 
 export type MediaFeatureComparison = "=" | ">" | ">=" | "<" | "<=";
 
