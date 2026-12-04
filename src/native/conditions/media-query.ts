@@ -71,6 +71,9 @@ function testComparison(
     case "dynamic-range":
     case "video-dynamic-range":
       return testLowerBound(operator, name, value, get);
+    // Kept from main: every hover comparison holds, so Tailwind's hover: applies wherever a hover arrives, as in Nativewind v4; what hover should answer is undecided
+    case "hover":
+      return true;
     default:
       return compareMediaFeature(
         operator,
@@ -112,12 +115,9 @@ function getMediaFeatureValue(
   get: Getter,
 ): MeasuredFeatureValue {
   switch (name) {
-    case "hover":
-    case "any-hover":
-      return PRIMARY_INPUT_FEATURES[primaryInput()].hover;
     case "pointer":
     case "any-pointer":
-      return PRIMARY_INPUT_FEATURES[primaryInput()].pointer;
+      return PRIMARY_POINTER[primaryInput()];
     case "display-mode":
       return Platform.OS;
     case "prefers-color-scheme":
@@ -185,11 +185,9 @@ function primaryInput(): PrimaryInput {
   return Platform.OS === "android" ? "touchscreen" : "mouse";
 }
 
-// MQ5 §7 answers for the primary input, as Safari and Chrome do on a phone or tablet; React Native reports no other input device, so any-pointer and any-hover answer for the primary input too
-const PRIMARY_INPUT_FEATURES = {
-  touchscreen: { pointer: "coarse", hover: "none" },
-  mouse: { pointer: "fine", hover: "hover" },
-  remote: { pointer: "none", hover: "none" },
-} as const satisfies Readonly<
-  Record<PrimaryInput, { readonly pointer: string; readonly hover: string }>
->;
+// MQ5 §7.1 answers for the primary input, as Safari and Chrome do on a phone or tablet; React Native reports no other input device, so any-pointer answers for the primary input too
+const PRIMARY_POINTER = {
+  touchscreen: "coarse",
+  mouse: "fine",
+  remote: "none",
+} as const satisfies Readonly<Record<PrimaryInput, string>>;

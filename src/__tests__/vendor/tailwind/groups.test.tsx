@@ -67,8 +67,8 @@ describe("on a primary input that hovers", () => {
   });
 });
 
-// Tailwind's group-hover: holds only where the primary input can hover, which a touchscreen cannot
-test("group-hover does not apply on a touchscreen", async () => {
+// Every hover comparison holds, as on main, so Tailwind's group-hover: applies on a touchscreen's platform too, as in Nativewind v4
+test("group-hover applies on a touchscreen's platform", async () => {
   await render(
     <View testID={parentID} className="group">
       <View testID={childID} className="group-hover:text-white" />
@@ -77,7 +77,7 @@ test("group-hover does not apply on a touchscreen", async () => {
 
   fireEvent(screen.getByTestId(parentID), "hoverIn");
 
-  expect(screen.getByTestId(childID)).not.toHaveStyle({ color: "#fff" });
+  expect(screen.getByTestId(childID)).toHaveStyle({ color: "#fff" });
 });
 
 test("arbitrary groups - single className", async () => {

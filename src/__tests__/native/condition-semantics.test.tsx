@@ -410,53 +410,50 @@ describe.each(["in memory", "over the wire"] as const)("%s", (route) => {
   });
 });
 
-// MQ5 §7.1, §7.2: pointer and hover are the primary input's, and a touchscreen cannot hover and points coarsely
+// MQ5 §7.1: pointer is the primary input's, and a touchscreen points coarsely; every hover comparison holds, as on main, and any-hover and hover's boolean context are unanswered
 describe.each([
-  ["ios", "none", "coarse"],
-  ["android", "none", "coarse"],
-  ["macos", "hover", "fine"],
-  ["windows", "hover", "fine"],
-] as const)(
-  "on %s the primary input answers hover as %s and pointer as %s",
-  (os, hover, pointer) => {
-    let platform: jest.ReplaceProperty<typeof Platform.OS>;
+  ["ios", "coarse"],
+  ["android", "coarse"],
+  ["macos", "fine"],
+  ["windows", "fine"],
+] as const)("on %s the primary input answers pointer as %s", (os, pointer) => {
+  let platform: jest.ReplaceProperty<typeof Platform.OS>;
 
-    beforeEach(() => {
-      platform = jest.replaceProperty(Platform, "OS", os);
-    });
+  beforeEach(() => {
+    platform = jest.replaceProperty(Platform, "OS", os);
+  });
 
-    afterEach(() => {
-      platform.restore();
-    });
+  afterEach(() => {
+    platform.restore();
+  });
 
-    test.each([
-      ["(hover: hover)", hover === "hover"],
-      ["(hover: none)", hover === "none"],
-      ["(hover)", hover === "hover"],
-      ["(any-hover: hover)", hover === "hover"],
-      ["(any-hover: none)", hover === "none"],
-      ["(pointer: fine)", pointer === "fine"],
-      ["(pointer: coarse)", pointer === "coarse"],
-      ["not (pointer: fine)", pointer === "coarse"],
-      ["(pointer)", true],
-      ["(any-pointer: fine)", pointer === "fine"],
-      ["(any-pointer: coarse)", pointer === "coarse"],
-      ["(any-pointer: none)", false],
-      ["(any-pointer)", true],
-      ["(hover: none) and (pointer: coarse)", hover === "none"],
-    ])("%s matches: %s", (condition, expected) => {
-      expect(mediaMatches(condition)).toBe(expected);
-    });
-  },
-);
+  test.each([
+    ["(hover: hover)", true],
+    ["(hover: none)", true],
+    ["(hover)", false],
+    ["(any-hover: hover)", false],
+    ["(any-hover: none)", false],
+    ["(pointer: fine)", pointer === "fine"],
+    ["(pointer: coarse)", pointer === "coarse"],
+    ["not (pointer: fine)", pointer === "coarse"],
+    ["(pointer)", true],
+    ["(any-pointer: fine)", pointer === "fine"],
+    ["(any-pointer: coarse)", pointer === "coarse"],
+    ["(any-pointer: none)", false],
+    ["(any-pointer)", true],
+    ["(hover: hover) and (pointer: coarse)", pointer === "coarse"],
+  ])("%s matches: %s", (condition, expected) => {
+    expect(mediaMatches(condition)).toBe(expected);
+  });
+});
 
 // MQ5 §7.1: a TV's remote is no pointing device, and Mac Catalyst points with a mouse
 describe.each([
-  ["a TV", "none", "none", { isTV: true, isMacCatalyst: false }],
-  ["Mac Catalyst", "hover", "fine", { isTV: false, isMacCatalyst: true }],
+  ["a TV", "none", { isTV: true, isMacCatalyst: false }],
+  ["Mac Catalyst", "fine", { isTV: false, isMacCatalyst: true }],
 ] as const)(
-  "on %s the primary input answers hover as %s and pointer as %s",
-  (_, hover, pointer, flags) => {
+  "on %s the primary input answers pointer as %s",
+  (_, pointer, flags) => {
     beforeEach(() => {
       jest.spyOn(Platform, "isTV", "get").mockReturnValue(flags.isTV);
       if (Platform.OS !== "ios") {
@@ -472,9 +469,9 @@ describe.each([
     });
 
     test.each([
-      ["(hover: hover)", hover === "hover"],
-      ["(hover: none)", hover === "none"],
-      ["(any-hover: none)", hover === "none"],
+      ["(hover: hover)", true],
+      ["(hover: none)", true],
+      ["(any-hover: none)", false],
       ["(pointer: fine)", pointer === "fine"],
       ["(pointer: coarse)", false],
       ["(pointer: none)", pointer === "none"],
@@ -488,10 +485,10 @@ describe.each([
   },
 );
 
-// React Native's hover flag sends a hover for a finger too, and a hover does not change the primary input
+// A hover event changes no media feature
 describe("on iOS, a hover event", () => {
   test.each([
-    ["(hover: hover)", false, false],
+    ["(hover: hover)", true, true],
     ["(hover: none)", true, true],
     ["(any-hover: hover)", false, false],
     ["(pointer: fine)", false, false],

@@ -57,14 +57,14 @@ describe("on a primary input that hovers", () => {
   });
 });
 
-// Tailwind's hover: holds only where the primary input can hover, which a touchscreen cannot
-test("hover does not apply on a touchscreen", async () => {
+// Every hover comparison holds, as on main, so Tailwind's hover: applies on a touchscreen's platform too, as in Nativewind v4
+test("hover applies on a touchscreen's platform", async () => {
   await render(<TextInput testID={testID} className="hover:text-white" />);
 
   const component = screen.getByTestId(testID);
   fireEvent(component, "hoverIn");
 
-  expect(component).not.toHaveStyle({ color: "#fff" });
+  expect(component).toHaveStyle({ color: "#fff" });
 });
 
 test("focus", async () => {
