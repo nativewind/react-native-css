@@ -1,5 +1,3 @@
-import { Platform } from "react-native";
-
 import { fireEvent, screen } from "@testing-library/react-native";
 import type { StyleRule } from "react-native-css/compiler";
 import { Switch, TextInput, View } from "react-native-css/components";
@@ -12,59 +10,18 @@ import { render } from "./_tailwind";
 
 const testID = "component";
 
-describe("on a primary input that hovers", () => {
-  beforeEach(() => {
-    if (Platform.OS !== "ios") {
-      throw new Error("the suite runs on the iOS preset");
-    }
-    jest.spyOn(Platform, "isMacCatalyst", "get").mockReturnValue(true);
-  });
-
-  afterEach(() => {
-    jest.restoreAllMocks();
-  });
-
-  test("hover", async () => {
-    await render(<TextInput testID={testID} className="hover:text-white" />);
-
-    const component = screen.getByTestId(testID);
-
-    expect(component).not.toHaveStyle({ color: "#fff" });
-
-    fireEvent(component, "hoverIn");
-    expect(component).toHaveStyle({ color: "#fff" });
-
-    fireEvent(component, "hoverOut");
-    expect(component).not.toHaveStyle({ color: "#fff" });
-  });
-
-  test("mixed", async () => {
-    await render(
-      <TextInput testID={testID} className="active:hover:focus:text-white" />,
-    );
-
-    const component = screen.getByTestId(testID);
-    expect(component).not.toHaveStyle({ color: "#fff" });
-
-    fireEvent(component, "pressIn");
-    expect(component).not.toHaveStyle({ color: "#fff" });
-
-    fireEvent(component, "hoverIn");
-    expect(component).not.toHaveStyle({ color: "#fff" });
-
-    fireEvent(component, "focus");
-    expect(component).toHaveStyle({ color: "#fff" });
-  });
-});
-
-// Every hover comparison holds, as on main, so Tailwind's hover: applies on a touchscreen's platform too, as in Nativewind v4
-test("hover applies on a touchscreen's platform", async () => {
+test("hover", async () => {
   await render(<TextInput testID={testID} className="hover:text-white" />);
 
   const component = screen.getByTestId(testID);
-  fireEvent(component, "hoverIn");
 
+  expect(component).not.toHaveStyle({ color: "#fff" });
+
+  fireEvent(component, "hoverIn");
   expect(component).toHaveStyle({ color: "#fff" });
+
+  fireEvent(component, "hoverOut");
+  expect(component).not.toHaveStyle({ color: "#fff" });
 });
 
 test("focus", async () => {
@@ -93,6 +50,24 @@ test("active", async () => {
 
   fireEvent(component, "pressOut");
   expect(component).not.toHaveStyle({ color: "#fff" });
+});
+
+test("mixed", async () => {
+  await render(
+    <TextInput testID={testID} className="active:hover:focus:text-white" />,
+  );
+
+  const component = screen.getByTestId(testID);
+  expect(component).not.toHaveStyle({ color: "#fff" });
+
+  fireEvent(component, "pressIn");
+  expect(component).not.toHaveStyle({ color: "#fff" });
+
+  fireEvent(component, "hoverIn");
+  expect(component).not.toHaveStyle({ color: "#fff" });
+
+  fireEvent(component, "focus");
+  expect(component).toHaveStyle({ color: "#fff" });
 });
 
 test("selection", async () => {
