@@ -14,7 +14,6 @@ import {
   type MediaFeatureName,
   type MediaInterval,
 } from "../../native/conditions/compare";
-import { UNKNOWN, type Truth } from "../../native/conditions/kleene";
 import { dimensions, type Getter } from "../../native/reactivity";
 
 const get: Getter = (observable) => observable.get();
@@ -42,15 +41,21 @@ const operands: readonly (readonly [
   operator: MediaFeatureComparison,
   left: MediaFeatureOperand | undefined,
   right: MediaFeatureOperand,
-  truth: Truth,
+  truth: boolean | undefined,
 ])[] = [
-  ["an unmeasured feature", ">", undefined, 400, UNKNOWN],
-  ["an unresolved operand", ">", 400, null, UNKNOWN],
-  ["an operand only an element resolves", ">", 400, [{}, "em", 10, 1], UNKNOWN],
+  ["an unmeasured feature", ">", undefined, 400, undefined],
+  ["an unresolved operand", ">", 400, null, undefined],
+  [
+    "an operand only an element resolves",
+    ">",
+    400,
+    [{}, "em", 10, 1],
+    undefined,
+  ],
   ["a viewport width on a 600px window", ">", 400, [{}, "vw", 50, 1], true],
   ["a viewport height on a 400px window", "=", 200, [{}, "vh", 50, 1], true],
   ["a viewport length on either side", "<", [{}, "vh", 50, 1], 201, true],
-  ["a keyword ordered against a number", ">", "landscape", 400, UNKNOWN],
+  ["a keyword ordered against a number", ">", "landscape", 400, undefined],
   ["an equal keyword", "=", "landscape", "landscape", true],
   ["a different keyword", "=", "portrait", "landscape", false],
 ];
@@ -63,7 +68,7 @@ const intervals: readonly (readonly [
   label: string,
   condition: MediaInterval,
   value: MeasuredFeatureValue,
-  truth: Truth,
+  truth: boolean | undefined,
 ])[] = [
   ["inside", ["[]", "width", 400, "<", 800, "<"], 600, true],
   ["below", ["[]", "width", 400, "<", 800, "<"], 300, false],
@@ -71,12 +76,12 @@ const intervals: readonly (readonly [
   ["on an open bound", ["[]", "width", 400, "<", 800, "<"], 400, false],
   ["on a closed bound", ["[]", "width", 400, "<=", 800, "<"], 400, true],
   ["written descending", ["[]", "width", 800, ">", 400, ">"], 600, true],
-  ["unmeasured", ["[]", "width", 400, "<", 800, "<"], undefined, UNKNOWN],
+  ["unmeasured", ["[]", "width", 400, "<", 800, "<"], undefined, undefined],
   [
     "with an unresolved bound",
     ["[]", "width", null, "<", 800, "<"],
     600,
-    UNKNOWN,
+    undefined,
   ],
   ["false on one bound", ["[]", "width", 700, "<", null, "<"], 600, false],
   [
@@ -98,7 +103,7 @@ test.each([
   ["hover", true],
   ["none", false],
   ["no-preference", false],
-  [undefined, UNKNOWN],
+  [undefined, undefined],
 ] as const)("%p in a boolean context is %p", (value, truth) => {
   expect(isTruthyFeatureValue(value)).toBe(truth);
 });

@@ -13,7 +13,7 @@ import {
   type MediaFeatureName,
   type MediaInterval,
 } from "./compare";
-import { matches, type Truth } from "./kleene";
+import { matches } from "./kleene";
 
 export function testMediaQuery(
   mediaQueries: MediaCondition[],
@@ -30,7 +30,7 @@ export function testMediaQuery(
 function testComparison(
   mediaQuery: MediaComparison | MediaInterval,
   get: Getter,
-): Truth {
+): boolean | undefined {
   if (mediaQuery[0] === "[]") {
     return testMediaFeatureInterval(
       mediaQuery,

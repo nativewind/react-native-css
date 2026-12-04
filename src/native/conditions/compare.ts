@@ -6,7 +6,7 @@ import type {
 
 import type { Getter } from "../reactivity";
 import { viewportLength } from "../styles/units";
-import { and, negate, or, UNKNOWN, type Truth } from "./kleene";
+import { and, negate, or } from "./kleene";
 
 export type MediaInterval = Extract<
   MediaCondition,
@@ -32,24 +32,24 @@ export interface FeatureReader<Context> {
   readonly compare: (
     condition: MediaComparison | MediaInterval,
     context: Context,
-  ) => Truth;
+  ) => boolean | undefined;
 }
 
 export function evaluateCondition<Context>(
   condition: MediaCondition,
   reader: FeatureReader<Context>,
   context: Context,
-): Truth {
+): boolean | undefined {
   switch (condition[0]) {
     case "?":
-      return UNKNOWN;
+      return undefined;
     case "!!":
       return isTruthyFeatureValue(reader.read(condition[1], context));
     case "!":
       return negate(evaluateCondition(condition[1], reader, context));
     // Evaluating a term subscribes to what it reads, so a decided conjunction or disjunction evaluates no further terms
     case "&": {
-      let truth: Truth = true;
+      let truth: boolean | undefined = true;
       for (const term of condition[1]) {
         truth = and(truth, evaluateCondition(term, reader, context));
         if (truth === false) {
@@ -59,7 +59,7 @@ export function evaluateCondition<Context>(
       return truth;
     }
     case "|": {
-      let truth: Truth = false;
+      let truth: boolean | undefined = false;
       for (const term of condition[1]) {
         truth = or(truth, evaluateCondition(term, reader, context));
         if (truth === true) {
@@ -77,7 +77,7 @@ export function evaluateCondition<Context>(
       return reader.compare(condition, context);
     default:
       condition satisfies never;
-      return UNKNOWN;
+      return undefined;
   }
 }
 
@@ -87,14 +87,14 @@ export function compareMediaFeature(
   left: MediaFeatureOperand | undefined,
   right: MediaFeatureOperand | undefined,
   get: Getter,
-): Truth {
+): boolean | undefined {
   if (
     left === undefined ||
     left === null ||
     right === undefined ||
     right === null
   ) {
-    return UNKNOWN;
+    return undefined;
   }
 
   const leftValue =
@@ -103,7 +103,7 @@ export function compareMediaFeature(
     typeof right === "object" ? resolveViewportLength(right, get) : right;
 
   if (leftValue === undefined || rightValue === undefined) {
-    return UNKNOWN;
+    return undefined;
   }
 
   // = also compares keywords such as landscape
@@ -112,7 +112,7 @@ export function compareMediaFeature(
   }
 
   if (typeof leftValue !== "number" || typeof rightValue !== "number") {
-    return UNKNOWN;
+    return undefined;
   }
 
   switch (operator) {
@@ -126,7 +126,7 @@ export function compareMediaFeature(
       return leftValue <= rightValue;
     default:
       operator satisfies never;
-      return UNKNOWN;
+      return undefined;
   }
 }
 
@@ -148,7 +148,7 @@ export function testMediaFeatureInterval(
   condition: MediaInterval,
   value: MeasuredFeatureValue,
   get: Getter,
-): Truth {
+): boolean | undefined {
   return and(
     compareMediaFeature(condition[3], condition[2], value, get),
     compareMediaFeature(condition[5], value, condition[4], get),
@@ -156,16 +156,18 @@ export function testMediaFeatureInterval(
 }
 
 // A feature in a boolean context is false for zero, none and the no-preference of a user preference, and true for every other value (MQ5 §2.4.2, §12)
-export function isTruthyFeatureValue(value: MeasuredFeatureValue): Truth {
+export function isTruthyFeatureValue(
+  value: MeasuredFeatureValue,
+): boolean | undefined {
   switch (typeof value) {
     case "undefined":
-      return UNKNOWN;
+      return undefined;
     case "number":
       return value !== 0 && !Number.isNaN(value);
     case "string":
       return value !== "none" && value !== "no-preference";
     default:
       value satisfies never;
-      return UNKNOWN;
+      return undefined;
   }
 }

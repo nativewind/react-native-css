@@ -23,7 +23,7 @@ import {
   type MediaFeatureName,
 } from "./compare";
 import type { RenderGuard } from "./guards";
-import { matches, type Truth } from "./kleene";
+import { matches } from "./kleene";
 
 export const DEFAULT_CONTAINER_NAME = "c:___default___";
 
@@ -94,7 +94,7 @@ function testContainerMediaCondition(
   condition: MediaCondition,
   containerKey: WeakKey,
   get: Getter,
-): Truth {
+): boolean | undefined {
   return evaluateCondition(condition, CONTAINER_FEATURES, {
     containerKey,
     get,
