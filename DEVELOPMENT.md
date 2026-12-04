@@ -117,7 +117,7 @@ yarn example start:debug # Rebuild + start with debug logging
 
 ## Testing
 
-- **Runner:** Jest with the `jest-expo` preset (`.config/jest.config.cjs`); `yarn test` runs plain `jest`, with no `NODE_OPTIONS`
+- **Runner:** Jest with the `jest-expo` preset (`.config/jest.config.cjs`)
 - **Convention:** Tests in `src/__tests__/` organized by domain (`babel/`, `compiler/`, `native/`)
 - **Babel tests** use `babel-plugin-tester`
 - **Compiler tests** verify JSON output structure
