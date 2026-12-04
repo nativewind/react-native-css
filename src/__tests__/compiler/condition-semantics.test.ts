@@ -231,7 +231,8 @@ test.each<readonly [string, CompiledConditions]>([
   ],
   ["@media (min-resolution: 0dpi)", [[">=", "resolution", 0]]],
   ["@media (max-resolution: 0dpi)", [["<=", "resolution", 0]]],
-  ["@media (min-resolution: -0dppx)", [[">=", "resolution", 0]]],
+  // -0 is not negative, so it stays a resolution; lightningcss keeps its sign since #605, and JSON writes it as 0
+  ["@media (min-resolution: -0dppx)", [[">=", "resolution", -0]]],
   [
     "@media (-webkit-min-device-pixel-ratio: -1)",
     [[">=", "-webkit-device-pixel-ratio", -1]],
