@@ -81,14 +81,35 @@ function numberOrPercentageToken(value: NumberOrPercentage): TokenOrValue {
     : percentageToken(value.value);
 }
 
+// lightningcss >= 1.30.2 fails to deserialize integers outside i16/u16 bounds into f32 enum variants (parcel-bundler/lightningcss#1188).
+// Emitting a raw dimension token avoids the buffered f32 deserializer while printing identically.
+export function needsDimensionToken(value: number): boolean {
+  return (
+    (Number.isInteger(value) && (value < -32768 || value > 65535)) ||
+    !Number.isFinite(value)
+  );
+}
+
 // No token holds a calc(), which React Native cannot take anyway: the compiler warns for one and ignores the declaration
 function lengthToken(
   value: Length | DimensionPercentageFor_LengthValue,
 ): TokenOrValue | undefined {
   switch (value.type) {
     case "value":
-    case "dimension":
-      return { type: "length", value: value.value };
+    case "dimension": {
+      const length = value.value;
+      if (needsDimensionToken(length.value)) {
+        return {
+          type: "token",
+          value: {
+            type: "dimension",
+            value: length.value,
+            unit: length.unit,
+          },
+        };
+      }
+      return { type: "length", value: length };
+    }
     case "percentage":
       return percentageToken(value.value);
     case "calc":
@@ -110,11 +131,22 @@ function translateTokens(value: Translate): TokenOrValue[] | undefined {
 }
 
 function rotateTokens(value: Rotate): TokenOrValue[] {
+  const angleToken: TokenOrValue = needsDimensionToken(value.angle.value)
+    ? {
+        type: "token",
+        value: {
+          type: "dimension",
+          value: value.angle.value,
+          unit: value.angle.type,
+        },
+      }
+    : { type: "angle", value: value.angle };
+
   return spaceSeparated([
     numberToken(value.x),
     numberToken(value.y),
     numberToken(value.z),
-    { type: "angle", value: value.angle },
+    angleToken,
   ]);
 }
 

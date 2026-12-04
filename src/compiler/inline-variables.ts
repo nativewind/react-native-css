@@ -9,13 +9,21 @@ import type {
 } from "lightningcss";
 
 import type { UniqueVarInfo } from "./compiler.types";
+import { needsDimensionToken } from "./individual-transforms";
 
-// A custom property is scoped to the elements its rule matches (css-variables-1 §2), so a value folds only where every matching element provably holds it
-export function inlineVariables(
+export interface VariableInliningPlan {
+  readonly vars: ReadonlyMap<string, UniqueVarInfo>;
+  readonly universalNames: ReadonlySet<string>;
+  readonly unreadVars: ReadonlySet<string>;
+}
+
+// A custom property is scoped to the elements its rule matches (css-variables-1 §2), so a value folds only where every matching element provably holds it.
+// Runs over a read-only StyleSheet snapshot so callers can apply only changed declarations back to lightningcss.
+export function planVariableInlining(
   stylesheet: StyleSheet,
   exclude: readonly string[],
   nonInheriting: ReadonlySet<string>,
-) {
+): VariableInliningPlan {
   const scope = collectVariableScope(stylesheet, exclude, nonInheriting);
 
   for (const name of [...scope.vars.keys()]) {
@@ -27,12 +35,108 @@ export function inlineVariables(
   });
 
   const reads = collectRuntimeReads(stylesheet.rules, scope);
+  const unreadVars = new Set<string>();
 
-  forEachDeclarationBlock(stylesheet.rules, (block) => {
-    removeUnreadDeclarations(block, scope, reads);
-  });
+  for (const name of scope.vars.keys()) {
+    if (!reads.has(name)) {
+      unreadVars.add(name);
+    }
+  }
 
-  return stylesheet;
+  return {
+    vars: scope.vars,
+    universalNames: scope.universalNames,
+    unreadVars,
+  };
+}
+
+export function declarationCount(block: DeclarationBlock | undefined): number {
+  if (!block) return 0;
+  return (
+    (block.importantDeclarations?.length ?? 0) +
+    (block.declarations?.length ?? 0)
+  );
+}
+
+export function blockLocalVarNames(
+  block: DeclarationBlock | undefined,
+  plan: VariableInliningPlan,
+): Set<string> | undefined {
+  if (!block) return undefined;
+
+  let found: Set<string> | undefined;
+
+  const scan = (declarations: readonly Declaration[] | undefined) => {
+    if (!declarations) return;
+    for (const declaration of declarations) {
+      if (
+        declaration.property === "custom" &&
+        plan.vars.has(declaration.value.name) &&
+        !plan.universalNames.has(declaration.value.name)
+      ) {
+        found ??= new Set();
+        found.add(declaration.value.name);
+      }
+    }
+  };
+
+  scan(block.importantDeclarations);
+  scan(block.declarations);
+
+  return found;
+}
+
+export function foldDeclaration(
+  declaration: Declaration,
+  plan: VariableInliningPlan,
+  blockLocalNames: ReadonlySet<string> | undefined,
+): Declaration | Declaration[] | undefined {
+  const isFoldable = (name: string) =>
+    plan.universalNames.has(name) || blockLocalNames?.has(name) === true;
+
+  if (declaration.property === "custom") {
+    if (plan.unreadVars.has(declaration.value.name)) {
+      return [];
+    }
+
+    const folded = foldTokenList(
+      declaration.value.value,
+      plan.vars,
+      isFoldable,
+    );
+    if (!folded) {
+      return undefined;
+    }
+
+    return {
+      property: "custom",
+      value: {
+        name: declaration.value.name,
+        value: sanitizeTokenList(folded),
+      },
+    };
+  }
+
+  if (declaration.property === "unparsed") {
+    const folded = foldTokenList(
+      declaration.value.value,
+      plan.vars,
+      isFoldable,
+    );
+    if (!folded) {
+      return undefined;
+    }
+
+    return {
+      property: "unparsed",
+      value: {
+        propertyId: declaration.value.propertyId,
+        value: sanitizeTokenList(folded),
+      },
+    };
+  }
+
+  return undefined;
 }
 
 interface VariableScope {
@@ -111,14 +215,21 @@ function declarationsOf(block: DeclarationBlock): Declaration[] {
 }
 
 function foldDeclarationBlock(block: DeclarationBlock, scope: VariableScope) {
+  const isFoldable = (name: string) => canFold(name, block, scope);
+
   for (const declaration of declarationsOf(block)) {
     if (
       declaration.property === "unparsed" ||
       declaration.property === "custom"
     ) {
-      declaration.value.value = declaration.value.value.flatMap((part) => {
-        return flattenPart(part, scope, block);
-      });
+      const next = foldTokenList(
+        declaration.value.value,
+        scope.vars,
+        isFoldable,
+      );
+      if (next) {
+        declaration.value.value = next;
+      }
     }
   }
 }
@@ -199,54 +310,197 @@ function forEachReadName(
   }
 }
 
-function removeUnreadDeclarations(
-  block: DeclarationBlock,
-  scope: VariableScope,
-  reads: Set<string>,
-) {
-  const isKept = (declaration: Declaration) => {
-    return (
-      declaration.property !== "custom" ||
-      !scope.vars.has(declaration.value.name) ||
-      reads.has(declaration.value.name)
-    );
-  };
+function foldTokenList(
+  parts: TokenOrValue[],
+  vars: ReadonlyMap<string, UniqueVarInfo>,
+  isFoldable: (name: string) => boolean,
+): TokenOrValue[] | undefined {
+  let changed = false;
+  const out: TokenOrValue[] = [];
 
-  block.declarations = block.declarations?.filter(isKept);
-  block.importantDeclarations = block.importantDeclarations?.filter(isKept);
+  for (const part of parts) {
+    const next = foldPart(part, vars, isFoldable);
+    if (next !== part) {
+      changed = true;
+      if (Array.isArray(next)) {
+        for (const item of next) {
+          out.push(item);
+        }
+      } else {
+        out.push(next);
+      }
+    } else {
+      out.push(part);
+    }
+  }
+
+  return changed ? out : undefined;
 }
 
-function flattenPart(
+function foldPart(
   part: TokenOrValue,
-  scope: VariableScope,
-  block: DeclarationBlock | undefined,
+  vars: ReadonlyMap<string, UniqueVarInfo>,
+  isFoldable: (name: string) => boolean,
 ): TokenOrValue | TokenOrValue[] {
   if (part.type === "var") {
     const name = part.value.name.ident;
-    const varInfo = scope.vars.get(name);
+    const varInfo = vars.get(name);
 
-    if (!varInfo || !canFold(name, block, scope)) {
-      part.value.fallback = part.value.fallback?.flatMap((arg) => {
-        return flattenPart(arg, scope, block);
-      });
+    if (!varInfo || !isFoldable(name)) {
+      if (part.value.fallback) {
+        const nextFallback = foldTokenList(
+          part.value.fallback,
+          vars,
+          isFoldable,
+        );
+        if (nextFallback) {
+          return {
+            type: "var",
+            value: { ...part.value, fallback: nextFallback },
+          };
+        }
+      }
 
       return part;
-    } else if (varInfo.value === undefined) {
-      const fallback = part.value.fallback?.flatMap((arg) => {
-        return flattenPart(arg, scope, block);
-      });
+    }
 
-      return fallback ?? [];
+    if (varInfo.value === undefined) {
+      if (part.value.fallback) {
+        return (
+          foldTokenList(part.value.fallback, vars, isFoldable) ??
+          part.value.fallback
+        );
+      }
+
+      return [];
     }
 
     return varInfo.value;
   } else if (part.type === "function") {
-    part.value.arguments = part.value.arguments.flatMap((arg) => {
-      return flattenPart(arg, scope, block);
-    });
+    const nextArgs = foldTokenList(part.value.arguments, vars, isFoldable);
+    if (!nextArgs) {
+      return part;
+    }
+
+    return {
+      type: "function",
+      value: { name: part.value.name, arguments: nextArgs },
+    };
   }
 
   return part;
+}
+
+function dimensionToken(value: number, unit: string): TokenOrValue {
+  return { type: "token", value: { type: "dimension", value, unit } };
+}
+
+// Strips null Option fields (parcel-bundler/lightningcss#1065, #1081) and rewrites
+// out-of-range integer dimensions as raw dimension tokens (#1188) on declarations
+// returned to lightningcss >= 1.30.2.
+function sanitizeTokenList(parts: TokenOrValue[]): TokenOrValue[] {
+  return parts.map((part) => sanitizeTokenOrValue(part));
+}
+
+function sanitizeTokenOrValue(part: TokenOrValue): TokenOrValue {
+  switch (part.type) {
+    case "var": {
+      const name =
+        part.value.name.from == null
+          ? { ident: part.value.name.ident }
+          : part.value.name;
+
+      return part.value.fallback == null
+        ? { type: "var", value: { name } }
+        : {
+            type: "var",
+            value: {
+              name,
+              fallback: sanitizeTokenList(part.value.fallback),
+            },
+          };
+    }
+    case "env": {
+      const name =
+        part.value.name.type === "custom" && part.value.name.from == null
+          ? { type: "custom" as const, ident: part.value.name.ident }
+          : part.value.name;
+      const base =
+        part.value.indices !== undefined
+          ? { name, indices: part.value.indices }
+          : { name };
+
+      return part.value.fallback == null
+        ? { type: "env", value: base }
+        : {
+            type: "env",
+            value: {
+              ...base,
+              fallback: sanitizeTokenList(part.value.fallback),
+            },
+          };
+    }
+    case "function":
+      return {
+        type: "function",
+        value: {
+          name: part.value.name,
+          arguments: sanitizeTokenList(part.value.arguments),
+        },
+      };
+    case "unresolved-color":
+      switch (part.value.type) {
+        case "rgb":
+        case "hsl":
+          return {
+            type: "unresolved-color",
+            value: {
+              ...part.value,
+              alpha: sanitizeTokenList(part.value.alpha),
+            },
+          };
+        case "light-dark":
+          return {
+            type: "unresolved-color",
+            value: {
+              type: "light-dark",
+              light: sanitizeTokenList(part.value.light),
+              dark: sanitizeTokenList(part.value.dark),
+            },
+          };
+        default:
+          part.value satisfies never;
+          return part;
+      }
+    case "length":
+      return needsDimensionToken(part.value.value)
+        ? dimensionToken(part.value.value, part.value.unit)
+        : part;
+    case "angle":
+      return needsDimensionToken(part.value.value)
+        ? dimensionToken(part.value.value, part.value.type)
+        : part;
+    case "time":
+      return needsDimensionToken(part.value.value)
+        ? dimensionToken(
+            part.value.value,
+            part.value.type === "seconds" ? "s" : "ms",
+          )
+        : part;
+    case "resolution":
+      return needsDimensionToken(part.value.value)
+        ? dimensionToken(part.value.value, part.value.type)
+        : part;
+    case "token":
+    case "color":
+    case "url":
+    case "dashed-ident":
+    case "animation-name":
+      return part;
+    default:
+      part satisfies never;
+      return part;
+  }
 }
 
 function flattenVar(
@@ -268,6 +522,8 @@ function flattenVar(
 
   // A value is substituted only into its declaring block, so a var() inside it folds on that block's terms
   const declaringBlock = scope.declaringBlocks.get(name);
+  const isFoldable = (nestedName: string) =>
+    canFold(nestedName, declaringBlock, scope);
 
   let varInfoValue = varInfo.value?.flatMap((part) => {
     if (part.type === "var") {
@@ -275,14 +531,14 @@ function flattenVar(
 
       flattenVar(nestedName, scope, seen);
 
-      if (canFold(nestedName, declaringBlock, scope)) {
+      if (isFoldable(nestedName)) {
         const nestedVarInfo = scope.vars.get(nestedName);
         if (nestedVarInfo?.value) {
           return nestedVarInfo.value;
         }
       }
     }
-    return flattenPart(part, scope, declaringBlock);
+    return foldPart(part, scope.vars, isFoldable);
   });
 
   // If the variable is shorthand for "initial", substitute it for undefined
