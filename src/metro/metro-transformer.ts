@@ -62,12 +62,21 @@ export async function transform(
 
   data = Buffer.from(getNativeInjectionCode([], [productionJS]));
 
+  // Expo's graph optimizer (tree shaking) leaves modules as untransformed ESM and
+  // finishes them in a serializer pass that skips every path ending in `.css`, so
+  // this module would never be wrapped. Transform it fully here instead.
   const transform = await worker.transform(
     config,
     projectRoot,
     `${filePath}.js`,
     data,
-    options,
+    {
+      ...options,
+      customTransformOptions: {
+        ...options.customTransformOptions,
+        optimize: false,
+      },
+    },
   );
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access
