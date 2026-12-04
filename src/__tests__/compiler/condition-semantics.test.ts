@@ -151,8 +151,6 @@ test.each<readonly [string, CompiledConditions]>([
   ["@media (min-color: 8)", [[">=", "color", 8]]],
   ["@media (min-color: 9)", [[">=", "color", 9]]],
   ["@media (monochrome: 0)", [["=", "monochrome", 0]]],
-  ["@media (grid: 0)", [["=", "grid", 0]]],
-  ["@media (grid: 1)", [["=", "grid", 1]]],
   ["@media (scripting: enabled)", [["=", "scripting", "enabled"]]],
   ["@media (update: fast)", [["=", "update", "fast"]]],
   ["@media (overflow-block)", [["!!", "overflow-block"]]],

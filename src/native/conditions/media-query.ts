@@ -1,10 +1,6 @@
 import { I18nManager, PixelRatio, Platform } from "react-native";
 
-import type {
-  MediaCondition,
-  MediaFeatureComparison,
-  MediaFeatureOperand,
-} from "react-native-css/compiler";
+import type { MediaCondition } from "react-native-css/compiler";
 
 import { colorScheme, reducedMotion, vh, vw, type Getter } from "../reactivity";
 import {
@@ -17,10 +13,7 @@ import {
   type MediaFeatureName,
   type MediaInterval,
 } from "./compare";
-import { matches, UNKNOWN, type Truth } from "./kleene";
-
-// The color feature counts bits per color component
-const BITS_PER_COLOR_COMPONENT = 8;
+import { matches, type Truth } from "./kleene";
 
 export function testMediaQuery(
   mediaQueries: readonly MediaCondition[],
@@ -66,11 +59,6 @@ function testComparison(
         value === "native" ||
         compareMediaFeature(operator, Platform.OS, value, get)
       );
-    case "color-gamut":
-    case "video-color-gamut":
-    case "dynamic-range":
-    case "video-dynamic-range":
-      return testLowerBound(operator, name, value, get);
     // Kept from main: every hover comparison holds, so Tailwind's hover: applies wherever a hover arrives, as in Nativewind v4; what hover should answer is undecided
     case "hover":
       return true;
@@ -82,32 +70,6 @@ function testComparison(
         get,
       );
   }
-}
-
-type LowerBoundFeature =
-  | "color-gamut"
-  | "video-color-gamut"
-  | "dynamic-range"
-  | "video-dynamic-range";
-
-// Every screen shows at least the sRGB gamut at a standard dynamic range, its video too (MQ5 §6.4, §6.5, §8); whether it shows more, React Native does not report
-const LEAST_SHOWN = {
-  "color-gamut": "srgb",
-  "video-color-gamut": "srgb",
-  "dynamic-range": "standard",
-  "video-dynamic-range": "standard",
-} as const satisfies Readonly<Record<LowerBoundFeature, string>>;
-
-// A screen may show more than the least, so a comparison the least does not make true is unknown
-function testLowerBound(
-  operator: MediaFeatureComparison,
-  name: LowerBoundFeature,
-  value: MediaFeatureOperand,
-  get: Getter,
-): Truth {
-  return compareMediaFeature(operator, LEAST_SHOWN[name], value, get) === true
-    ? true
-    : UNKNOWN;
 }
 
 function getMediaFeatureValue(
@@ -124,39 +86,16 @@ function getMediaFeatureValue(
       return get(colorScheme) ?? undefined;
     case "prefers-reduced-motion":
       return get(reducedMotion);
-    case "color":
-      return BITS_PER_COLOR_COMPONENT;
-    // A React Native screen is a full-color bitmap that redraws as fast as scripts change it
-    case "color-index":
-    case "monochrome":
-    case "grid":
-      return 0;
     case "scripting":
       return "enabled";
-    case "update":
-      return "fast";
     case "width":
       return get(vw);
     case "height":
       return get(vh);
-    // -webkit-device-pixel-ratio is resolution in dppx (https://compat.spec.whatwg.org/#css-media-queries-webkit-device-pixel-ratio)
     case "resolution":
-    case "-webkit-device-pixel-ratio":
       return PixelRatio.get();
     case "orientation":
       return get(vh) < get(vw) ? "landscape" : "portrait";
-    // A React Native screen scrolls what overflows it
-    case "overflow-block":
-    case "overflow-inline":
-      return "scroll";
-    case "color-gamut":
-    case "video-color-gamut":
-    case "dynamic-range":
-    case "video-dynamic-range":
-      return LEAST_SHOWN[name];
-    // Scanning applies to no React Native screen, as to no screen in any engine; none matches neither of scan's values and is false in a boolean context (MQ5 §2.4.2)
-    case "scan":
-      return "none";
     // Windows' high contrast mode forces colors, which react-native-windows reports through its own AppTheme rather than React Native's APIs; no other platform has a forced colors mode (MQ5 §12.4)
     case "forced-colors":
       return Platform.OS === "windows" ? undefined : "none";

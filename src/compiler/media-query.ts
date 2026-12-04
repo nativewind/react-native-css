@@ -314,9 +314,8 @@ function parseMediaFeatureValue(
   builder: StylesheetBuilder,
 ): StyleDescriptor {
   switch (value.type) {
-    // <mq-boolean> is the integer 0 or 1 (MQ4 §5.3)
     case "boolean":
-      return value.value ? 1 : 0;
+      return value.value;
     case "ident":
       // Keywords are ASCII case-insensitive (css-values-4 §4.1)
       return asciiLowerCase(value.value);

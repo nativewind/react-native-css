@@ -154,12 +154,7 @@ describe("@media on a 600x400 screen", () => {
     ["(orientation)", true],
     ["(resolution)", true],
     ["(hover)", false],
-    ["(color)", true],
     ["(scripting)", true],
-    ["(monochrome)", false],
-    ["(grid)", false],
-    ["not (monochrome)", true],
-    ["(color-index)", false],
     ["(display-mode)", true],
     ["(dir)", false],
   ])("the boolean context %s matches: %s", (condition, expected) => {
@@ -184,72 +179,22 @@ describe("@media on a 600x400 screen", () => {
     expect(mediaMatches(condition)).toBe(expected);
   });
 
-  test.each([
-    ["(min-color: 8)", true],
-    ["(min-color: 9)", false],
-    ["(monochrome: 0)", true],
-    ["(grid: 0)", true],
-    ["(grid: 1)", false],
-    ["(scripting: enabled)", true],
-    ["(update: fast)", true],
-    ["(overflow-block)", true],
-    ["(overflow-block: scroll)", true],
-    ["not (overflow-block: paged)", true],
-    ["(overflow-inline)", true],
-    ["(overflow-inline: scroll)", true],
-    ["not (overflow-inline: none)", true],
-  ])(
+  test.each([["(scripting: enabled)", true]])(
     "a feature every screen answers alike %s matches: %s",
     (condition, expected) => {
       expect(mediaMatches(condition)).toBe(expected);
     },
   );
 
-  // MQ5 §5.2: scan applies to no React Native screen, so neither value matches and the boolean context is false, as in Chromium, Firefox and WebKit
-  test.each([
-    ["(scan)", false],
-    ["not (scan)", true],
-    ["(scan: progressive)", false],
-    ["not (scan: progressive)", true],
-    ["not (scan: interlace)", true],
-  ])("%s matches: %s", (condition, expected) => {
-    expect(mediaMatches(condition)).toBe(expected);
-  });
+  // PixelRatio.get() is 2 under Jest
+  test.each([["(min-resolution: 2dppx)", true]])(
+    "at a pixel ratio of 2, %s matches: %s",
+    (condition, expected) => {
+      expect(mediaMatches(condition)).toBe(expected);
+    },
+  );
 
-  // MQ5 §6.4, §6.5: every screen shows the sRGB gamut at a standard dynamic range, and its video the same (MQ5 §8); React Native does not report whether either shows a wider gamut or a higher range, which Chromium, Firefox and WebKit read from the display, so p3, rec2020 and high are unknown. Firefox answers each boolean context false, and Chromium and WebKit those of color-gamut and dynamic-range true, as MQ5 §2.4.2 does; Firefox alone answers video-dynamic-range, and no engine video-color-gamut
-  test.each([
-    ["(color-gamut)", true],
-    ["(color-gamut: srgb)", true],
-    ["not (color-gamut: srgb)", false],
-    ["(color-gamut: p3)", false],
-    ["not (color-gamut: p3)", false],
-    ["not (color-gamut: rec2020)", false],
-    ["(dynamic-range)", true],
-    ["(dynamic-range: standard)", true],
-    ["(dynamic-range: high)", false],
-    ["not (dynamic-range: high)", false],
-    ["(video-color-gamut)", true],
-    ["(video-color-gamut: srgb)", true],
-    ["not (video-color-gamut: p3)", false],
-    ["(video-dynamic-range)", true],
-    ["(video-dynamic-range: standard)", true],
-    ["not (video-dynamic-range: high)", false],
-  ])("%s matches: %s", (condition, expected) => {
-    expect(mediaMatches(condition)).toBe(expected);
-  });
-
-  // The Compatibility Standard's -webkit-device-pixel-ratio is resolution in dppx, and PixelRatio.get() is 2 under Jest
-  test.each([
-    ["(min-resolution: 2dppx)", true],
-    ["(-webkit-min-device-pixel-ratio: 2)", true],
-    ["(-webkit-device-pixel-ratio: 2)", true],
-    ["(-webkit-min-device-pixel-ratio: 3)", false],
-    ["not (-webkit-min-device-pixel-ratio: 3)", true],
-  ])("at a pixel ratio of 2, %s matches: %s", (condition, expected) => {
-    expect(mediaMatches(condition)).toBe(expected);
-  });
-
-  // css-values-4 §7.4 excludes a negative resolution, which leaves its feature unknown (MQ5 §3.2), while -webkit-device-pixel-ratio takes any number
+  // css-values-4 §7.4 excludes a negative resolution, which leaves its feature unknown (MQ5 §3.2)
   test.each([
     ["(min-resolution: -1dpi)", false],
     ["(max-resolution: -1dpi)", false],
@@ -264,8 +209,6 @@ describe("@media on a 600x400 screen", () => {
     ["(min-resolution: 0dpi)", true],
     ["(max-resolution: 0dpi)", false],
     ["(min-resolution: -0dppx)", true],
-    ["(-webkit-min-device-pixel-ratio: -1)", true],
-    ["not (-webkit-max-device-pixel-ratio: -1)", true],
   ])("at a pixel ratio of 2, %s matches: %s", (condition, expected) => {
     expect(mediaMatches(condition)).toBe(expected);
   });
@@ -350,8 +293,6 @@ describe.each(["in memory", "over the wire"] as const)("%s", (route) => {
     ["(width > env(safe-area-inset-top)) or (width > 400px)", 600, true],
     ["(min-width: 1e40px)", 600, false],
     ["not (min-width: 1e40px)", 600, true],
-    ["(-webkit-max-device-pixel-ratio: calc(NaN))", 600, true],
-    ["(-webkit-min-device-pixel-ratio: calc(NaN))", 600, false],
     ["(width < calc(NaN * 1vw))", 600, true],
   ])(
     "@media %s on a %ipx-wide screen matches: %s",
