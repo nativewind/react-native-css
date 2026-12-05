@@ -17,7 +17,7 @@ const FIFTEEN_UNSUPPORTED_PROPERTIES = `.a {
   mix-blend-mode: multiply;
   background-blend-mode: screen;
   touch-action: none;
-  transform-origin: top left;
+  text-indent: 2px;
   font-variant-numeric: ordinal;
   border-spacing: 2px;
   background-position: center;
@@ -253,7 +253,7 @@ describe("formatCompilerWarnings", () => {
     ).toBe(
       [
         "react-native-css: src/global.css - 15 declarations dropped, no React Native equivalent",
-        "  properties: backdrop-filter, background-blend-mode, background-position, border-spacing, break-after, break-before, clear, font-variant-numeric, mix-blend-mode, order, resize, touch-action, transform-origin, white-space, will-change",
+        "  properties: backdrop-filter, background-blend-mode, background-position, border-spacing, break-after, break-before, clear, font-variant-numeric, mix-blend-mode, order, resize, text-indent, touch-action, white-space, will-change",
       ].join("\n"),
     );
   });

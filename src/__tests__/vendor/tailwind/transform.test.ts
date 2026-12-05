@@ -248,53 +248,101 @@ describe("Transforms - Mixed", () => {
   describe("Transforms - Transform Origin", () => {
     test("origin-center", async () => {
       expect(await renderCurrentTest()).toStrictEqual({
-        props: {},
-        warnings: { properties: ["transform-origin"] },
+        props: {
+          style: {
+            transformOrigin: ["50%", "50%", 0],
+          },
+        },
       });
     });
     test("origin-top", async () => {
       expect(await renderCurrentTest()).toStrictEqual({
-        props: {},
-        warnings: { properties: ["transform-origin"] },
+        props: {
+          style: {
+            transformOrigin: ["50%", 0, 0],
+          },
+        },
       });
     });
     test("origin-top-right", async () => {
       expect(await renderCurrentTest()).toStrictEqual({
-        props: {},
-        warnings: { properties: ["transform-origin"] },
+        props: {
+          style: {
+            transformOrigin: ["100%", 0, 0],
+          },
+        },
       });
     });
     test("origin-right", async () => {
       expect(await renderCurrentTest()).toStrictEqual({
-        props: {},
-        warnings: { properties: ["transform-origin"] },
+        props: {
+          style: {
+            transformOrigin: ["100%", "50%", 0],
+          },
+        },
       });
     });
     test("origin-bottom-right", async () => {
       expect(await renderCurrentTest()).toStrictEqual({
-        props: {},
-        warnings: { properties: ["transform-origin"] },
+        props: {
+          style: {
+            transformOrigin: ["100%", "100%", 0],
+          },
+        },
       });
     });
     test("origin-bottom", async () => {
       expect(await renderCurrentTest()).toStrictEqual({
-        props: {},
-        warnings: { properties: ["transform-origin"] },
+        props: {
+          style: {
+            transformOrigin: ["50%", "100%", 0],
+          },
+        },
       });
     });
     test("origin-bottom-left", async () => {
       expect(await renderCurrentTest()).toStrictEqual({
-        props: {},
-        warnings: { properties: ["transform-origin"] },
+        props: {
+          style: {
+            transformOrigin: [0, "100%", 0],
+          },
+        },
       });
     });
     test("origin-left", async () => {
       expect(await renderCurrentTest()).toStrictEqual({
-        props: {},
-        warnings: { properties: ["transform-origin"] },
+        props: {
+          style: {
+            transformOrigin: [0, "50%", 0],
+          },
+        },
       });
     });
     test("origin-top-left", async () => {
+      expect(await renderCurrentTest()).toStrictEqual({
+        props: {
+          style: {
+            transformOrigin: [0, 0, 0],
+          },
+        },
+      });
+    });
+    test("origin-[25%_10px]", async () => {
+      expect(await renderCurrentTest()).toStrictEqual({
+        props: {
+          style: {
+            transformOrigin: ["25%", 10, 0],
+          },
+        },
+      });
+    });
+    test("origin-[calc(100%-1px)_0]", async () => {
+      expect(await renderCurrentTest()).toStrictEqual({
+        props: {},
+        warnings: { values: { "transform-origin": "calc()" } },
+      });
+    });
+    test("origin-(--my-origin)", async () => {
       expect(await renderCurrentTest()).toStrictEqual({
         props: {},
         warnings: { properties: ["transform-origin"] },
