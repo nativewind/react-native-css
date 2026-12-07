@@ -26,7 +26,7 @@ type ShorthandDefaultValue = readonly [
 export function shorthandHandler(
   mappings: ShorthandRequiredValue[][],
   defaults: ShorthandDefaultValue[],
-  returnType: "shorthandObject" | "tuples" = "shorthandObject",
+  returnType: "shorthandObject" | "tuples" | "object" = "shorthandObject",
 ): StyleResolver {
   return (resolve, value, __, { castToArray }) => {
     let args = isStyleDescriptorArray(value)
@@ -102,8 +102,9 @@ export function shorthandHandler(
       ),
     ];
 
-    if (returnType === "shorthandObject") {
-      const target: Record<string, unknown> = { [ShortHandSymbol]: true };
+    if (returnType === "shorthandObject" || returnType === "object") {
+      const target: Record<string, unknown> =
+        returnType === "shorthandObject" ? { [ShortHandSymbol]: true } : {};
 
       for (const [value, prop] of tuples) {
         if (typeof prop === "string") {
