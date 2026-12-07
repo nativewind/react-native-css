@@ -245,7 +245,7 @@ test.each([
     "box-shadow: var(--o) var(--b)",
     "--o: 1px 2px 0 0 #123; --b: 3px 4px 0 0 #456;",
     "box-shadow: 5px 5px green;",
-    { boxShadow: [] },
+    {},
   ],
 ])(
   "%s over %s replaces an earlier rule's value with none",
