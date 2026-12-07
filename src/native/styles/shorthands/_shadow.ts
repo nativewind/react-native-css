@@ -1,4 +1,5 @@
 import type { StyleDescriptor } from "react-native-css/compiler";
+import { isCommaList } from "react-native-css/utilities";
 
 import type { SimpleResolveValue } from "../resolve";
 
@@ -40,25 +41,10 @@ export function readShadows(
   return shadows;
 }
 
-/** A `var()` that resolved to a list stands for its groups, and one that resolved to part of a shadow is spliced into it. */
+/** resolveList already splices a var() that resolved to part of a shadow, and keeps a comma-separated list as an array of arrays. */
 function readCommaGroups(value: unknown): readonly (readonly unknown[])[] {
-  if (!Array.isArray(value)) {
-    return [[value]];
-  }
-
-  return isGroupList(value)
-    ? value.flatMap(readCommaGroups)
-    : [spliceTokens(value)];
-}
-
-function isGroupList(value: readonly unknown[]): boolean {
-  return value.length > 0 && value.every((entry) => Array.isArray(entry));
-}
-
-function spliceTokens(tokens: readonly unknown[]): readonly unknown[] {
-  return tokens.flatMap((token) =>
-    Array.isArray(token) ? spliceTokens(token) : [token],
-  );
+  if (!Array.isArray(value)) return [[value]];
+  return isCommaList(value) ? value : [value];
 }
 
 function readShadow(
