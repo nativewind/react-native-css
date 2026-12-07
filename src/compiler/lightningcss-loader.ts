@@ -49,7 +49,7 @@ export function lightningcssLoader() {
 
   if (version === "1.30.2") {
     throw new Error(
-      "[react-native-css] lightningcss version 1.30.2 has a critical bug that breaks compilation. Please pin the version of lightningcss to 1.30.1; or try upgrading.",
+      "[react-native-css] lightningcss version 1.30.2 has a critical bug that breaks compilation. Upgrade lightningcss to 1.31.0 or later, or pin it to 1.30.1.",
     );
   }
 
