@@ -28,8 +28,18 @@ export function nativeResolver(
   const isReactNativeIndex = context.originModulePath.endsWith(
     `${sep}react-native${sep}index.js`,
   );
+  // react-native-worklets' bundle mode resolves `react-native` to a shim that re-exports it.
+  // The shim needs the real package: our components import `react-native` back through it.
+  const isWorkletsShim = context.originModulePath.includes(
+    `${sep}react-native-worklets${sep}bundleMode${sep}shims${sep}`,
+  );
 
-  if (isInternal || resolution.type !== "sourceFile" || isReactNativeIndex) {
+  if (
+    isInternal ||
+    resolution.type !== "sourceFile" ||
+    isReactNativeIndex ||
+    isWorkletsShim
+  ) {
     return resolution;
   }
 
