@@ -17,7 +17,8 @@ export interface Shadow {
   readonly blurRadius: number;
   readonly spreadDistance: number;
   readonly color: unknown;
-  readonly inset: boolean;
+  /** Present only on an inset shadow, as React Native's boxShadow takes it. */
+  readonly inset?: true;
 }
 
 /** Every shadow in a resolved list, or `undefined` when one is not a shadow, with the compiler's defaults for what it omits. */
@@ -26,9 +27,15 @@ export function readShadows(
   grammar: ShadowGrammar,
   resolveValue: SimpleResolveValue,
 ): readonly Shadow[] | undefined {
+  // resolveList already splices a var() that resolved to part of a shadow, and keeps a comma-separated list as an array of arrays
+  const groups = !Array.isArray(value)
+    ? [[value]]
+    : isCommaList(value)
+      ? value
+      : [value];
   const shadows: Shadow[] = [];
 
-  for (const tokens of readCommaGroups(value)) {
+  for (const tokens of groups) {
     const shadow = readShadow(tokens, grammar, resolveValue);
 
     if (shadow === undefined) {
@@ -39,12 +46,6 @@ export function readShadows(
   }
 
   return shadows;
-}
-
-/** resolveList already splices a var() that resolved to part of a shadow, and keeps a comma-separated list as an array of arrays. */
-function readCommaGroups(value: unknown): readonly (readonly unknown[])[] {
-  if (!Array.isArray(value)) return [[value]];
-  return isCommaList(value) ? value : [value];
 }
 
 function readShadow(
@@ -88,14 +89,15 @@ function readShadow(
     return undefined;
   }
 
-  return {
+  const shadow = {
     offsetX,
     offsetY,
     blurRadius,
     spreadDistance,
     color: color ?? resolveValue(currentColor),
-    inset,
   };
+
+  return inset ? { ...shadow, inset } : shadow;
 }
 
 function isInsetKeyword(token: unknown): boolean {

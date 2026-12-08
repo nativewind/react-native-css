@@ -17,14 +17,16 @@ export const boxShadow: StyleFunctionResolver = (resolveValue, func) => {
     return;
   }
 
-  return shadows.filter((shadow) => !isTransparent(shadow)).map(toBoxShadow);
+  const visible: Shadow[] = [];
+
+  for (const shadow of shadows) {
+    if (!isTransparent(shadow)) visible.push(shadow);
+  }
+
+  return visible;
 };
 
 /** Tailwind's unset shadow layers hold `0 0 #0000`, which React Native would still draw as a native shadow. */
 function isTransparent({ color }: Shadow): boolean {
   return color === "#0000" || color === "transparent";
-}
-
-function toBoxShadow({ inset, ...shadow }: Shadow) {
-  return inset ? { ...shadow, inset } : shadow;
 }

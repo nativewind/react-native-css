@@ -67,12 +67,18 @@ export const opacity: StyleFunctionResolver = (resolveValue, value) => {
 const dropShadowGrammar: ShadowGrammar = { maxLengths: 3, acceptsInset: false };
 
 export const dropShadow: StyleFunctionResolver = (resolveValue, func) => {
-  const [shadow, ...others] =
-    readShadows(resolveValue(func[2]), dropShadowGrammar, resolveValue) ?? [];
+  const shadows = readShadows(
+    resolveValue(func[2]),
+    dropShadowGrammar,
+    resolveValue,
+  );
 
-  if (shadow === undefined || others.length > 0) {
+  // drop-shadow() takes one shadow, not a list
+  if (shadows?.length !== 1) {
     return;
   }
+
+  const shadow = shadows[0]!;
 
   return {
     dropShadow: {
