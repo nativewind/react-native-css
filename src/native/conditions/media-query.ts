@@ -6,6 +6,7 @@ import { colorScheme, reducedMotion, vh, vw, type Getter } from "../reactivity";
 import {
   compareMediaFeature,
   evaluateCondition,
+  testAspectRatio,
   testMediaFeatureInterval,
   type FeatureReader,
   type MeasuredFeatureValue,
@@ -31,6 +32,15 @@ function testComparison(
   mediaQuery: MediaComparison | MediaInterval,
   get: Getter,
 ): boolean | undefined {
+  if (mediaQuery[1] === "aspect-ratio") {
+    return testAspectRatio(mediaQuery, get(vw), get(vh), get);
+  }
+
+  // The runtime measures the window and not the screen
+  if (mediaQuery[1] === "device-aspect-ratio") {
+    return undefined;
+  }
+
   if (mediaQuery[0] === "[]") {
     return testMediaFeatureInterval(
       mediaQuery,
@@ -92,6 +102,8 @@ function getMediaFeatureValue(
       return get(vw);
     case "height":
       return get(vh);
+    case "aspect-ratio":
+      return get(vw) / get(vh);
     case "resolution":
       return PixelRatio.get();
     case "orientation":
