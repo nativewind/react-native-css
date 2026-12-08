@@ -301,6 +301,126 @@ test("VariableContextProvider later provides a variable with a fallback", () => 
   });
 });
 
+test("VariableContextProvider absent -> present -> cleared -> present lifecycle and unrelated updates", () => {
+  registerCSS(`.test { color: var(--my-var, red); }`);
+
+  const child = <View testID={testID} className="test" />;
+  const { rerender } = render(
+    <VariableContextProvider value={{}}>{child}</VariableContextProvider>,
+  );
+
+  const initialStyle = screen.getByTestId(testID).props.style;
+  expect(initialStyle).toStrictEqual({ color: "red" });
+
+  rerender(
+    <VariableContextProvider value={{ "--other": "green" }}>
+      {child}
+    </VariableContextProvider>,
+  );
+  expect(screen.getByTestId(testID).props.style).toBe(initialStyle);
+
+  rerender(
+    <VariableContextProvider value={{ "--my-var": "blue" }}>
+      {child}
+    </VariableContextProvider>,
+  );
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    color: "blue",
+  });
+
+  rerender(
+    <VariableContextProvider value={{ "--my-var": undefined }}>
+      {child}
+    </VariableContextProvider>,
+  );
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    color: "red",
+  });
+
+  rerender(
+    <VariableContextProvider value={{ "--my-var": "purple" }}>
+      {child}
+    </VariableContextProvider>,
+  );
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    color: "purple",
+  });
+});
+
+test("VariableContextProvider later provides variables in a nested fallback chain", () => {
+  registerCSS(`.test { color: var(--a, var(--b, red)); }`);
+
+  const child = <View testID={testID} className="test" />;
+  const { rerender } = render(
+    <VariableContextProvider value={{}}>{child}</VariableContextProvider>,
+  );
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    color: "red",
+  });
+
+  rerender(
+    <VariableContextProvider value={{ "--b": "green" }}>
+      {child}
+    </VariableContextProvider>,
+  );
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    color: "green",
+  });
+
+  rerender(
+    <VariableContextProvider value={{ "--a": "blue", "--b": "green" }}>
+      {child}
+    </VariableContextProvider>,
+  );
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    color: "blue",
+  });
+});
+
+test("VariableContextProvider later providing a variable does not override own, initial, or universal declarations", () => {
+  registerCSS(`
+    * { --uni: orange; }
+    .self { --own: green; color: var(--own); }
+    .other-own { --own: yellow; }
+    .init { --ini: initial; color: var(--ini, red); }
+    .other-ini { --ini: purple; }
+    .uni { color: var(--uni); }
+    .other-uni { --uni: purple; }
+  `);
+
+  const children = (
+    <>
+      <View testID="self" className="self" />
+      <View testID="init" className="init" />
+      <View testID="uni" className="uni" />
+    </>
+  );
+
+  const { rerender } = render(
+    <VariableContextProvider value={{}}>{children}</VariableContextProvider>,
+  );
+
+  const beforeSelf = screen.getByTestId("self").props.style;
+  const beforeInit = screen.getByTestId("init").props.style;
+  const beforeUni = screen.getByTestId("uni").props.style;
+  expect(beforeSelf).toStrictEqual({ color: "green" });
+  expect(beforeInit).toStrictEqual({ color: "red" });
+  expect(beforeUni).toStrictEqual({ color: "orange" });
+
+  rerender(
+    <VariableContextProvider
+      value={{ "--own": "blue", "--ini": "blue", "--uni": "blue" }}
+    >
+      {children}
+    </VariableContextProvider>,
+  );
+
+  expect(screen.getByTestId("self").props.style).toBe(beforeSelf);
+  expect(screen.getByTestId("init").props.style).toBe(beforeInit);
+  expect(screen.getByTestId("uni").props.style).toBe(beforeUni);
+});
+
 test("keyframes referencing a var() do not loop on rerender under VariableContextProvider", () => {
   registerCSS(`
     @keyframes fade {

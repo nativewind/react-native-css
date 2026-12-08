@@ -84,9 +84,11 @@ export function varResolver(
     // Only record guards when calculateProps actually received inherited context;
     // otherwise testGuards would compare an absence guard against a real context
     // that updateRules never passes back into calculateProps, looping forever.
+    const isInheriting = inherits(name, get);
+
     if (variables) {
       if (name in variables) {
-        if (inherits(name, get)) {
+        if (isInheriting) {
           renderGuards?.push(["v", name, variables[name]]);
           value = resolve(variables[name]);
           // An ancestor's guaranteed-invalid value inherits as such, so the reader takes its own fallback
@@ -98,27 +100,30 @@ export function varResolver(
         renderGuards?.push(["n", name, variables[name]]);
       } else {
         // Guard the absence too, so an ancestor that later provides the variable
-        // replaces the :root / fallback value.
-        renderGuards?.push(["v", name, undefined]);
+        // replaces the :root / fallback value. Use "n" for non-inheriting
+        // properties so an ancestor setting them does not trigger a wasted rerender.
+        renderGuards?.push([isInheriting ? "v" : "n", name, undefined]);
       }
     }
 
-    const rootValue = get(rootVariables(name));
-    if (rootValue !== undefined && inherits(name, get)) {
-      value = resolve(
-        Array.isArray(rootValue)
-          ? substituteOwnValues(
-              rootValue,
-              (reference) => get(rootVariables(reference)),
-              get,
-            )
-          : rootValue,
-      );
-      if (variableCycles.has(name)) return resolve(fallback);
-      if (value !== undefined) {
-        options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
-        options.inlineVariables[name] = value;
-        return value;
+    if (isInheriting) {
+      const rootValue = get(rootVariables(name));
+      if (rootValue !== undefined) {
+        value = resolve(
+          Array.isArray(rootValue)
+            ? substituteOwnValues(
+                rootValue,
+                (reference) => get(rootVariables(reference)),
+                get,
+              )
+            : rootValue,
+        );
+        if (variableCycles.has(name)) return resolve(fallback);
+        if (value !== undefined) {
+          options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
+          options.inlineVariables[name] = value;
+          return value;
+        }
       }
     }
 
