@@ -73,12 +73,12 @@ export const dropShadow: StyleFunctionResolver = (resolveValue, func) => {
     resolveValue,
   );
 
+  const [shadow] = shadows ?? [];
+
   // drop-shadow() takes one shadow, not a list
-  if (shadows?.length !== 1) {
+  if (shadows?.length !== 1 || shadow === undefined) {
     return;
   }
-
-  const shadow = shadows[0]!;
 
   return {
     dropShadow: {
