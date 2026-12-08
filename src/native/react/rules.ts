@@ -323,7 +323,7 @@ export function updateRules(
 
       if (rule.c) {
         containers ??= [];
-        activeFamily(weakKey);
+        if (asksContainerActive(rule.c, getRead())) activeFamily(weakKey);
         checkedInteractions = true;
       }
 
@@ -384,9 +384,8 @@ export function updateRules(
         if (containers!.length === 0) containers!.push(DEFAULT_CONTAINER_NAME);
         containers!.push(...rule.c);
 
-        // Enable hover/active/focus/layout handlers
+        // Enable hover/focus/layout handlers
         hoverFamily(weakKey);
-        activeFamily(weakKey);
         focusFamily(weakKey);
         containerLayoutFamily(weakKey);
       }
@@ -616,6 +615,20 @@ export function updateRules(
     isPlanState: false,
     ruleReads,
   };
+}
+
+/**
+ * A container answers `:active` through a press, which makes it a Pressable, so only one some
+ * rule asks about `:active` takes that on. A nameless query resolves to the nearest container
+ * of any kind, so it asks every container.
+ */
+function asksContainerActive(names: string[], get: Getter) {
+  const active = StyleCollection.activeContainers;
+  if (get(active(DEFAULT_CONTAINER_NAME))) return true;
+  for (const name of names) {
+    if (get(active(name))) return true;
+  }
+  return false;
 }
 
 /**

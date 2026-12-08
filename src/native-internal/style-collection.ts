@@ -36,6 +36,8 @@ interface StyleCollectionType {
   inject: (options: ReactNativeCssStyleSheet) => void;
   /** Incremented whenever any stylesheet class entry is updated or cleared */
   version: number;
+  /** Whether some rule asks a container of this name about `:active`. Observable, as CSS can load after it mounts */
+  activeContainers: ReturnType<typeof family<string, Observable<boolean>>>;
 }
 
 declare global {
@@ -84,6 +86,9 @@ function createStyleCollection(): StyleCollectionType {
       return createStaticObservable<Animation[1]>([], isDeepEqual);
     }),
     version: 0,
+    activeContainers: family<string, Observable<boolean>>(() => {
+      return createStaticObservable<boolean>(false);
+    }),
     inject: function (options: ReactNativeCssStyleSheet) {
       batch(() => {
         StyleCollection.styles("will-change-variable").set([
@@ -119,6 +124,17 @@ function createStyleCollection(): StyleCollectionType {
         if (options.s) {
           for (const style of options.s) {
             StyleCollection.styles(style[0]).set(style[1]);
+
+            for (const rule of style[1]) {
+              if (!rule.cq) continue;
+              for (const query of rule.cq) {
+                if (query.p?.a) {
+                  StyleCollection.activeContainers(
+                    query.n ?? DEFAULT_CONTAINER_NAME,
+                  ).set(true);
+                }
+              }
+            }
           }
         }
 
