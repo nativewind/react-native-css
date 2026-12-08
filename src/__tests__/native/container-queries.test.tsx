@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
+import { StyleCollection } from "react-native-css/native";
 
 const parentID = "parent";
 const childID = "child";
@@ -112,4 +113,46 @@ test("container query width", () => {
   expect(child.props.style).toStrictEqual({
     color: "#00f",
   });
+});
+
+test("name-only container query matches an ancestor container of that name", () => {
+  registerCSS(`
+    .card { container-name: card; }
+    .other { container-name: other; }
+    .plain { color: blue; }
+  `);
+
+  // Compiled shape for `@container card { .child { color: red; } }` on lightningcss >= 1.31.0
+  StyleCollection.inject({
+    s: [
+      [
+        "child",
+        [
+          {
+            cq: [{ n: "c:card" }],
+            d: [{ color: "#f00" }],
+            s: [4, 1],
+          },
+        ],
+      ],
+    ],
+  });
+
+  render(
+    <>
+      <View className="card">
+        <View testID="in-card" className="child" />
+      </View>
+      <View className="other">
+        <View testID="in-other" className="child" />
+      </View>
+      <View testID="bare" className="child" />
+      <View testID="plain" className="plain" />
+    </>,
+  );
+
+  expect(screen.getByTestId("in-card")).toHaveStyle({ color: "#f00" });
+  expect(screen.getByTestId("in-other")).toHaveStyle(undefined);
+  expect(screen.getByTestId("bare")).toHaveStyle(undefined);
+  expect(screen.getByTestId("plain")).toHaveStyle({ color: "#00f" });
 });

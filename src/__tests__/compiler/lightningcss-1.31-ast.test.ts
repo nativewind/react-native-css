@@ -1,0 +1,168 @@
+import type { ContainerRule, Declaration, Rotate, Rule } from "lightningcss";
+import { compile } from "react-native-css/compiler";
+
+import { unparseIndividualTransform } from "../../compiler/individual-transforms";
+
+let mockSecondPassHook: ((rules: Rule[]) => void) | undefined;
+
+jest.mock("../../compiler/lightningcss-loader", () => {
+  const actual = jest.requireActual<
+    typeof import("../../compiler/lightningcss-loader")
+  >("../../compiler/lightningcss-loader");
+
+  return {
+    lightningcssLoader: () => {
+      const loaded = actual.lightningcssLoader();
+      let pass = 0;
+
+      return {
+        ...loaded,
+        lightningcss: (options: Parameters<typeof loaded.lightningcss>[0]) => {
+          pass++;
+          if (
+            pass === 2 &&
+            mockSecondPassHook &&
+            options.visitor?.StyleSheetExit
+          ) {
+            const origVisitor = options.visitor;
+            const hook = mockSecondPassHook;
+            return loaded.lightningcss({
+              ...options,
+              visitor: {
+                ...origVisitor,
+                StyleSheetExit(sheet) {
+                  hook(sheet.rules);
+                  return origVisitor.StyleSheetExit?.(sheet);
+                },
+              },
+            });
+          }
+
+          return loaded.lightningcss(options);
+        },
+      };
+    },
+  };
+});
+
+beforeEach(() => {
+  mockSecondPassHook = undefined;
+});
+
+test("unparseIndividualTransform preserves lightningcss 1.32+ rotate: none string AST", () => {
+  const decl = {
+    property: "rotate",
+    value: "none",
+  } as unknown as Declaration;
+
+  expect(unparseIndividualTransform(decl)).toStrictEqual({
+    property: "unparsed",
+    value: {
+      propertyId: { property: "rotate" },
+      value: [{ type: "token", value: { type: "ident", value: "none" } }],
+    },
+  });
+});
+
+test("compile handles lightningcss 1.32+ rotate: none string AST in Pass 2", () => {
+  mockSecondPassHook = (rules) => {
+    for (const rule of rules) {
+      if (rule.type !== "style") continue;
+      for (const decl of rule.value.declarations?.declarations ?? []) {
+        if (decl.property === "rotate") {
+          (decl as { value: Rotate | "none" }).value = "none";
+        }
+      }
+    }
+  };
+
+  expect(compile(".a { rotate: none; }").stylesheet()).toStrictEqual({
+    s: [["a", [{ d: [[[{}, "rotateZ", "0deg"], "rotate"]], s: [1, 1] }]]],
+  });
+});
+
+test("compile emits a name-only container query for lightningcss 1.31+ null-condition @container", () => {
+  mockSecondPassHook = (rules) => {
+    for (const rule of rules) {
+      if (rule.type === "container") {
+        (
+          rule.value as Omit<ContainerRule, "condition"> & {
+            condition: ContainerRule["condition"] | null;
+          }
+        ).condition = null;
+      }
+    }
+  };
+
+  const sheet = compile(`
+    .before { color: blue; }
+    @container card (min-width: 1px) {
+      .a { color: red; }
+    }
+    .after { color: green; }
+  `).stylesheet();
+
+  expect(sheet).toStrictEqual({
+    s: [
+      [
+        "before",
+        [
+          {
+            d: [{ color: "#00f" }],
+            s: [1, 1],
+            v: [["__rn-css-color", "#00f"]],
+          },
+        ],
+      ],
+      [
+        "a",
+        [
+          {
+            cq: [{ n: "c:card" }],
+            d: [{ color: "#f00" }],
+            s: [3, 1],
+            v: [["__rn-css-color", "#f00"]],
+          },
+        ],
+      ],
+      [
+        "after",
+        [
+          {
+            d: [{ color: "#008000" }],
+            s: [4, 1],
+            v: [["__rn-css-color", "#008000"]],
+          },
+        ],
+      ],
+    ],
+  });
+});
+
+test("compile drops a @container rule with neither condition nor name", () => {
+  mockSecondPassHook = (rules) => {
+    for (const rule of rules) {
+      if (rule.type === "container") {
+        const container = rule.value as Omit<
+          ContainerRule,
+          "condition" | "name"
+        > & {
+          condition: ContainerRule["condition"] | null;
+          name: string | null;
+        };
+        container.condition = null;
+        container.name = null;
+      }
+    }
+  };
+
+  const sheet = compile(`
+    .before { color: blue; }
+    @container card (min-width: 1px) {
+      .a { color: red; }
+    }
+    .after { color: green; }
+  `).stylesheet();
+
+  expect(sheet.s?.map(([name]) => name)).toStrictEqual(["before", "after"]);
+});
