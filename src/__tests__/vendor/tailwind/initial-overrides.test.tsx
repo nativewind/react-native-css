@@ -72,7 +72,14 @@ describe.each([
         props: {
           style: {
             boxShadow: [
-              { blurRadius: 4, color, inset: true, offsetX: 0, offsetY: 2 },
+              {
+                blurRadius: 4,
+                color,
+                inset: true,
+                offsetX: 0,
+                offsetY: 2,
+                spreadDistance: 0,
+              },
             ],
           },
         },
