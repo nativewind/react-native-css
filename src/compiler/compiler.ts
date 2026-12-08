@@ -507,6 +507,8 @@ function extractContainer(
       return;
     }
     query.m = condition;
+  } else if (!containerRule.name) {
+    return;
   }
 
   if (containerRule.name) {
