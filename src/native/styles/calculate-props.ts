@@ -20,9 +20,7 @@ export function calculateProps(
   get: Getter,
   rules: (StyleRule | InlineVariable | VariableContextValue)[],
   guards: RenderGuard[] = [],
-  inheritedVariables: VariableContextValue = {
-    [VAR_SYMBOL]: true,
-  },
+  inheritedVariables?: VariableContextValue,
   inlineVariables: InlineVariable = {
     [VAR_SYMBOL]: "inline",
   },
@@ -38,7 +36,7 @@ export function calculateProps(
       if (typeof rule[VAR_SYMBOL] === "string") {
         Object.assign(inlineVariables, rule);
       } else {
-        Object.assign(inheritedVariables, rule);
+        Object.assign((inheritedVariables ??= { [VAR_SYMBOL]: true }), rule);
       }
     } else if (rule.v) {
       for (const variable of rule.v) {
@@ -249,7 +247,7 @@ export function applyDeclarations(
   get: Getter,
   declarations: StyleDeclaration[],
   inlineVariables: InlineVariable,
-  inheritedVariables: VariableContextValue,
+  inheritedVariables: VariableContextValue | undefined,
   transforms: TransformRecord[] = [],
   guards: RenderGuard[] = [],
   target: Record<string, any> = {},

@@ -301,6 +301,50 @@ test("VariableContextProvider later provides a variable with a fallback", () => 
   });
 });
 
+test("keyframes referencing a var() do not loop on rerender under VariableContextProvider", () => {
+  registerCSS(`
+    @keyframes fade {
+      from { background-color: var(--bg, green); }
+      to { background-color: red; }
+    }
+    .anim { animation: fade 1s; }
+  `);
+
+  const { rerender } = render(
+    <VariableContextProvider value={{ "--bg": "blue" }}>
+      <View testID={testID} className="anim" accessibilityLabel="a" />
+    </VariableContextProvider>,
+  );
+
+  rerender(
+    <VariableContextProvider value={{ "--bg": "blue" }}>
+      <View testID={testID} className="anim" accessibilityLabel="b" />
+    </VariableContextProvider>,
+  );
+
+  expect(screen.getByTestId(testID)).toBeTruthy();
+});
+
+test("multi-layer background-image referencing a var() does not loop on rerender under VariableContextProvider", () => {
+  registerCSS(
+    `.grad { background-image: linear-gradient(var(--c, yellow), red), linear-gradient(blue, green); }`,
+  );
+
+  const { rerender } = render(
+    <VariableContextProvider value={{ "--c": "purple" }}>
+      <View testID={testID} className="grad" accessibilityLabel="a" />
+    </VariableContextProvider>,
+  );
+
+  rerender(
+    <VariableContextProvider value={{ "--c": "purple" }}>
+      <View testID={testID} className="grad" accessibilityLabel="b" />
+    </VariableContextProvider>,
+  );
+
+  expect(screen.getByTestId(testID)).toBeTruthy();
+});
+
 test("VariableContextProvider ignores an undefined value", () => {
   // Two definitions, so the compiler cannot inline `--my-var` and the value is
   // read at runtime. A single definition is folded into the declaration and

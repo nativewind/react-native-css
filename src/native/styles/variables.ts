@@ -30,7 +30,7 @@ export function varResolver(
 ) {
   const {
     renderGuards,
-    inheritedVariables: variables = { [VAR_SYMBOL]: true },
+    inheritedVariables: variables,
     inlineVariables,
     variableHistory = (options.variableHistory ??= new Set()),
     variableCycles = (options.variableCycles ??= new Set()),
@@ -81,21 +81,26 @@ export function varResolver(
 
     // An ancestor's variables and :root reach an element only by inheritance, which a non-inheriting registration switches off
     // Guards retain the ancestor's raw descriptor, matching the context value.
-    if (name in variables) {
-      if (inherits(name, get)) {
-        renderGuards?.push(["v", name, variables[name]]);
-        value = resolve(variables[name]);
-        // An ancestor's guaranteed-invalid value inherits as such, so the reader takes its own fallback
-        return value === undefined || variableCycles.has(name)
-          ? resolve(fallback)
-          : value;
-      }
+    // Only record guards when calculateProps actually received inherited context;
+    // otherwise testGuards would compare an absence guard against a real context
+    // that updateRules never passes back into calculateProps, looping forever.
+    if (variables) {
+      if (name in variables) {
+        if (inherits(name, get)) {
+          renderGuards?.push(["v", name, variables[name]]);
+          value = resolve(variables[name]);
+          // An ancestor's guaranteed-invalid value inherits as such, so the reader takes its own fallback
+          return value === undefined || variableCycles.has(name)
+            ? resolve(fallback)
+            : value;
+        }
 
-      renderGuards?.push(["n", name, variables[name]]);
-    } else {
-      // Guard the absence too, so an ancestor that later provides the variable
-      // replaces the :root / fallback value.
-      renderGuards?.push(["v", name, undefined]);
+        renderGuards?.push(["n", name, variables[name]]);
+      } else {
+        // Guard the absence too, so an ancestor that later provides the variable
+        // replaces the :root / fallback value.
+        renderGuards?.push(["v", name, undefined]);
+      }
     }
 
     const rootValue = get(rootVariables(name));
