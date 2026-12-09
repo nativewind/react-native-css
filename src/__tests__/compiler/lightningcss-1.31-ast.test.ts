@@ -168,3 +168,103 @@ test("compile drops a @container rule with neither condition nor name", () => {
 
   expect(sheet.s?.map(([name]) => name)).toStrictEqual(["before", "after"]);
 });
+
+test("compile handles lightningcss 1.32+ parsed mix-blend-mode declarations", () => {
+  mockSecondPassHook = (rules) => {
+    for (const rule of rules) {
+      if (rule.type !== "style" || !rule.value.declarations?.declarations) {
+        continue;
+      }
+      rule.value.declarations.declarations =
+        rule.value.declarations.declarations.map((decl) => {
+          if (
+            decl.property === "custom" &&
+            decl.value.name === "mix-blend-mode"
+          ) {
+            const first = decl.value.value[0];
+            if (first?.type === "token" && first.value.type === "ident") {
+              return {
+                property: "mix-blend-mode",
+                value: first.value.value,
+              } as unknown as Declaration;
+            }
+          }
+          return decl;
+        });
+    }
+  };
+
+  const supported = compile(
+    ".a { mix-blend-mode: multiply; } .b { mix-blend-mode: plus-lighter; }",
+  );
+  expect(supported.warnings()).toStrictEqual({});
+  expect(supported.stylesheet()).toStrictEqual({
+    s: [
+      ["a", [{ d: [{ mixBlendMode: "multiply" }], s: [1, 1] }]],
+      ["b", [{ d: [{ mixBlendMode: "plus-lighter" }], s: [2, 1] }]],
+    ],
+  });
+
+  const unsupported = compile(".a { mix-blend-mode: plus-darker; }");
+  expect(unsupported.warnings()).toStrictEqual({
+    values: { "mix-blend-mode": ["plus-darker"] },
+  });
+  expect(unsupported.stylesheet().s).toBeUndefined();
+});
+
+test("compile handles lightningcss 1.32+ unparsed mix-blend-mode declarations", () => {
+  mockSecondPassHook = (rules) => {
+    for (const rule of rules) {
+      if (rule.type !== "style" || !rule.value.declarations?.declarations) {
+        continue;
+      }
+      rule.value.declarations.declarations =
+        rule.value.declarations.declarations.map((decl) => {
+          if (
+            decl.property === "custom" &&
+            decl.value.name === "mix-blend-mode"
+          ) {
+            return {
+              property: "unparsed",
+              value: {
+                propertyId: { property: "mix-blend-mode" },
+                value: decl.value.value,
+              },
+            } as unknown as Declaration;
+          }
+          return decl;
+        });
+    }
+  };
+
+  const withVar = compile(".a { mix-blend-mode: var(--blend, screen); }", {
+    inlineVariables: false,
+  });
+  expect(withVar.warnings()).toStrictEqual({});
+  expect(withVar.stylesheet()).toStrictEqual({
+    s: [
+      [
+        "a",
+        [
+          {
+            d: [[[{}, "var", ["blend", "screen"], 1], "mixBlendMode", 1]],
+            dv: 1,
+            s: [1, 1],
+          },
+        ],
+      ],
+    ],
+  });
+
+  const withUnset = compile(".a { mix-blend-mode: unset; }");
+  expect(withUnset.warnings()).toStrictEqual({});
+  expect(withUnset.stylesheet()).toStrictEqual({
+    s: [["a", [{ d: [["unset", "mixBlendMode"]], s: [1, 1] }]]],
+  });
+
+  const withUnsupported = compile(".a { mix-blend-mode: plus-darker; }");
+  expect(withUnsupported.warnings()).toStrictEqual({
+    values: { "mix-blend-mode": ["plus-darker"] },
+  });
+  expect(withUnsupported.stylesheet().s).toBeUndefined();
+});

@@ -149,98 +149,93 @@ describe("Effects - Opacity", () => {
 describe("Effects - Mix Blend Mode", () => {
   test("mix-blend-normal", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { properties: ["mix-blend-mode"] },
+      props: { style: { mixBlendMode: "normal" } },
     });
   });
   test("mix-blend-multiply", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { properties: ["mix-blend-mode"] },
+      props: { style: { mixBlendMode: "multiply" } },
     });
   });
   test("mix-blend-screen", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { properties: ["mix-blend-mode"] },
+      props: { style: { mixBlendMode: "screen" } },
     });
   });
   test("mix-blend-overlay", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { properties: ["mix-blend-mode"] },
+      props: { style: { mixBlendMode: "overlay" } },
     });
   });
   test("mix-blend-darken", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { properties: ["mix-blend-mode"] },
+      props: { style: { mixBlendMode: "darken" } },
     });
   });
   test("mix-blend-lighten", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { properties: ["mix-blend-mode"] },
+      props: { style: { mixBlendMode: "lighten" } },
     });
   });
   test("mix-blend-color-dodge", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { properties: ["mix-blend-mode"] },
+      props: { style: { mixBlendMode: "color-dodge" } },
     });
   });
   test("mix-blend-color-burn", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { properties: ["mix-blend-mode"] },
+      props: { style: { mixBlendMode: "color-burn" } },
     });
   });
   test("mix-blend-hard-light", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { properties: ["mix-blend-mode"] },
+      props: { style: { mixBlendMode: "hard-light" } },
     });
   });
   test("mix-blend-soft-light", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { properties: ["mix-blend-mode"] },
+      props: { style: { mixBlendMode: "soft-light" } },
     });
   });
   test("mix-blend-difference", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { properties: ["mix-blend-mode"] },
+      props: { style: { mixBlendMode: "difference" } },
     });
   });
   test("mix-blend-exclusion", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { properties: ["mix-blend-mode"] },
+      props: { style: { mixBlendMode: "exclusion" } },
     });
   });
   test("mix-blend-hue", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { properties: ["mix-blend-mode"] },
+      props: { style: { mixBlendMode: "hue" } },
     });
   });
   test("mix-blend-saturation", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { properties: ["mix-blend-mode"] },
+      props: { style: { mixBlendMode: "saturation" } },
     });
   });
   test("mix-blend-color", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { properties: ["mix-blend-mode"] },
+      props: { style: { mixBlendMode: "color" } },
     });
   });
   test("mix-blend-luminosity", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
+      props: { style: { mixBlendMode: "luminosity" } },
+    });
+  });
+  test("mix-blend-plus-lighter", async () => {
+    expect(await renderCurrentTest()).toStrictEqual({
+      props: { style: { mixBlendMode: "plus-lighter" } },
+    });
+  });
+  test("mix-blend-plus-darker", async () => {
+    expect(await renderCurrentTest()).toStrictEqual({
       props: {},
-      warnings: { properties: ["mix-blend-mode"] },
+      warnings: { values: { "mix-blend-mode": "plus-darker" } },
     });
   });
 });

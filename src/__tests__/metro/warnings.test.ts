@@ -14,7 +14,7 @@ function warningsFor(css: string) {
 const PROJECT_ROOT = join("/project");
 
 const FIFTEEN_UNSUPPORTED_PROPERTIES = `.a {
-  mix-blend-mode: multiply;
+  float: left;
   background-blend-mode: screen;
   touch-action: none;
   text-indent: 2px;
@@ -238,7 +238,7 @@ describe("formatCompilerWarnings", () => {
     ).toBe(
       [
         "react-native-css: src/global.css - 15 declarations dropped, no React Native equivalent",
-        "  properties: backdrop-filter, background-blend-mode, background-position, border-spacing, break-after, break-before, clear, font-variant-numeric, mix-blend-mode, order (+5 more)",
+        "  properties: backdrop-filter, background-blend-mode, background-position, border-spacing, break-after, break-before, clear, float, font-variant-numeric, order (+5 more)",
         `  Set reactNativeCSS.warnings to "verbose" for the full list, or "none" to silence this.`,
       ].join("\n"),
     );
@@ -253,7 +253,7 @@ describe("formatCompilerWarnings", () => {
     ).toBe(
       [
         "react-native-css: src/global.css - 15 declarations dropped, no React Native equivalent",
-        "  properties: backdrop-filter, background-blend-mode, background-position, border-spacing, break-after, break-before, clear, font-variant-numeric, mix-blend-mode, order, resize, text-indent, touch-action, white-space, will-change",
+        "  properties: backdrop-filter, background-blend-mode, background-position, border-spacing, break-after, break-before, clear, float, font-variant-numeric, order, resize, text-indent, touch-action, white-space, will-change",
       ].join("\n"),
     );
   });
