@@ -3,13 +3,16 @@ import type { InlineVariable, StyleRule } from "react-native-css/compiler";
 import { specificityCompareFn } from "react-native-css/utilities";
 
 import { getInteractionHandler } from "../react/interaction";
-import type { ComponentState, Config } from "../react/useNativeCss";
 import {
-  activeFamily,
-  containerLayoutFamily,
+  INTERACTION_ACTIVE,
+  INTERACTION_FOCUS,
+  INTERACTION_HOVER,
+  INTERACTION_LAYOUT,
+  type ComponentState,
+  type Config,
+} from "../react/useNativeCss";
+import {
   family,
-  focusFamily,
-  hoverFamily,
   observable,
   VAR_SYMBOL,
   type Effect,
@@ -108,20 +111,24 @@ function filterCssVariables(value: any, depth = 0): any | undefined {
     return value;
   }
 
-  // Object.keys only iterates own string properties, so Symbol properties are left out of a copy
-  const keys = Object.keys(value);
+  // for..in with hasOwnProperty iterates own enumerable string keys without allocating Object.keys()
+  let hasKeys = false;
   let filtered: Record<string, any> | undefined;
-  for (let index = 0; index < keys.length; index++) {
-    const key = keys[index] as string;
+  for (const key in value) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    hasKeys = true;
     const item = value[key];
-    const kept = filterCssVariables(item, depth + 1);
-    // No copy yet: skip unchanged keys, then copy them all below once one changes
+    const kept =
+      typeof item === "object" && item !== null
+        ? filterCssVariables(item, depth + 1)
+        : item;
+    // No copy yet: skip unchanged keys, then copy earlier keys once one changes
     if (filtered === undefined) {
       if (kept === item) continue;
-      // Objects have no slice: copy the unchanged keys before this one, performantly / avoiding allocations
       filtered = {};
-      for (let earlier = 0; earlier < index; earlier++) {
-        const earlierKey = keys[earlier] as string;
+      for (const earlierKey in value) {
+        if (earlierKey === key) break;
+        if (!Object.prototype.hasOwnProperty.call(value, earlierKey)) continue;
         filtered[earlierKey] = value[earlierKey];
       }
     }
@@ -130,10 +137,12 @@ function filterCssVariables(value: any, depth = 0): any | undefined {
 
   // A style object with no string keys, such as {}, adds nothing, as before
   if (filtered === undefined) {
-    return depth === 0 && keys.length === 0 ? undefined : value;
+    return depth === 0 && !hasKeys ? undefined : value;
   }
 
-  for (const _ in filtered) return filtered;
+  for (const key in filtered) {
+    if (Object.prototype.hasOwnProperty.call(filtered, key)) return filtered;
+  }
   return undefined;
 }
 
@@ -168,36 +177,244 @@ export const stylesFamily = family(
   },
 );
 
+function applyInteractions(
+  state: ComponentState,
+  result: Record<string, any>,
+  inline: Record<string, any> | undefined | null,
+) {
+  const interactions = state.interactions;
+  if (!interactions) return;
+
+  if (interactions & INTERACTION_HOVER) {
+    result.onHoverIn = getInteractionHandler(
+      state.ruleEffectGetter,
+      "onHoverIn",
+      inline?.onHoverIn,
+    );
+    result.onHoverOut = getInteractionHandler(
+      state.ruleEffectGetter,
+      "onHoverOut",
+      inline?.onHoverOut,
+    );
+  }
+
+  if (interactions & INTERACTION_ACTIVE) {
+    result.onPress = getInteractionHandler(
+      state.ruleEffectGetter,
+      "onPress",
+      inline?.onPress,
+    );
+    result.onPressIn = getInteractionHandler(
+      state.ruleEffectGetter,
+      "onPressIn",
+      inline?.onPressIn,
+    );
+    result.onPressOut = getInteractionHandler(
+      state.ruleEffectGetter,
+      "onPressOut",
+      inline?.onPressOut,
+    );
+  }
+
+  if (interactions & INTERACTION_FOCUS) {
+    result.onBlur = getInteractionHandler(
+      state.ruleEffectGetter,
+      "onBlur",
+      inline?.onBlur,
+    );
+    result.onFocus = getInteractionHandler(
+      state.ruleEffectGetter,
+      "onFocus",
+      inline?.onFocus,
+    );
+  }
+
+  if (interactions & INTERACTION_LAYOUT) {
+    result.onLayout = getInteractionHandler(
+      state.ruleEffectGetter,
+      "onLayout",
+      inline?.onLayout,
+    );
+  }
+}
+
+function getSingleConfigStyledProps(
+  state: ComponentState,
+  source: string,
+  target: string,
+  isArrayTarget: boolean,
+  left: Record<string, any> | undefined,
+  leftStyleOnly: boolean,
+  inline: Record<string, any> | undefined | null,
+) {
+  if (!inline) {
+    const result = left ? { ...left } : {};
+    if (state.interactions) {
+      applyInteractions(state, result, inline);
+    }
+    return result;
+  }
+
+  const skipSource = source !== target;
+  const rawRight = inline[target];
+
+  // Zero-copy fast path for unstyled wrapped components without className/style/interactions
+  if (
+    !left &&
+    !state.interactions &&
+    rawRight === undefined &&
+    (!skipSource || !(source in inline))
+  ) {
+    return inline;
+  }
+
+  const result: Record<string, any> = {};
+
+  if (left && !(leftStyleOnly && target === "style")) {
+    for (const key in left) {
+      if (key !== target) {
+        result[key] = left[key];
+      }
+    }
+  }
+
+  if (!left || (leftStyleOnly && target === "style")) {
+    // left has no keys other than target, so inline keys cannot overwrite computed props
+    for (const key in inline) {
+      if (key === target || (skipSource && key === source)) continue;
+      const value = inline[key];
+      if (value !== undefined) {
+        result[key] = value;
+      }
+    }
+  } else {
+    for (const key in inline) {
+      if (key === target || (skipSource && key === source)) continue;
+      const value = inline[key];
+      if (value === undefined) continue;
+      if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        result[key] = value;
+        continue;
+      }
+      for (const _ in value) {
+        result[key] = value;
+        break;
+      }
+    }
+  }
+
+  const leftHasTarget = left !== undefined && target in left;
+  const leftValue = leftHasTarget ? left[target] : undefined;
+
+  if (rawRight === undefined) {
+    if (leftHasTarget) {
+      result[target] = leftValue;
+    }
+  } else {
+    const rightValue = filterCssVariables(rawRight);
+    if (rightValue === undefined || (isArrayTarget && rightValue === null)) {
+      if (leftHasTarget) {
+        result[target] = leftValue;
+      }
+    } else if (leftHasTarget) {
+      if (isStyleCallback(leftValue) || isStyleCallback(rightValue)) {
+        result[target] = composeStyleCallback(leftValue, rightValue);
+      } else if (
+        isArrayTarget &&
+        typeof leftValue === "object" &&
+        leftValue !== null &&
+        !Array.isArray(leftValue) &&
+        typeof rightValue === "object" &&
+        rightValue !== null &&
+        !Array.isArray(rightValue) &&
+        !hasNonOverlappingProperties(leftValue, rightValue)
+      ) {
+        result[target] = rightValue;
+      } else {
+        result[target] = [leftValue, rightValue];
+      }
+    } else {
+      result[target] = rightValue;
+    }
+  }
+
+  if (state.interactions) {
+    applyInteractions(state, result, inline);
+  }
+
+  return result;
+}
+
 export function getStyledProps(
   state: ComponentState,
   inline: Record<string, any> | undefined | null,
-  adaptProps: (
+  adaptProps?: (
     props: Record<string, any> | undefined,
-  ) => Record<string, any> | undefined = (props) => props,
+  ) => Record<string, any> | undefined,
 ) {
-  let result: Record<string, any> | undefined;
-
   // Unsubscribed: the component subscribes once the render commits
   const styledProps = state.stylesObs?.get();
+
+  const configs = state.configs;
+  if (configs.length === 1 && !adaptProps && !styledProps?.important) {
+    const config = configs[0]!;
+    if (!config.nativeStyleMapping && config.target) {
+      if (typeof config.target === "string") {
+        return getSingleConfigStyledProps(
+          state,
+          config.source,
+          config.target,
+          false,
+          styledProps?.normal,
+          Boolean(styledProps?.normalStyleOnly),
+          inline,
+        );
+      }
+      if (
+        Array.isArray(config.target) &&
+        config.target.length === 1 &&
+        config.target[0]
+      ) {
+        return getSingleConfigStyledProps(
+          state,
+          config.source,
+          config.target[0],
+          true,
+          styledProps?.normal,
+          Boolean(styledProps?.normalStyleOnly),
+          inline,
+        );
+      }
+    }
+  }
+
+  let result: Record<string, any> | undefined;
 
   // Each config merges a complete props object. Preserve its full target path
   // before the next config merges unrelated inline props over that object.
   const computedTargets: { path: string[]; value: unknown }[] = [];
   const consumedSources: string[] = [];
 
-  for (const config of state.configs) {
+  for (let i = 0; i < configs.length; i++) {
+    const config = configs[i]!;
+    const normalProps = adaptProps
+      ? adaptProps(styledProps?.normal)
+      : styledProps?.normal;
     result = deepMergeConfig(
       config,
-      nativeStyleMapping(config, adaptProps(styledProps?.normal)),
+      nativeStyleMapping(config, normalProps),
       inline,
       true,
     );
 
     if (styledProps?.important) {
+      const importantProps = adaptProps
+        ? adaptProps(styledProps.important)
+        : styledProps.important;
       result = deepMergeConfig(
         config,
         result,
-        nativeStyleMapping(config, adaptProps(styledProps.important)),
+        nativeStyleMapping(config, importantProps),
       );
     }
 
@@ -206,7 +423,7 @@ export function getStyledProps(
         ? config.target
         : [config.target];
       let target = result;
-      for (const key of path.slice(0, -1)) target = target?.[key];
+      for (let j = 0; j < path.length - 1; j++) target = target?.[path[j]!];
       const key = path[path.length - 1];
       if (target && key && key in target) {
         computedTargets.push({ path, value: target[key] });
@@ -217,71 +434,21 @@ export function getStyledProps(
     if (config.source !== config.target) {
       consumedSources.push(config.source);
     }
+  }
 
-    // Apply the handlers
-    if (hoverFamily.has(state.ruleEffectGetter)) {
-      result ??= {};
-      result.onHoverIn = getInteractionHandler(
-        state.ruleEffectGetter,
-        "onHoverIn",
-        inline?.onHoverIn,
-      );
-      result.onHoverOut = getInteractionHandler(
-        state.ruleEffectGetter,
-        "onHoverOut",
-        inline?.onHoverOut,
-      );
-    }
-
-    if (activeFamily.has(state.ruleEffectGetter)) {
-      result ??= {};
-      result.onPress = getInteractionHandler(
-        state.ruleEffectGetter,
-        "onPress",
-        inline?.onPress,
-      );
-      result.onPressIn = getInteractionHandler(
-        state.ruleEffectGetter,
-        "onPressIn",
-        inline?.onPressIn,
-      );
-      result.onPressOut = getInteractionHandler(
-        state.ruleEffectGetter,
-        "onPressOut",
-        inline?.onPressOut,
-      );
-    }
-
-    if (focusFamily.has(state.ruleEffectGetter)) {
-      result ??= {};
-      result.onBlur = getInteractionHandler(
-        state.ruleEffectGetter,
-        "onBlur",
-        inline?.onBlur,
-      );
-      result.onFocus = getInteractionHandler(
-        state.ruleEffectGetter,
-        "onFocus",
-        inline?.onFocus,
-      );
-    }
-
-    if (containerLayoutFamily.has(state.ruleEffectGetter)) {
-      result ??= {};
-      result.onLayout = getInteractionHandler(
-        state.ruleEffectGetter,
-        "onLayout",
-        inline?.onLayout,
-      );
-    }
+  if (state.interactions) {
+    result ??= {};
+    applyInteractions(state, result, inline);
   }
 
   // Restore correctly-merged target props that may have been overwritten
   // by later config iterations' Object.assign({}, left, right)
   if (result) {
-    for (const { path, value } of computedTargets) {
+    for (let i = 0; i < computedTargets.length; i++) {
+      const { path, value } = computedTargets[i]!;
       let target = result;
-      for (const key of path.slice(0, -1)) {
+      for (let j = 0; j < path.length - 1; j++) {
+        const key = path[j]!;
         const existing = target[key];
         target = target[key] = Array.isArray(existing)
           ? [...existing]
@@ -289,8 +456,8 @@ export function getStyledProps(
       }
       target[path[path.length - 1]!] = value;
     }
-    for (const source of consumedSources) {
-      delete result[source];
+    for (let i = 0; i < consumedSources.length; i++) {
+      delete result[consumedSources[i]!];
     }
   }
 

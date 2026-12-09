@@ -27,6 +27,7 @@ export function calculateProps(
 ) {
   let normal: Record<string, any> | undefined;
   let important: Record<string, any> | undefined;
+  let normalStyleOnly = true;
 
   const transforms: TransformRecord[] = [];
 
@@ -57,25 +58,39 @@ export function calculateProps(
     const ruleTarget = rule.target || "style";
 
     if (typeof ruleTarget === "string") {
+      if (!isImportant && ruleTarget !== "style") {
+        normalStyleOnly = false;
+      }
       target = target[ruleTarget] ??= {};
     } else if (ruleTarget) {
+      if (
+        !isImportant &&
+        (ruleTarget.length !== 1 || ruleTarget[0] !== "style")
+      ) {
+        normalStyleOnly = false;
+      }
       for (const path of ruleTarget) {
         target = target[path] ??= {};
       }
     }
 
-    applyDeclarations(
-      get,
-      rule.d,
-      inlineVariables,
-      inheritedVariables,
-      transforms,
-      guards,
-      target,
-      topLevelTarget,
-      ruleTarget,
-      isImportant,
-    );
+    if (
+      applyDeclarations(
+        get,
+        rule.d,
+        inlineVariables,
+        inheritedVariables,
+        transforms,
+        guards,
+        target,
+        topLevelTarget,
+        ruleTarget,
+        isImportant,
+      ) &&
+      !isImportant
+    ) {
+      normalStyleOnly = false;
+    }
   }
 
   if (transforms.length > 0) {
@@ -93,6 +108,7 @@ export function calculateProps(
     normal,
     guards,
     important,
+    normalStyleOnly,
   };
 }
 
@@ -256,6 +272,7 @@ export function applyDeclarations(
   important = false,
 ) {
   const originalTarget = target;
+  let wroteTopLevelProp = false;
   // A list these declarations write replaces the one an earlier rule declared, so each starts a new list.
   // A list's entries are written together, so remembering the last one started is enough
   let startedList: unknown;
@@ -283,6 +300,7 @@ export function applyDeclarations(
 
         if (final) {
           if (first !== "&") {
+            wroteTopLevelProp = true;
             topLevelTarget[first] ??= {};
             target = topLevelTarget[first];
           }
@@ -308,6 +326,7 @@ export function applyDeclarations(
 
           prop = final;
         } else {
+          wroteTopLevelProp = true;
           target = topLevelTarget;
           prop = first;
         }
@@ -337,4 +356,6 @@ export function applyDeclarations(
       }
     }
   }
+
+  return wroteTopLevelProp;
 }
