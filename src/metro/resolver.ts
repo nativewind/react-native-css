@@ -1,4 +1,4 @@
-import { basename, resolve, sep } from "node:path";
+import { basename, dirname, resolve, sep } from "node:path";
 
 import type {
   CustomResolutionContext,
@@ -10,10 +10,55 @@ import { allowedModules } from "../babel/allowedModules";
 
 const thisModuleDist = resolve(__dirname, "../../../dist");
 const thisModuleSrc = resolve(__dirname, "../../../src");
+const workletsShimDir = `${sep}react-native-worklets${sep}bundleMode${sep}shims${sep}`;
+let warnedWorkletsOrder = false;
 
 function isFromThisModule(filename: string): boolean {
   return (
     filename.startsWith(thisModuleDist) || filename.startsWith(thisModuleSrc)
+  );
+}
+
+function warnIfWorkletsWrapsUs(
+  resolver: CustomResolver,
+  context: CustomResolutionContext,
+  platform: string | null,
+) {
+  if (warnedWorkletsOrder) return;
+
+  // Probe the resolver below us with a non-shim origin. When react-native-css
+  // wraps bundle mode (the right order), worklets answers with the shim. When
+  // bundle mode wraps us instead, it intercepts bare `react-native` imports
+  // before we see them, so globalClassNamePolyfill silently stops applying.
+  try {
+    const probe = resolver(
+      {
+        ...context,
+        originModulePath: resolve(
+          dirname(context.originModulePath),
+          "..",
+          "index.js",
+        ),
+      },
+      "react-native",
+      platform,
+    );
+    if (
+      probe.type === "sourceFile" &&
+      probe.filePath.includes(workletsShimDir)
+    ) {
+      return;
+    }
+  } catch {
+    return;
+  }
+
+  warnedWorkletsOrder = true;
+  console.warn(
+    "react-native-css: react-native-worklets bundle mode is wrapping withReactNativeCSS/withNativewind, " +
+      "so globalClassNamePolyfill cannot intercept `react-native` imports and `className` will not apply. " +
+      "Apply withReactNativeCSS/withNativewind outside getBundleModeMetroConfig " +
+      "(e.g. withNativewind(getBundleModeMetroConfig(config))).",
   );
 }
 
@@ -30,9 +75,12 @@ export function nativeResolver(
   );
   // react-native-worklets' bundle mode resolves `react-native` to a shim that re-exports it.
   // The shim needs the real package: our components import `react-native` back through it.
-  const isWorkletsShim = context.originModulePath.includes(
-    `${sep}react-native-worklets${sep}bundleMode${sep}shims${sep}`,
-  );
+  const isWorkletsShim = context.originModulePath.includes(workletsShimDir);
+
+  if (isWorkletsShim && moduleName === "react-native") {
+    warnIfWorkletsWrapsUs(resolver, context, platform);
+    return resolution;
+  }
 
   if (
     isInternal ||
