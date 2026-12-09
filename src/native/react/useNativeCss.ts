@@ -34,6 +34,11 @@ export type Config = {
   nativeStyleMapping?: Record<string, string> | undefined;
 };
 
+export const INTERACTION_HOVER = 1;
+export const INTERACTION_ACTIVE = 2;
+export const INTERACTION_FOCUS = 4;
+export const INTERACTION_LAYOUT = 8;
+
 export type ComponentState = {
   /** The source/target for classNames */
   configs: Config[];
@@ -65,6 +70,7 @@ export type ComponentState = {
 
   animated?: boolean;
   pressable?: undefined | boolean;
+  interactions?: number;
 };
 
 type RuleEffect = Effect & { committed: ComponentState };

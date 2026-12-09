@@ -27,7 +27,14 @@ import {
 } from "../reactivity";
 import { stylesFamily } from "../styles";
 import { substituteOwnReferences } from "../styles/variables";
-import type { ComponentState, Config } from "./useNativeCss";
+import {
+  INTERACTION_ACTIVE,
+  INTERACTION_FOCUS,
+  INTERACTION_HOVER,
+  INTERACTION_LAYOUT,
+  type ComponentState,
+  type Config,
+} from "./useNativeCss";
 
 export { INLINE_RULE_SYMBOL };
 
@@ -66,6 +73,7 @@ export function updateRules(
 
   let animated = false;
   let pressable = false;
+  let checkedInteractions = false;
 
   for (const config of configs) {
     const source = currentProps?.[config.source];
@@ -75,6 +83,7 @@ export function updateRules(
     const shallowTarget = Array.isArray(config.target)
       ? config.target[0]
       : config.target;
+    const isDefaultStyleTarget = isShallowTarget && shallowTarget === "style";
 
     if (!canUseScalarGuards) {
       guards!.push(["a", config.source, source]);
@@ -162,6 +171,11 @@ export function updateRules(
       if (rule.c) {
         containers ??= inheritedContainers;
         activeFamily(state.ruleEffectGetter);
+        checkedInteractions = true;
+      }
+
+      if (rule.p) {
+        checkedInteractions = true;
       }
 
       if (
@@ -222,8 +236,8 @@ export function updateRules(
         animated = true;
       }
 
-      // Rules normally target style. If the target is not style, we need to create a new rule.
-      if (config.target !== "style") {
+      // Rules normally target style. If the target is not style (nor ["style"]), create a variation.
+      if (!isDefaultStyleTarget) {
         rule = getRuleVariation(rule)(config);
       }
 
@@ -299,7 +313,34 @@ export function updateRules(
     };
   }
 
-  pressable = activeFamily.has(state.ruleEffectGetter);
+  let interactions = state.interactions ?? 0;
+  if (checkedInteractions) {
+    if (
+      !(interactions & INTERACTION_HOVER) &&
+      hoverFamily.has(state.ruleEffectGetter)
+    ) {
+      interactions |= INTERACTION_HOVER;
+    }
+    if (
+      !(interactions & INTERACTION_ACTIVE) &&
+      activeFamily.has(state.ruleEffectGetter)
+    ) {
+      interactions |= INTERACTION_ACTIVE;
+    }
+    if (
+      !(interactions & INTERACTION_FOCUS) &&
+      focusFamily.has(state.ruleEffectGetter)
+    ) {
+      interactions |= INTERACTION_FOCUS;
+    }
+    if (
+      !(interactions & INTERACTION_LAYOUT) &&
+      containerLayoutFamily.has(state.ruleEffectGetter)
+    ) {
+      interactions |= INTERACTION_LAYOUT;
+    }
+  }
+  pressable = Boolean(interactions & INTERACTION_ACTIVE);
 
   const ruleReads: RenderReads = ruleReadsArr ?? EMPTY_READS;
 
@@ -315,6 +356,7 @@ export function updateRules(
       fastStyleTarget,
       animated,
       pressable,
+      interactions,
       variables,
       containers,
       // Fresh [] forces useLayoutEffect([ruleReads, stylesObs]) to re-run and refresh ruleEffect.committed
@@ -361,7 +403,8 @@ export function updateRules(
   if (
     state.stylesObs === stylesObs &&
     !inlineVariables.size &&
-    !publishedChanged
+    !publishedChanged &&
+    interactions === (state.interactions ?? 0)
   ) {
     return !forceUpdate && readSameObservables(state.ruleReads, ruleReads)
       ? state
@@ -387,6 +430,7 @@ export function updateRules(
     fastStyleTarget,
     animated,
     pressable,
+    interactions,
     ruleReads,
   };
 }
