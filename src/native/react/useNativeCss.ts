@@ -50,7 +50,12 @@ export type ComponentState = {
 
   /** An observable of the normal/important props */
   stylesObs?: ReturnType<typeof stylesFamily>;
-  guards?: RenderGuard[];
+  guards?: RenderGuard[] | undefined;
+
+  /** Scalar guard fields for single-config shallow-target elements (avoids allocating guard arrays) */
+  fastSource?: string | undefined;
+  fastSourceValue?: any;
+  fastStyleTarget?: string | undefined;
 
   variables?: VariableContextValue;
   containers?: ContainerContextValue;
@@ -60,9 +65,14 @@ export type ComponentState = {
 
   animated?: boolean;
   pressable?: undefined | boolean;
+  /** True when any rule on this element has an attribute query (so committed props stay fresh for later ruleEffect runs) */
+  hasAttrQuery?: boolean | undefined;
 };
 
-type RuleEffect = Effect & { committed: ComponentState };
+type RuleEffect = Effect & {
+  committed: ComponentState;
+  committedProps: Record<string, any> | undefined | null;
+};
 
 /**
  * useNativeCss is the native implementation of the useCssElement hook.
@@ -87,10 +97,11 @@ export function useNativeCss(
     const ruleEffect: RuleEffect = {
       observers: new Set(),
       committed: undefined!,
+      committedProps: undefined,
       run: () => {
         // Not an updater: React computes one eagerly from its last rendered state, which a render it discards still writes
         const committed = ruleEffect.committed;
-        const next = updateRules(committed);
+        const next = updateRules(committed, ruleEffect.committedProps);
         if (next !== committed) {
           setState(next);
         }
@@ -126,6 +137,7 @@ export function useNativeCss(
       false,
     );
     ruleEffect.committed = initialState;
+    ruleEffect.committedProps = originalProps;
     return initialState;
   });
 
@@ -136,6 +148,7 @@ export function useNativeCss(
 
   useLayoutEffect(() => {
     (ruleEffect as RuleEffect).committed = state;
+    (ruleEffect as RuleEffect).committedProps = originalProps;
     if (observeReads(ruleEffect, ruleReads) === "moved") {
       ruleEffect.run();
     }
@@ -150,7 +163,7 @@ export function useNativeCss(
       cleanupEffect(ruleEffect);
       stylesObs?.unsubscribe(styleEffect);
     };
-  }, [ruleReads, stylesObs]);
+  }, [ruleReads, stylesObs, state.hasAttrQuery ? originalProps : undefined]);
 
   // Check if our derived state has changed (e.g the className prop).
   // Skip on the initial mount render and on the immediate retry render after

@@ -4,7 +4,11 @@ import { StyleCollection } from "react-native-css/native-internal";
 
 import { testRule } from "../conditions";
 import { DEFAULT_CONTAINER_NAME } from "../conditions/container-query";
-import type { RenderGuard } from "../conditions/guards";
+import {
+  INLINE_RULE_SYMBOL,
+  NO_SPECIAL_STYLE,
+  type RenderGuard,
+} from "../conditions/guards";
 import { getDeepPath } from "../objects";
 import {
   activeFamily,
@@ -25,7 +29,7 @@ import { stylesFamily } from "../styles";
 import { substituteOwnReferences } from "../styles/variables";
 import type { ComponentState, Config } from "./useNativeCss";
 
-export const INLINE_RULE_SYMBOL = Symbol("react-native-css.inlineRule");
+export { INLINE_RULE_SYMBOL };
 
 export function updateRules(
   state: ComponentState,
@@ -43,17 +47,14 @@ export function updateRules(
   const getRead: () => Getter = () =>
     (readGetter ??= (obs) => recordRead((ruleReadsArr ??= []), obs));
 
-  const guards: RenderGuard[] = [];
+  const configs = state.configs;
+  const canUseScalarGuards = configs.length === 1;
+  let guards: RenderGuard[] | undefined = canUseScalarGuards ? undefined : [];
+  let fastSource: string | undefined;
+  let fastSourceValue: any;
+  let fastStyleTarget: string | undefined;
+
   const rules = new Set<StyleRule | InlineVariable | VariableContextValue>();
-  if (forceUpdate) {
-    state = {
-      ...state,
-      guards,
-      currentProps,
-      inheritedVariables,
-      inheritedContainers,
-    };
-  }
 
   let usesVariables = false;
 
@@ -65,16 +66,22 @@ export function updateRules(
 
   let animated = false;
   let pressable = false;
+  let hasAttrQuery = false;
 
-  for (const config of state.configs) {
+  for (const config of configs) {
     const source = currentProps?.[config.source];
+    const isShallowTarget =
+      typeof config.target === "string" ||
+      (Array.isArray(config.target) && config.target.length === 1);
     const shallowTarget = Array.isArray(config.target)
       ? config.target[0]
       : config.target;
 
-    guards.push(["a", config.source, source]);
-    if (shallowTarget) {
-      guards.push(["a", shallowTarget, currentProps?.[shallowTarget]]);
+    if (!canUseScalarGuards) {
+      guards!.push(["a", config.source, source]);
+      if (shallowTarget && !isShallowTarget) {
+        guards!.push(["a", shallowTarget, currentProps?.[shallowTarget]]);
+      }
     }
 
     const styleRuleSet = [];
@@ -91,21 +98,24 @@ export function updateRules(
       }
     }
 
+    let hadSpecialTarget = false;
     const target = getDeepPath(currentProps, config.target);
     if (target) {
       if (Array.isArray(target)) {
         for (const item of target) {
           // undefined or falsy is allowed in the style array
-          if (!item) {
+          if (!item || typeof item !== "object") {
             continue;
           }
 
           if (VAR_SYMBOL in item) {
+            hadSpecialTarget = true;
             inlineVariables.add(item);
           } else if (
             INLINE_RULE_SYMBOL in item &&
             typeof item[INLINE_RULE_SYMBOL] === "string"
           ) {
+            hadSpecialTarget = true;
             pushInlineRule(getRead(), item, styleRuleSet);
           }
         }
@@ -115,14 +125,29 @@ export function updateRules(
         target &&
         VAR_SYMBOL in target
       ) {
+        hadSpecialTarget = true;
         inlineVariables.add(target);
       } else if (
+        typeof target === "object" &&
         INLINE_RULE_SYMBOL in target &&
         typeof target[INLINE_RULE_SYMBOL] === "string"
       ) {
+        hadSpecialTarget = true;
         pushInlineRule(getRead(), target, styleRuleSet);
       }
     }
+
+    if (!canUseScalarGuards) {
+      if (shallowTarget && isShallowTarget && shallowTarget !== config.source) {
+        guards!.push([
+          "s",
+          shallowTarget,
+          hadSpecialTarget ? target : NO_SPECIAL_STYLE,
+        ]);
+      }
+    }
+
+    let ruleGuards: RenderGuard[] | undefined;
 
     for (let rule of styleRuleSet) {
       usesVariables ||= Boolean(rule.dv);
@@ -140,6 +165,10 @@ export function updateRules(
         activeFamily(state.ruleEffectGetter);
       }
 
+      if (rule.aq) {
+        hasAttrQuery = true;
+      }
+
       if (
         (rule.p || rule.m || rule.aq || rule.cq) &&
         !testRule(
@@ -147,7 +176,7 @@ export function updateRules(
           state.ruleEffectGetter,
           getRead(),
           currentProps,
-          guards,
+          guards ?? (ruleGuards ??= []),
           inheritedContainers,
         )
       ) {
@@ -207,6 +236,36 @@ export function updateRules(
       rules.add(rule);
     }
 
+    if (canUseScalarGuards) {
+      const hasRuleGuards = ruleGuards !== undefined && ruleGuards.length > 0;
+      if (isShallowTarget && !hadSpecialTarget && !hasRuleGuards) {
+        fastSource = config.source;
+        fastSourceValue = source;
+        fastStyleTarget =
+          shallowTarget && shallowTarget !== config.source
+            ? shallowTarget
+            : undefined;
+      } else {
+        guards = [["a", config.source, source]];
+        if (shallowTarget && !isShallowTarget) {
+          guards.push(["a", shallowTarget, currentProps?.[shallowTarget]]);
+        } else if (
+          shallowTarget &&
+          isShallowTarget &&
+          shallowTarget !== config.source
+        ) {
+          guards.push([
+            "s",
+            shallowTarget,
+            hadSpecialTarget ? target : NO_SPECIAL_STYLE,
+          ]);
+        }
+        if (hasRuleGuards) {
+          guards.push(...ruleGuards!);
+        }
+      }
+    }
+
     if (process.env.NODE_ENV !== "production") {
       if (isRerender) {
         const pressable = activeFamily.has(state.ruleEffectGetter);
@@ -232,6 +291,20 @@ export function updateRules(
     }
   }
 
+  if (forceUpdate) {
+    state = {
+      ...state,
+      guards,
+      fastSource,
+      fastSourceValue,
+      fastStyleTarget,
+      hasAttrQuery,
+      currentProps,
+      inheritedVariables,
+      inheritedContainers,
+    };
+  }
+
   pressable = activeFamily.has(state.ruleEffectGetter);
 
   const ruleReads: RenderReads = ruleReadsArr ?? EMPTY_READS;
@@ -243,11 +316,15 @@ export function updateRules(
       inheritedVariables,
       inheritedContainers,
       guards,
+      fastSource,
+      fastSourceValue,
+      fastStyleTarget,
       animated,
       pressable,
+      hasAttrQuery,
       variables,
       containers,
-      ruleReads,
+      ruleReads: forceUpdate && ruleReads === EMPTY_READS ? [] : ruleReads,
     };
   }
 
@@ -294,7 +371,11 @@ export function updateRules(
   ) {
     return !forceUpdate && readSameObservables(state.ruleReads, ruleReads)
       ? state
-      : { ...state, ruleReads };
+      : {
+          ...state,
+          ruleReads:
+            forceUpdate && ruleReads === EMPTY_READS ? [] : ruleReads,
+        };
   }
 
   return {
@@ -306,8 +387,12 @@ export function updateRules(
     variables,
     containers,
     guards,
+    fastSource,
+    fastSourceValue,
+    fastStyleTarget,
     animated,
     pressable,
+    hasAttrQuery,
     ruleReads,
   };
 }
