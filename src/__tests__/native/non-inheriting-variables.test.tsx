@@ -1313,3 +1313,54 @@ test("a :root variable whose reference has no value leaves the reader its fallba
 
   expect(screen.getByTestId(testID).props.style).toStrictEqual({ width: 7 });
 });
+
+test("an ancestor later providing a non-inheriting property keeps a descendant's styles in place", () => {
+  registerCSS(`
+    ${registration}
+    .child { width: var(--my-var); }
+  `);
+
+  const child = <View testID={testID} className="child" />;
+  const { rerender } = render(
+    <VariableContextProvider value={{}}>{child}</VariableContextProvider>,
+  );
+
+  const before = screen.getByTestId(testID).props.style;
+  expect(before).toStrictEqual({ width: 0 });
+
+  rerender(
+    <VariableContextProvider value={{ "--my-var": 10 }}>
+      {child}
+    </VariableContextProvider>,
+  );
+
+  expect(screen.getByTestId(testID).props.style).toBe(before);
+});
+
+test("a non-inheriting property absent at mount reaches a descendant once provided and a later stylesheet lets it inherit", () => {
+  registerCSS(`${registration} .child { width: var(--my-var); }`, {
+    filename: "global.css",
+  });
+
+  const child = <View testID={testID} className="child" />;
+  const { rerender } = render(
+    <VariableContextProvider value={{}}>{child}</VariableContextProvider>,
+  );
+
+  const before = screen.getByTestId(testID).props.style;
+  expect(before).toStrictEqual({ width: 0 });
+
+  rerender(
+    <VariableContextProvider value={{ "--my-var": 10 }}>
+      {child}
+    </VariableContextProvider>,
+  );
+
+  expect(screen.getByTestId(testID).props.style).toBe(before);
+
+  act(() => {
+    registerCSS(inheritingRegistration, { filename: "other.css" });
+  });
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({ width: 10 });
+});
