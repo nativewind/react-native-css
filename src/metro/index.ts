@@ -48,7 +48,7 @@ export function withReactNativeCSS<
   } = options || {};
 
   if (disableTypeScriptGeneration !== true) {
-    setupTypeScript(typescriptEnvPath);
+    setupTypeScript(typescriptEnvPath, undefined, config.projectRoot);
   }
 
   return {
