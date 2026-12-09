@@ -1,14 +1,23 @@
 /* eslint-disable */
-import type { InlineVariable, StyleRule } from "react-native-css/compiler";
+import type {
+  InlineVariable,
+  MediaCondition,
+  StyleDescriptor,
+  StyleRule,
+  StyleRuleSet,
+} from "react-native-css/compiler";
 import { StyleCollection } from "react-native-css/native-internal";
+import { Specificity, specificityCompareFn } from "react-native-css/utilities";
 
 import { testRule } from "../conditions";
 import { DEFAULT_CONTAINER_NAME } from "../conditions/container-query";
 import {
+  hasSpecialStyleEntry,
   INLINE_RULE_SYMBOL,
   NO_SPECIAL_STYLE,
   type RenderGuard,
 } from "../conditions/guards";
+import { testMediaQuery } from "../conditions/media-query";
 import { getDeepPath } from "../objects";
 import {
   activeFamily,
@@ -16,12 +25,14 @@ import {
   EMPTY_READS,
   focusFamily,
   hoverFamily,
+  observable,
   readSameObservables,
   recordRead,
   VAR_SYMBOL,
   weakFamily,
   type ContainerContextValue,
   type Getter,
+  type Observable,
   type RenderReads,
   type VariableContextValue,
 } from "../reactivity";
@@ -38,6 +49,261 @@ import {
 
 export { INLINE_RULE_SYMBOL };
 
+const EMPTY_INLINE_VARIABLES: ReadonlySet<InlineVariable> = new Set();
+const MAX_TOKEN_CACHE = 2048;
+const MAX_PLAN_CACHE = 2048;
+
+const tokenCache = new Map<string, string[]>();
+const readUnobserved: Getter = (obs) => obs.get();
+
+function getTokens(trimmed: string, cacheable = true): string[] {
+  const cached = tokenCache.get(trimmed);
+  if (cached !== undefined) return cached;
+  const tokens = trimmed.split(/\s+/);
+  if (cacheable) {
+    if (tokenCache.size >= MAX_TOKEN_CACHE) {
+      tokenCache.clear();
+    }
+    tokenCache.set(trimmed, tokens);
+  }
+  return tokens;
+}
+
+type VarPlanEntry = {
+  hash: number;
+  variables: VariableContextValue | undefined;
+};
+
+type StaticClassPlan = {
+  notifier: Observable<number>;
+  ruleReads: [Observable<number>, number];
+  /** Pre-sorted by specificity */
+  rules: StyleRule[];
+  /** Reusable wrapper when rules are already sorted and !usesVariables */
+  sortedRulesArg: { sorted: StyleRule[] };
+  usesVariables: boolean;
+  hasImportant: boolean;
+  hasVariableContext: boolean;
+  resolvedRuleVars: Record<string, StyleDescriptor> | undefined;
+  hashA: number;
+  hashB: number;
+  lastConfigs: Config[] | undefined;
+  lastConfigHashA: number;
+  lastConfigHashB: number;
+  lastNoVarHash: number;
+  /** Per-inheritedVariables cache of { hash, variables } for lastConfigs (WeakMap: zero retention after unmount) */
+  varStateCache: WeakMap<VariableContextValue, VarPlanEntry> | undefined;
+};
+
+let planCacheVersion = -1;
+const staticPlanCache = new Map<string, StaticClassPlan | null>();
+const seenClassNames = new Set<string>();
+
+function getStaticClassPlan(source: string): StaticClassPlan | undefined {
+  const version = StyleCollection.version;
+  if (typeof version !== "number") {
+    return undefined;
+  }
+  if (planCacheVersion !== version) {
+    staticPlanCache.clear();
+    seenClassNames.clear();
+    planCacheVersion = version;
+  }
+
+  // Check raw source first to avoid .trim() when there is no outer whitespace.
+  let cached = staticPlanCache.get(source);
+  if (cached !== undefined) {
+    return cached ?? undefined;
+  }
+
+  let key = source;
+  if (
+    source.charCodeAt(0) <= 32 ||
+    source.charCodeAt(source.length - 1) <= 32
+  ) {
+    key = source.trim();
+    if (key.length === 0) return undefined;
+    cached = staticPlanCache.get(key);
+    if (cached !== undefined) {
+      return cached ?? undefined;
+    }
+  }
+
+  // Promote on 2nd occurrence so one-off unique className strings pay zero plan overhead
+  if (!seenClassNames.has(key)) {
+    if (seenClassNames.size >= MAX_PLAN_CACHE) {
+      seenClassNames.clear();
+    }
+    seenClassNames.add(key);
+    return undefined;
+  }
+
+  const tokens = getTokens(key, true);
+  const classObs: Observable<StyleRuleSet>[] = [];
+  const classVals: StyleRuleSet[] = [];
+  const seenObs =
+    tokens.length > 1 ? new Set<Observable<StyleRuleSet>>() : null;
+  let mediaRules: MediaCondition[][] | undefined;
+  let mediaResults: boolean[] | undefined;
+  const ruleSet = new Set<StyleRule>();
+  let usesVariables = false;
+  let hasVariableContext = false;
+  let hasImportant = false;
+  let ruleVars: Record<string, StyleDescriptor> | undefined;
+  let ruleVariableNames: Set<string> | undefined;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const obs = StyleCollection.styles(tokens[i]!);
+    const ruleList = obs.get();
+    if (!seenObs || !seenObs.has(obs)) {
+      seenObs?.add(obs);
+      classObs.push(obs);
+      classVals.push(ruleList);
+    }
+
+    for (let r = 0; r < ruleList.length; r++) {
+      const rule = ruleList[r]!;
+      // Component-instance-dependent rules stay on the general path
+      if (rule.p || rule.aq || rule.cq || rule.c || rule.a) {
+        if (staticPlanCache.size >= MAX_PLAN_CACHE) {
+          staticPlanCache.clear();
+        }
+        staticPlanCache.set(key, null);
+        return undefined;
+      }
+
+      if (rule.dv) usesVariables = true;
+      // Preserve VariableContext.Provider even when a media-gated rule.v doesn't match
+      if (rule.v) hasVariableContext = true;
+
+      if (rule.m) {
+        const matched = testMediaQuery(rule.m, readUnobserved);
+        (mediaRules ??= []).push(rule.m);
+        (mediaResults ??= []).push(matched);
+        if (!matched) continue;
+      }
+
+      if (rule.v) {
+        ruleVars ??= {};
+        ruleVariableNames ??= new Set();
+        for (let vIdx = 0; vIdx < rule.v.length; vIdx++) {
+          const v = rule.v[vIdx]!;
+          ruleVars[v[0]] = v[1];
+          ruleVariableNames.add(v[0]);
+        }
+      }
+
+      if (rule.s?.[Specificity.Important]) {
+        hasImportant = true;
+      }
+      ruleSet.add(rule);
+    }
+  }
+
+  let varDepObs: Observable<any, any>[] | undefined;
+  let varDepVals: unknown[] | undefined;
+
+  if (hasVariableContext) {
+    usesVariables = true;
+    if (ruleVars && ruleVariableNames) {
+      let seenVarDeps: Set<Observable<any, any>> | undefined;
+      const planVarGet: Getter = (obs) => {
+        const value = obs.get();
+        if (!seenVarDeps?.has(obs)) {
+          (seenVarDeps ??= new Set()).add(obs);
+          (varDepObs ??= []).push(obs);
+          (varDepVals ??= []).push(value);
+        }
+        return value;
+      };
+      substituteOwnReferences(
+        ruleVars as VariableContextValue,
+        ruleVariableNames,
+        EMPTY_INLINE_VARIABLES,
+        undefined,
+        planVarGet,
+      );
+    }
+  }
+
+  const rules = Array.from(ruleSet);
+  if (rules.length > 1) {
+    rules.sort(specificityCompareFn);
+  }
+
+  let hashA = 0;
+  let hashB = 0;
+  for (let i = 0; i < rules.length; i++) {
+    const h = mix32(hashKeyFamily(rules[i]!));
+    hashA = (hashA + h) | 0;
+    hashB = (hashB + mix32(h ^ 0x9e3779b9)) | 0;
+  }
+
+  let rev = 0;
+  let plan: StaticClassPlan;
+  const notifier = observable<number>((read) => {
+    for (let i = 0; i < classObs.length; i++) {
+      if (read(classObs[i]!) !== classVals[i]) {
+        rev++;
+        if (staticPlanCache.get(key) === plan) {
+          staticPlanCache.delete(key);
+        }
+        return rev;
+      }
+    }
+    if (mediaRules) {
+      for (let i = 0; i < mediaRules.length; i++) {
+        if (testMediaQuery(mediaRules[i]!, read) !== mediaResults![i]) {
+          rev++;
+          if (staticPlanCache.get(key) === plan) {
+            staticPlanCache.delete(key);
+          }
+          return rev;
+        }
+      }
+    }
+    if (varDepObs) {
+      for (let i = 0; i < varDepObs.length; i++) {
+        if (read(varDepObs[i]!) !== varDepVals![i]) {
+          rev++;
+          if (staticPlanCache.get(key) === plan) {
+            staticPlanCache.delete(key);
+          }
+          return rev;
+        }
+      }
+    }
+    return rev;
+  });
+
+  // Prime notifier so its initial version and sources are established
+  notifier.get();
+
+  plan = {
+    notifier,
+    ruleReads: [notifier, notifier.version],
+    rules,
+    sortedRulesArg: { sorted: rules },
+    usesVariables,
+    hasImportant,
+    hasVariableContext,
+    resolvedRuleVars: ruleVars,
+    hashA,
+    hashB,
+    lastConfigs: undefined,
+    lastConfigHashA: 0,
+    lastConfigHashB: 0,
+    lastNoVarHash: 0,
+    varStateCache: undefined,
+  };
+
+  if (staticPlanCache.size >= MAX_PLAN_CACHE) {
+    staticPlanCache.clear();
+  }
+  staticPlanCache.set(key, plan);
+  return plan;
+}
+
 export function updateRules(
   state: ComponentState,
   // Either update the state with new props or use the current props
@@ -47,6 +313,145 @@ export function updateRules(
   forceUpdate = false,
   isRerender = true,
 ): ComponentState {
+  const configs = state.configs;
+
+  // Fast path: single default-style config with a cached static / rule.v / rule.m className plan.
+  // Skip when a slow-path ruleEffect.run() fires so an unmoved media/rule check
+  // compares against the same ruleReads shape and avoids a spurious re-render.
+  if (
+    configs.length === 1 &&
+    !state.containers &&
+    !state.animated &&
+    !state.pressable &&
+    !state.interactions &&
+    (!isRerender || forceUpdate || state.isPlanState)
+  ) {
+    const config = configs[0]!;
+    const target = config.target;
+    if (
+      target === "style" ||
+      (Array.isArray(target) && target.length === 1 && target[0] === "style")
+    ) {
+      const source = currentProps?.[config.source];
+      const styleProp = currentProps?.style;
+      if (
+        typeof source === "string" &&
+        source.length > 0 &&
+        !hasSpecialStyleEntry(styleProp)
+      ) {
+        const plan = getStaticClassPlan(source);
+        if (plan !== undefined) {
+          if (plan.lastConfigs !== configs) {
+            const h = mix32(hashKeyFamily(configs));
+            const a = (plan.hashA + h) | 0;
+            const b = (plan.hashB + mix32(h ^ 0x9e3779b9)) | 0;
+            plan.lastConfigs = configs;
+            plan.lastConfigHashA = a;
+            plan.lastConfigHashB = b;
+            plan.lastNoVarHash = (a >>> 0) * 0x200000 + (b >>> 11);
+            plan.varStateCache = plan.usesVariables
+              ? new WeakMap()
+              : undefined;
+          }
+
+          let hash: number;
+          let variables: VariableContextValue | undefined;
+          if (plan.usesVariables) {
+            let entry = plan.varStateCache!.get(inheritedVariables);
+            if (entry === undefined) {
+              const h = mix32(hashKeyFamily(inheritedVariables));
+              const a = (plan.lastConfigHashA + h) | 0;
+              const b = (plan.lastConfigHashB + mix32(h ^ 0x9e3779b9)) | 0;
+              const entryHash = (a >>> 0) * 0x200000 + (b >>> 11);
+              const entryVars = plan.hasVariableContext
+                ? plan.resolvedRuleVars
+                  ? Object.assign(
+                      {},
+                      inheritedVariables,
+                      plan.resolvedRuleVars,
+                    )
+                  : inheritedVariables
+                : undefined;
+              entry = { hash: entryHash, variables: entryVars };
+              plan.varStateCache!.set(inheritedVariables, entry);
+            }
+            hash = entry.hash;
+            variables = entry.variables;
+          } else {
+            hash = plan.lastNoVarHash;
+          }
+
+          if (process.env.NODE_ENV !== "production" && isRerender) {
+            if (Boolean(variables) !== Boolean(state.variables)) {
+              console.log(
+                `ReactNativeCss: className '${source}' added or removed a variable after the initial render. This causes the components state to be reset and all children be re-mounted. Use the className 'will-change-variable' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
+              );
+            }
+          }
+
+          if (plan.ruleReads[1] !== plan.notifier.version) {
+            plan.ruleReads = [plan.notifier, plan.notifier.version];
+          }
+          const ruleReads = plan.ruleReads;
+
+          const stylesObs =
+            plan.rules.length === 0 && !state.stylesObs
+              ? undefined
+              : (stylesFamily.get(hash) ??
+                stylesFamily(
+                  hash,
+                  plan.usesVariables
+                    ? plan.hasImportant
+                      ? [...plan.rules, inheritedVariables]
+                      : { sorted: [...plan.rules, inheritedVariables] }
+                    : plan.sortedRulesArg,
+                ));
+
+          if (state.stylesObs === stylesObs && variables === state.variables) {
+            if (
+              !forceUpdate &&
+              (state.ruleReads === ruleReads ||
+                readSameObservables(state.ruleReads, ruleReads))
+            ) {
+              return state;
+            }
+            return {
+              ...state,
+              currentProps,
+              inheritedVariables,
+              inheritedContainers,
+              variables,
+              guards: undefined,
+              fastSource: config.source,
+              fastSourceValue: source,
+              fastStyleTarget: "style",
+              isPlanState: true,
+              ruleReads: forceUpdate ? [...ruleReads] : ruleReads,
+            };
+          }
+
+          return {
+            ...state,
+            currentProps,
+            inheritedVariables,
+            inheritedContainers,
+            stylesObs,
+            variables,
+            guards: undefined,
+            fastSource: config.source,
+            fastSourceValue: source,
+            fastStyleTarget: "style",
+            animated: false,
+            pressable: false,
+            interactions: 0,
+            isPlanState: true,
+            ruleReads,
+          };
+        }
+      }
+    }
+  }
+
   // React may discard the render this pass runs in, so it subscribes nothing and the commit observes what it read.
   // Allocate reads lazily so unstyled views share EMPTY_READS, and only create a Getter closure if needed.
   let ruleReadsArr: unknown[] | undefined;
@@ -54,7 +459,6 @@ export function updateRules(
   const getRead: () => Getter = () =>
     (readGetter ??= (obs) => recordRead((ruleReadsArr ??= []), obs));
 
-  const configs = state.configs;
   const canUseScalarGuards = configs.length === 1;
   let guards: RenderGuard[] | undefined = canUseScalarGuards ? undefined : [];
   let fastSource: string | undefined;
@@ -95,14 +499,19 @@ export function updateRules(
     const styleRuleSet = [];
 
     if (typeof source === "string" && source.length > 0) {
-      const classNames = source.split(/\s+/);
-      ruleReadsArr ??= [];
-      for (let i = 0; i < classNames.length; i++) {
-        const className = classNames[i]!;
-        if (className.length === 0) continue;
-        styleRuleSet.push(
-          ...recordRead(ruleReadsArr, StyleCollection.styles(className)),
-        );
+      const trimmed =
+        source.charCodeAt(0) <= 32 ||
+        source.charCodeAt(source.length - 1) <= 32
+          ? source.trim()
+          : source;
+      if (trimmed.length > 0) {
+        const classNames = getTokens(trimmed, staticPlanCache.has(trimmed));
+        ruleReadsArr ??= [];
+        for (let i = 0; i < classNames.length; i++) {
+          styleRuleSet.push(
+            ...recordRead(ruleReadsArr, StyleCollection.styles(classNames[i]!)),
+          );
+        }
       }
     }
 
@@ -307,6 +716,7 @@ export function updateRules(
       fastSource,
       fastSourceValue,
       fastStyleTarget,
+      isPlanState: false,
       currentProps,
       inheritedVariables,
       inheritedContainers,
@@ -357,6 +767,7 @@ export function updateRules(
       animated,
       pressable,
       interactions,
+      isPlanState: false,
       variables,
       containers,
       // Fresh [] forces useLayoutEffect([ruleReads, stylesObs]) to re-run and refresh ruleEffect.committed
@@ -431,6 +842,7 @@ export function updateRules(
     animated,
     pressable,
     interactions,
+    isPlanState: false,
     ruleReads,
   };
 }
