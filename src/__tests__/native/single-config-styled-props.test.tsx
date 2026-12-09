@@ -1,4 +1,4 @@
-import { View as RNView, type ViewProps } from "react-native";
+import { ScrollView as RNScrollView, type ScrollViewProps } from "react-native";
 
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { vars } from "react-native-css";
@@ -159,25 +159,24 @@ test("empty non-target inline object props are preserved across fast and slow me
   scrollTree.unmount();
 
   // 3. Single-config non-style target (getSingleConfigStyledProps else branch)
-  function CustomBox(
-    props: ViewProps & {
-      contentClassName?: string;
-      contentStyle?: Record<string, unknown>;
-    },
+  function CustomScrollView(
+    props: ScrollViewProps & { contentContainerClassName?: string },
   ) {
-    return useCssElement(RNView, props, { contentClassName: "contentStyle" });
+    return useCssElement(RNScrollView, props, {
+      contentContainerClassName: "contentContainerStyle",
+    });
   }
 
   const customTree = render(
-    <CustomBox
+    <CustomScrollView
       testID="custom"
-      contentClassName="pad"
-      contentStyle={{}}
+      contentContainerClassName="pad"
+      contentContainerStyle={{}}
       accessibilityState={{}}
     />,
   );
   const customHost = screen.getByTestId("custom");
-  expect(customHost.props.contentStyle).toStrictEqual({ padding: 12 });
+  expect(customHost.props.contentContainerStyle).toStrictEqual({ padding: 12 });
   expect(customHost.props.accessibilityState).toStrictEqual({});
   customTree.unmount();
 });
