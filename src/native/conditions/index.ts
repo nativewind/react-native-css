@@ -8,7 +8,7 @@ import {
   type ContainerContextValue,
   type Getter,
 } from "../reactivity";
-import { testAttributes } from "./attributes";
+import { guardAttributes, testAttributes } from "./attributes";
 import { testContainerQueries } from "./container-query";
 import type { RenderGuard } from "./guards";
 import { testMediaQuery } from "./media-query";
@@ -22,9 +22,11 @@ export function testRule(
   containerContext: ContainerContextValue,
 ) {
   if (rule.p && !pseudoClasses(rule.p, key, get)) {
+    if (rule.aq) guardAttributes(rule.aq, props, guards);
     return false;
   }
   if (rule.m && !testMediaQuery(rule.m, get)) {
+    if (rule.aq) guardAttributes(rule.aq, props, guards);
     return false;
   }
   if (rule.aq && !testAttributes(rule.aq, props, guards)) {

@@ -10,6 +10,27 @@ export function testAttributes(
   return queries.every((query) => testAttribute(query, props, guards));
 }
 
+/**
+ * Record guards for attribute queries even when an earlier condition (e.g. a
+ * media query or pseudo-class) short-circuits testRule, so prop changes on
+ * guarded attributes still invalidate state before that condition later matches.
+ */
+export function guardAttributes(
+  queries: AttributeQuery[],
+  props: Record<string, unknown> | undefined | null,
+  guards: RenderGuard[],
+) {
+  for (const query of queries) {
+    const type = query[0];
+    const prop = query[1];
+    const value =
+      props && type === "a"
+        ? props[prop]
+        : (props?.dataSet as Record<string, unknown> | undefined)?.[prop];
+    guards.push([type, prop, value]);
+  }
+}
+
 function testAttribute(
   [type, prop, operator, testValue, caseSensitivity]: AttributeQuery,
   props: Record<string, unknown> | undefined | null,

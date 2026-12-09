@@ -66,7 +66,6 @@ export function updateRules(
 
   let animated = false;
   let pressable = false;
-  let hasAttrQuery = false;
 
   for (const config of configs) {
     const source = currentProps?.[config.source];
@@ -163,10 +162,6 @@ export function updateRules(
       if (rule.c) {
         containers ??= inheritedContainers;
         activeFamily(state.ruleEffectGetter);
-      }
-
-      if (rule.aq) {
-        hasAttrQuery = true;
       }
 
       if (
@@ -298,7 +293,6 @@ export function updateRules(
       fastSource,
       fastSourceValue,
       fastStyleTarget,
-      hasAttrQuery,
       currentProps,
       inheritedVariables,
       inheritedContainers,
@@ -321,9 +315,9 @@ export function updateRules(
       fastStyleTarget,
       animated,
       pressable,
-      hasAttrQuery,
       variables,
       containers,
+      // Fresh [] forces useLayoutEffect([ruleReads, stylesObs]) to re-run and refresh ruleEffect.committed
       ruleReads: forceUpdate && ruleReads === EMPTY_READS ? [] : ruleReads,
     };
   }
@@ -373,6 +367,7 @@ export function updateRules(
       ? state
       : {
           ...state,
+          // Fresh [] forces useLayoutEffect([ruleReads, stylesObs]) to re-run and refresh ruleEffect.committed
           ruleReads:
             forceUpdate && ruleReads === EMPTY_READS ? [] : ruleReads,
         };
@@ -392,7 +387,6 @@ export function updateRules(
     fastStyleTarget,
     animated,
     pressable,
-    hasAttrQuery,
     ruleReads,
   };
 }

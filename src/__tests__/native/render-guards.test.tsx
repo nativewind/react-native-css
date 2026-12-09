@@ -5,6 +5,7 @@ import { registerCSS } from "react-native-css/jest";
 
 import * as rulesModule from "../../native/react/rules";
 import * as useNativeCssModule from "../../native/react/useNativeCss";
+import * as reactivityModule from "../../native/reactivity";
 import { vh, vw } from "../../native/reactivity";
 
 test("plain inline style changes skip updateRules and avoid a double render", () => {
@@ -141,7 +142,7 @@ test("unchanged VariableContext skips variable guard checks while updates still 
   }
 });
 
-test("attribute prop update without style-guard invalidation is seen when a media query later matches", () => {
+test("attribute prop update without style-guard invalidation is seen when a media query later matches, without resubscribing when unchanged", () => {
   registerCSS(`
     .attr-mq { height: 5px; }
     @media (min-width: 600px) { .attr-mq[disabled] { width: 20px; } }
@@ -159,7 +160,24 @@ test("attribute prop update without style-guard invalidation is seen when a medi
       style={{ opacity: 1 }}
     />,
   );
+  const observeSpy = jest.spyOn(reactivityModule, "observeReads");
+  const cleanupSpy = jest.spyOn(reactivityModule, "cleanupEffect");
   try {
+    // Re-rendering with unchanged disabled and a new plain inline style does not
+    // re-run useLayoutEffect (no unsubscribe/resubscribe churn).
+    tree.rerender(
+      <View
+        testID="item"
+        className="attr-mq"
+        // @ts-expect-error test attribute prop on View
+        disabled={false}
+        style={{ opacity: 0.75 }}
+      />,
+    );
+    expect(observeSpy).not.toHaveBeenCalled();
+    expect(cleanupSpy).not.toHaveBeenCalled();
+
+    // Changing disabled still invalidates via the attribute guard even while @media is false.
     tree.rerender(
       <View
         testID="item"
@@ -177,6 +195,8 @@ test("attribute prop update without style-guard invalidation is seen when a medi
       { opacity: 0.5 },
     ]);
   } finally {
+    observeSpy.mockRestore();
+    cleanupSpy.mockRestore();
     tree.unmount();
     vw.set(origW);
     vh.set(origH);
