@@ -27,6 +27,7 @@ import type {
   LineStyle,
   MaxSize,
   NumberOrPercentage,
+  Position,
   Scale,
   Size,
   Size2DFor_DimensionPercentageFor_LengthValue,
@@ -295,6 +296,7 @@ const parsers: {
   "text-transform": ({ value }) => value.case,
   "top": parseSizeWithAutoDeclaration,
   "transform": parseTransform,
+  "transform-origin": parseTransformOrigin,
   "transition": addTransitionValue,
   "transition-delay": addTransitionValue,
   "transition-duration": addTransitionValue,
@@ -859,6 +861,34 @@ function parseTransform(
   builder.addDescriptor("transform", [{}, "transform", functions]);
 }
 
+function parseTransformOrigin(
+  { value }: DeclarationType<"transform-origin">,
+  builder: StylesheetBuilder,
+) {
+  const x = parseTransformOriginPosition(value.x, builder);
+  const y = parseTransformOriginPosition(value.y, builder);
+
+  if (x === undefined || y === undefined) {
+    return;
+  }
+
+  return [x, y, 0];
+}
+
+function parseTransformOriginPosition(
+  position: Position["x"] | Position["y"],
+  builder: StylesheetBuilder,
+): StyleDescriptor {
+  switch (position.type) {
+    case "center":
+      return "50%";
+    case "length":
+      return parseLength(position.value, builder);
+    case "side":
+      return position.side === "left" || position.side === "top" ? 0 : "100%";
+  }
+}
+
 function parseTranslate(
   { value }: DeclarationType<"translate">,
   builder: StylesheetBuilder,
@@ -1000,6 +1030,12 @@ export function parseUnparsedDeclaration(
 
   // A var() keeps the value unknown, and an unknown value is not a known non-solid one, so it drops as quietly as solid
   if (unsupportedLogicalStyles.has(property)) {
+    return;
+  }
+
+  // React Native throws on a transformOrigin that is not [x, y, z]
+  if (property === "transform-origin") {
+    builder.addWarning("property", property);
     return;
   }
 
