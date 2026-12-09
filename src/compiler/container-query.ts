@@ -56,7 +56,7 @@ export function parseContainerCondition(
     case "style":
       return ["?"];
     default:
-      condition satisfies never;
+      // Newer lightningcss versions add container condition variants (e.g. scroll-state, unknown); ignore unsupported ones
       return;
   }
 }

@@ -70,7 +70,7 @@ export function isComputationallyIndependent(
     case "token-list":
       return true;
     default:
-      (component) satisfies never;
+      // Newer lightningcss versions add @property syntax components (e.g. string); treat unlisted ones as unsupported
       return false;
   }
 }

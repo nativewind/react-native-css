@@ -136,7 +136,6 @@ export function parseMediaQueryCondition(
       }
     }
     default:
-      query satisfies never;
       // A lightningcss newer than its types emits conditions they do not list, such as error recovery's <general-enclosed>, which MQ5 §3.1 leaves unknown
       return ["?"];
   }

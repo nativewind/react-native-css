@@ -497,13 +497,22 @@ function extractContainer(
 ) {
   builder = builder.fork("container");
 
-  // Iterate over all rules inside the containerRule and extract their styles using the updated CompilerCollection
-  const condition = parseContainerCondition(containerRule.condition, builder);
-  if (!condition || !canMatch(condition)) {
-    // An unsupported condition must not turn into an unconditional container.
+  const query: ContainerQuery = {};
+
+  // lightningcss >= 1.31.0 parses a name-only `@container card { }` with a null condition (parcel-bundler/lightningcss#1125): it matches any ancestor container of that name
+  if (containerRule.condition) {
+    const condition = parseContainerCondition(containerRule.condition, builder);
+    if (!condition || !canMatch(condition)) {
+      // An unsupported condition must not turn into an unconditional container.
+      return;
+    }
+    query.m = condition;
+  } else if (!containerRule.name) {
+    // Defensive: lightningcss rejects `@container {}` at parse time today,
+    // but ContainerRule types both fields as nullable and an empty `{}` query
+    // would match any unnamed ancestor container via DEFAULT_CONTAINER_NAME.
     return;
   }
-  const query: ContainerQuery = { m: condition };
 
   if (containerRule.name) {
     query.n = `c:${containerRule.name}`;
@@ -511,6 +520,7 @@ function extractContainer(
 
   builder.addContainerQuery(query);
 
+  // Iterate over all rules inside the containerRule and extract their styles using the updated CompilerCollection
   for (const rule of containerRule.rules) {
     extractRule(rule, builder, mapping);
   }
