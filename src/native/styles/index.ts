@@ -238,8 +238,9 @@ function applyInteractions(
   }
 }
 
-// Fast path for single-config components without !important or nativeStyleMapping;
-// keep merge semantics in sync with deepMergeConfig.
+// Fast path for single-config components without !important or nativeStyleMapping.
+// Shares target-prop merging with deepMergeConfig via mergeInlineTargetStyle();
+// keep non-target prop copy semantics in sync with mergeDefinedProps().
 function getSingleConfigStyledProps(
   state: ComponentState,
   source: string,
@@ -318,30 +319,14 @@ function getSingleConfigStyledProps(
       result[target] = leftValue;
     }
   } else {
-    const rightValue = filterCssVariables(rawRight);
-    if (rightValue === undefined || (isArrayTarget && rightValue === null)) {
-      if (leftHasTarget) {
-        result[target] = leftValue;
-      }
-    } else if (leftHasTarget) {
-      if (isStyleCallback(leftValue) || isStyleCallback(rightValue)) {
-        result[target] = composeStyleCallback(leftValue, rightValue);
-      } else if (
-        isArrayTarget &&
-        typeof leftValue === "object" &&
-        leftValue !== null &&
-        !Array.isArray(leftValue) &&
-        typeof rightValue === "object" &&
-        rightValue !== null &&
-        !Array.isArray(rightValue) &&
-        !hasNonOverlappingProperties(leftValue, rightValue)
-      ) {
-        result[target] = rightValue;
-      } else {
-        result[target] = [leftValue, rightValue];
-      }
-    } else {
-      result[target] = rightValue;
+    const merged = mergeInlineTargetStyle(
+      leftHasTarget,
+      leftValue,
+      rawRight,
+      isArrayTarget,
+    );
+    if (merged !== undefined) {
+      result[target] = merged;
     }
   }
 
@@ -535,8 +520,41 @@ function composeStyleCallback(left: unknown, right: unknown): StyleCallback {
   ];
 }
 
-// General multi-config / !important merge path;
-// keep single-target merge semantics in sync with getSingleConfigStyledProps.
+// Shared inline target-prop merge used by both getSingleConfigStyledProps() and deepMergeConfig().
+function mergeInlineTargetStyle(
+  leftHasTarget: boolean,
+  leftValue: unknown,
+  rawRight: unknown,
+  isArrayTarget: boolean,
+): unknown {
+  const rightValue = filterCssVariables(rawRight);
+  if (rightValue === undefined || (isArrayTarget && rightValue === null)) {
+    return leftHasTarget ? leftValue : undefined;
+  }
+  if (!leftHasTarget) {
+    return rightValue;
+  }
+  if (isStyleCallback(leftValue) || isStyleCallback(rightValue)) {
+    return composeStyleCallback(leftValue, rightValue);
+  }
+  if (
+    isArrayTarget &&
+    typeof leftValue === "object" &&
+    leftValue !== null &&
+    !Array.isArray(leftValue) &&
+    typeof rightValue === "object" &&
+    rightValue !== null &&
+    !Array.isArray(rightValue) &&
+    !hasNonOverlappingProperties(leftValue, rightValue)
+  ) {
+    return rightValue;
+  }
+  return [leftValue, rightValue];
+}
+
+// General multi-config / !important merge path.
+// Shares inline target-prop merging with getSingleConfigStyledProps() via mergeInlineTargetStyle();
+// keep non-target prop copy semantics in mergeDefinedProps() in sync with getSingleConfigStyledProps().
 function deepMergeConfig(
   config: Config,
   left: Record<string, any> | undefined,
@@ -619,43 +637,26 @@ function deepMergeConfig(
     // silently overwrite className-computed styles (same as string target path).
     const finalKey = config.target[config.target.length - 1];
     if (config.target.length === 1 && finalKey && rightIsInline) {
-      let rightValue = right?.[finalKey];
-      if (rightValue !== undefined) {
-        rightValue = filterCssVariables(rightValue);
-      }
-      if (rightValue === undefined || rightValue === null) {
-        // Inline is empty or fully filtered — preserve className-computed value
-        if (left && finalKey in left) {
-          result[finalKey] = left[finalKey];
+      const leftHasTarget = Boolean(left && finalKey in left);
+      const rawRight = right?.[finalKey];
+      if (rawRight === undefined) {
+        if (leftHasTarget) {
+          result[finalKey] = left![finalKey];
         } else {
-          // No left value either — remove unfiltered inline value from result
           delete result[finalKey];
         }
-      } else if (left && finalKey in left) {
-        const leftValue = left[finalKey];
-        const leftIsObj =
-          typeof leftValue === "object" &&
-          leftValue !== null &&
-          !Array.isArray(leftValue);
-        const rightIsObj =
-          typeof rightValue === "object" &&
-          rightValue !== null &&
-          !Array.isArray(rightValue);
-        if (isStyleCallback(leftValue) || isStyleCallback(rightValue)) {
-          result[finalKey] = composeStyleCallback(leftValue, rightValue);
-        } else if (leftIsObj && rightIsObj) {
-          if (hasNonOverlappingProperties(leftValue, rightValue)) {
-            result[finalKey] = [leftValue, rightValue];
-          } else {
-            // All left keys are in right — use filtered right value
-            result[finalKey] = rightValue;
-          }
-        } else {
-          result[finalKey] = [leftValue, rightValue];
-        }
       } else {
-        // No left value — use filtered right value (not the unfiltered one from mergeDefinedProps)
-        result[finalKey] = rightValue;
+        const merged = mergeInlineTargetStyle(
+          leftHasTarget,
+          leftHasTarget ? left![finalKey] : undefined,
+          rawRight,
+          true,
+        );
+        if (merged !== undefined) {
+          result[finalKey] = merged;
+        } else {
+          delete result[finalKey];
+        }
       }
     } else if (
       config.target.length === 1 &&
@@ -682,28 +683,40 @@ function deepMergeConfig(
     return result;
   }
 
-  let rightValue = right?.[target];
+  const rawRight = right?.[target];
+  const leftHasTarget = Boolean(left && target in left);
 
-  // Strip any inline variables from the target
-  if (rightIsInline && rightValue !== undefined) {
-    rightValue = filterCssVariables(rightValue);
-  }
-
-  if (rightValue === undefined && rightIsInline && target in right) {
-    // An inline value that held only CSS variables leaves the class's, and never reaches the component itself
-    if (left && target in left) {
-      result[target] = left[target];
+  if (rightIsInline) {
+    if (rawRight === undefined) {
+      if (target in right) {
+        // An inline undefined leaves the class's value and never reaches the component itself
+        if (leftHasTarget) {
+          result[target] = left![target];
+        } else {
+          delete result[target];
+        }
+      }
     } else {
-      delete result[target];
+      const merged = mergeInlineTargetStyle(
+        leftHasTarget,
+        leftHasTarget ? left![target] : undefined,
+        rawRight,
+        false,
+      );
+      if (merged !== undefined) {
+        result[target] = merged;
+      } else {
+        delete result[target];
+      }
     }
-  } else if (rightValue !== undefined) {
-    if (left && target in left) {
+  } else if (rawRight !== undefined) {
+    if (leftHasTarget) {
       result[target] =
-        isStyleCallback(left[target]) || isStyleCallback(rightValue)
-          ? composeStyleCallback(left[target], rightValue)
-          : [left[target], rightValue];
+        isStyleCallback(left![target]) || isStyleCallback(rawRight)
+          ? composeStyleCallback(left![target], rawRight)
+          : [left![target], rawRight];
     } else {
-      result[target] = rightValue;
+      result[target] = rawRight;
     }
   }
 
