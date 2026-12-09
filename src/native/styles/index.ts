@@ -238,6 +238,8 @@ function applyInteractions(
   }
 }
 
+// Fast path for single-config components without !important or nativeStyleMapping;
+// keep merge semantics in sync with deepMergeConfig.
 function getSingleConfigStyledProps(
   state: ComponentState,
   source: string,
@@ -292,14 +294,19 @@ function getSingleConfigStyledProps(
       if (key === target || (skipSource && key === source)) continue;
       const value = inline[key];
       if (value === undefined) continue;
-      if (typeof value !== "object" || value === null || Array.isArray(value)) {
-        result[key] = value;
+      if (
+        key in result &&
+        typeof value === "object" &&
+        value !== null &&
+        !Array.isArray(value)
+      ) {
+        for (const _ in value) {
+          result[key] = value;
+          break;
+        }
         continue;
       }
-      for (const _ in value) {
-        result[key] = value;
-        break;
-      }
+      result[key] = value;
     }
   }
 
@@ -465,14 +472,15 @@ export function getStyledProps(
 }
 
 /**
- * Merges two prop objects, skipping keys from `right` whose value is `undefined`
- * or an empty plain object.
+ * Merges two prop objects, skipping keys from `right` whose value is `undefined`,
+ * or an empty plain object when `left` already defines that key.
  *
  * `Object.assign({}, left, right)` copies all enumerable own properties from `right`,
  * including those with value `undefined` or `{}`. When a component passes
  * `style={undefined}` or `contentContainerStyle={{}}`, the computed NativeWind
- * style from `left` gets overwritten. This function prevents that by only copying
- * values that carry meaningful style information.
+ * style from `left` gets overwritten. This function prevents that while still
+ * preserving non-target empty object props (e.g., `accessibilityState={{}}`) when
+ * `left` has no computed value for that key.
  *
  * Empty object detection uses inline `for...in` instead of a separate function or
  * `Object.keys().length` — avoids both function call overhead and intermediate array
@@ -491,19 +499,24 @@ function mergeDefinedProps(
   for (const key in right) {
     const value = right[key];
     if (value === undefined) continue;
-    // Non-object values (strings, numbers, booleans, null, arrays): always assign
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      result[key] = value;
+    // Plain object overwriting a computed prop from `left`: assign only if non-empty.
+    // An empty style object (e.g., contentContainerStyle={{}}) has no properties to
+    // apply and should not overwrite computed className styles. Empty objects on keys
+    // not present in `left` (e.g., accessibilityState={{}}) are preserved.
+    if (
+      left !== undefined &&
+      key in left &&
+      typeof value === "object" &&
+      value !== null &&
+      !Array.isArray(value)
+    ) {
+      for (const _ in value) {
+        result[key] = value;
+        break;
+      }
       continue;
     }
-    // Plain object: assign only if non-empty. An empty style object (e.g.,
-    // contentContainerStyle={{}}) has no properties to apply and should not
-    // overwrite computed className styles. The for...in loop only executes
-    // if the object has enumerable keys — empty objects are skipped.
-    for (const _ in value) {
-      result[key] = value;
-      break;
-    }
+    result[key] = value;
   }
   return result;
 }
@@ -522,6 +535,8 @@ function composeStyleCallback(left: unknown, right: unknown): StyleCallback {
   ];
 }
 
+// General multi-config / !important merge path;
+// keep single-target merge semantics in sync with getSingleConfigStyledProps.
 function deepMergeConfig(
   config: Config,
   left: Record<string, any> | undefined,
