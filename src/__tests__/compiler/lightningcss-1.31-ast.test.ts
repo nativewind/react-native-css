@@ -19,12 +19,14 @@ jest.mock("../../compiler/lightningcss-loader", () => {
         ...loaded,
         lightningcss: (options: Parameters<typeof loaded.lightningcss>[0]) => {
           pass++;
+          const origVisitor = options.visitor;
           if (
             pass === 2 &&
             mockSecondPassHook &&
-            options.visitor?.StyleSheetExit
+            origVisitor &&
+            typeof origVisitor === "object" &&
+            origVisitor.StyleSheetExit
           ) {
-            const origVisitor = options.visitor;
             const hook = mockSecondPassHook;
             return loaded.lightningcss({
               ...options,
