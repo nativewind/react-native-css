@@ -508,6 +508,9 @@ function extractContainer(
     }
     query.m = condition;
   } else if (!containerRule.name) {
+    // Defensive: lightningcss rejects `@container {}` at parse time today,
+    // but ContainerRule types both fields as nullable and an empty `{}` query
+    // would match any unnamed ancestor container via DEFAULT_CONTAINER_NAME.
     return;
   }
 
