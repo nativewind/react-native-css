@@ -50,7 +50,12 @@ export type ComponentState = {
 
   /** An observable of the normal/important props */
   stylesObs?: ReturnType<typeof stylesFamily>;
-  guards?: RenderGuard[];
+  guards?: RenderGuard[] | undefined;
+
+  /** Scalar guard fields for single-config shallow-target elements (avoids allocating guard arrays) */
+  fastSource?: string | undefined;
+  fastSourceValue?: any;
+  fastStyleTarget?: string | undefined;
 
   variables?: VariableContextValue;
   containers?: ContainerContextValue;
