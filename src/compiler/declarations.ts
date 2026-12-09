@@ -310,9 +310,12 @@ const parsers: {
   "z-index": parseZIndex,
 };
 
-// This is missing LightningCSS types
+// Missing from LightningCSS < 1.32 types (pointer-events is untyped;
+// mix-blend-mode became a parsed declaration in lightningcss 1.32)
 (parsers as Record<string, Parser>)["pointer-events"] =
   parsePointerEvents as Parser;
+(parsers as Record<string, Parser>)["mix-blend-mode"] =
+  parseMixBlendModeDeclaration as Parser;
 
 const validProperties = new Set(Object.keys(parsers));
 
@@ -1049,6 +1052,12 @@ export function parseUnparsedDeclaration(
     return;
   }
 
+  // lightningcss >= 1.32 parses mix-blend-mode with var()/keywords as unparsed
+  if (property === "mix-blend-mode") {
+    parseMixBlendModeTokens(declaration.value.value, builder);
+    return;
+  }
+
   builder.setWarningProperty(property);
 
   /**
@@ -1175,6 +1184,8 @@ export function parseCustomDeclaration(
     );
   } else if (property === "corner-shape") {
     parseCornerShape(declaration.value, builder);
+  } else if (property === "mix-blend-mode") {
+    parseMixBlendModeTokens(declaration.value.value, builder);
   } else if (property === "font-variant") {
     const parsedFontVariant = parseFontVariantCaps(
       parseUnparsed(
@@ -3472,6 +3483,99 @@ function parseCornerShape(
   } else if (shape === "squircle") {
     builder.addDescriptor("borderCurve", "continuous");
   }
+}
+
+const validBlendModes = new Set([
+  "normal",
+  "multiply",
+  "screen",
+  "overlay",
+  "darken",
+  "lighten",
+  "color-dodge",
+  "color-burn",
+  "hard-light",
+  "soft-light",
+  "difference",
+  "exclusion",
+  "hue",
+  "saturation",
+  "color",
+  "luminosity",
+  "plus-lighter",
+]);
+
+function parseMixBlendModeDeclaration(
+  { value }: { value: string },
+  builder: StylesheetBuilder,
+) {
+  const normalized = value.toLowerCase();
+  if (validBlendModes.has(normalized)) {
+    return normalized;
+  }
+
+  builder.addWarning("value", value);
+  return;
+}
+
+function parseMixBlendModeTokens(
+  rawTokens: TokenOrValue[],
+  builder: StylesheetBuilder,
+) {
+  builder.setWarningProperty("mix-blend-mode");
+  builder.descriptorProperties = ["mix-blend-mode"];
+
+  const tokens = rawTokens.filter(
+    (token) =>
+      token.type !== "token" ||
+      (token.value.type !== "white-space" && token.value.type !== "comment"),
+  );
+
+  if (tokens.length === 1) {
+    const [token] = tokens;
+
+    if (token?.type === "token" && token.value.type === "ident") {
+      const normalized = token.value.value.toLowerCase();
+      if (normalized === "unset" || validBlendModes.has(normalized)) {
+        builder.addDescriptor("mix-blend-mode", normalized);
+        return;
+      }
+
+      builder.addWarning("value", token.value.value);
+      return;
+    }
+
+    if (token?.type === "var") {
+      builder.addDescriptor(
+        "mix-blend-mode",
+        parseUnparsed(token, builder, "mix-blend-mode"),
+      );
+      return;
+    }
+  }
+
+  const parsed = parseUnparsed(tokens, builder, "mix-blend-mode");
+  if (parsed === undefined) {
+    return;
+  }
+
+  builder.addWarning("value", formatBlendModeWarning(parsed));
+}
+
+function formatBlendModeWarning(value: StyleDescriptor): string {
+  if (isStyleFunction(value)) {
+    return `${value[1]}()`;
+  }
+
+  if (Array.isArray(value)) {
+    return value.map((item) => formatBlendModeWarning(item)).join(" ");
+  }
+
+  if (typeof value === "object") {
+    return JSON.stringify(value);
+  }
+
+  return String(value);
 }
 
 function parseVisibility(
