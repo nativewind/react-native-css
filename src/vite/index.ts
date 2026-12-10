@@ -1,6 +1,6 @@
-import { basename, dirname, resolve, sep } from "node:path";
-
 import type { Plugin, Rollup } from "vite";
+
+import { createIsFromThisModule } from "./is-from-this-module";
 
 /**
  * The specifier `vite-plugin-rnw` and most React Native Web setups alias
@@ -13,42 +13,7 @@ const COMPONENTS = "react-native-css/components";
 
 const ESBUILD_PLUGIN_NAME = "react-native-css";
 
-const packageRoot = resolve(
-  __dirname,
-  basename(dirname(__dirname)) === "src" ? "../.." : "../../..",
-);
-const thisModuleDist = resolve(packageRoot, "dist") + sep;
-const thisModuleSrc = resolve(packageRoot, "src") + sep;
-const INSTALLED_COPY = `${sep}node_modules${sep}react-native-css${sep}`;
-
-/**
- * Serves the same purpose as `isFromThisModule` in the Metro resolvers and the
- * babel plugin: `react-native-css/components` re-exports `react-native`, and
- * each wrapper uses its base component at module scope, so redirecting our own
- * imports would create an initialization cycle.
- *
- * Like the babel plugin, this anchors on this package's `dist` and `src`
- * folders, from both the built output and `src`. Any other installed copy is
- * matched by its `node_modules` path. A bare `/react-native-css/` substring
- * would also match an app inside a folder of that name (this repo's example,
- * or a monorepo), and silently drop every className there.
- *
- * Vite also appends query suffixes to ids (`?v=`, `?import`), so strip those
- * before comparing.
- */
-function isFromThisModule(importer: string | undefined): boolean {
-  if (!importer) {
-    return false;
-  }
-
-  const filename = importer.split("?")[0] ?? importer;
-
-  return (
-    filename.startsWith(thisModuleDist) ||
-    filename.startsWith(thisModuleSrc) ||
-    filename.includes(INSTALLED_COPY)
-  );
-}
+const isFromThisModule = createIsFromThisModule(__dirname);
 
 /**
  * Vite plugin that enables `className` under Vite-based bundlers, the same way

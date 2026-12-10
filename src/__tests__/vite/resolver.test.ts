@@ -1,6 +1,7 @@
-import { resolve as resolvePath } from "node:path";
+import { resolve as resolvePath, win32 } from "node:path";
 
 import { reactNativeCSS } from "../../vite";
+import { createIsFromThisModule } from "../../vite/is-from-this-module";
 
 type ResolveIdHook = (
   this: { resolve: jest.Mock },
@@ -150,5 +151,54 @@ describe("vite resolver", () => {
       appFile,
       expect.objectContaining({ skipSelf: true }),
     );
+  });
+});
+
+describe("vite resolver on Windows", () => {
+  // Vite hands plugins forward-slash ids (C:/...) on Windows, while
+  // path.resolve and esbuild use backslashes, so the guard must match both.
+  const linked = createIsFromThisModule(
+    "C:\\work\\react-native-css\\dist\\commonjs\\vite",
+    win32,
+    true,
+  );
+  const installed = createIsFromThisModule(
+    "C:\\app\\node_modules\\react-native-css\\dist\\commonjs\\vite",
+    win32,
+    true,
+  );
+
+  it("skips this package's own files given Vite's forward-slash ids", () => {
+    expect(
+      linked("C:/work/react-native-css/dist/module/components/index.cjs"),
+    ).toBe(true);
+    expect(
+      installed(
+        "C:/app/node_modules/react-native-css/dist/module/components/index.cjs?v=abc123",
+      ),
+    ).toBe(true);
+  });
+
+  it("skips this package's own files given esbuild's backslash paths", () => {
+    expect(
+      linked("C:\\work\\react-native-css\\dist\\module\\components\\View.js"),
+    ).toBe(true);
+    expect(
+      installed(
+        "C:\\app\\node_modules\\react-native-css\\dist\\module\\components\\View.js",
+      ),
+    ).toBe(true);
+  });
+
+  it("ignores the drive letter's case", () => {
+    expect(
+      linked("c:/work/react-native-css/dist/module/components/index.cjs"),
+    ).toBe(true);
+  });
+
+  it("still redirects app files", () => {
+    expect(linked("C:/work/react-native-css/example/src/App.tsx")).toBe(false);
+    expect(installed("C:/app/src/App.tsx")).toBe(false);
+    expect(installed("C:\\app\\src\\App.tsx")).toBe(false);
   });
 });
