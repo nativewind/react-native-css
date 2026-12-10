@@ -3113,23 +3113,28 @@ export function parseUnresolvedColor(
   allowAuto: boolean,
 ): StyleDescriptor {
   switch (color.type) {
-    case "rgb":
-      // lightningcss hands over rgb channels as 0-255 integers, the scale rgba() takes
+    case "rgb": {
+      // rgba() takes 0-255; lightningcss before 1.30 hands the channels over in 0-1
+      const { rgb } = builder.unresolvedColorScale;
+
       return [
         {},
         "rgba",
         [
-          [color.r],
-          [color.g],
-          [color.b],
+          [round(color.r * rgb)],
+          [round(color.g * rgb)],
+          [round(color.b * rgb)],
           [parseUnparsed(color.alpha, builder, property)],
         ],
       ];
+    }
     case "hsl": {
-      // The channels are resolved here, so they convert to the sRGB parseColor writes for the same colour
+      // The channels are resolved here, so they convert to the sRGB parseColor writes for the same colour.
+      // colorjs.io takes saturation and lightness in 0-100; lightningcss before 1.30 hands them over in 0-1
+      const { hsl } = builder.unresolvedColorScale;
       const { coords } = new Color({
         space: "hsl",
-        coords: [color.h, color.s, color.l],
+        coords: [color.h, color.s * hsl, color.l * hsl],
       }).to("srgb");
 
       return [

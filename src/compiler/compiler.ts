@@ -101,7 +101,8 @@ export function compile(
 
   const builder = new StylesheetBuilder(options);
 
-  const { lightningcss, Features } = lightningcssLoader();
+  const { lightningcss, Features, unresolvedColorScale } = lightningcssLoader();
+  builder.unresolvedColorScale = unresolvedColorScale;
 
   logger(`Lightningcss first pass`);
 

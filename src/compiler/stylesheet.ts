@@ -24,6 +24,7 @@ import type {
   VariableRecord,
   VariableValue,
 } from "./compiler.types";
+import type { UnresolvedColorScale } from "./lightningcss-loader";
 import {
   modifyRuleForPlaceholder,
   modifyRuleForSelection,
@@ -76,6 +77,7 @@ export class StylesheetBuilder {
       warningValues: Record<string, string[]>;
       warningFunctions: string[];
       syntaxWarnings: Set<string>;
+      unresolvedColorScale: UnresolvedColorScale;
     } = {
       ruleSets: {},
       rem: 14,
@@ -84,9 +86,18 @@ export class StylesheetBuilder {
       warningValues: {},
       warningFunctions: [],
       syntaxWarnings: new Set(),
+      unresolvedColorScale: { rgb: 1, hsl: 1 },
     },
     private selectors: SelectorList = [],
   ) {}
+
+  get unresolvedColorScale(): UnresolvedColorScale {
+    return this.shared.unresolvedColorScale;
+  }
+
+  set unresolvedColorScale(scale: UnresolvedColorScale) {
+    this.shared.unresolvedColorScale = scale;
+  }
 
   fork(mode = this.mode, selectors: SelectorList = []): StylesheetBuilder {
     this.shared.ruleOrder++;
