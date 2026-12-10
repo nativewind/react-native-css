@@ -30,11 +30,9 @@ export type Parity = [
 export type Accepted = [
   Expect<Accepts<string, CustomPropertyValue>>,
   Expect<Accepts<number, CustomPropertyValue>>,
-  Expect<Accepts<boolean, CustomPropertyValue>>,
   Expect<Accepts<undefined, CustomPropertyValue>>,
   Expect<Accepts<string[], CustomPropertyValue>>,
   Expect<Accepts<(string | number)[], CustomPropertyValue>>,
-  Expect<Accepts<(string | string[])[], CustomPropertyValue>>,
 ];
 
 export type Rejected = [

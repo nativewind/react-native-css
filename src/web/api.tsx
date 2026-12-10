@@ -80,43 +80,22 @@ export const colorScheme: ColorScheme = {
   },
 };
 
-// undefined leaves the property unset, and drops out of a list
-function serializeCustomProperty(
-  value: CustomPropertyValue,
-): string | undefined {
-  if (value === undefined) {
-    return undefined;
-  }
-
-  if (Array.isArray(value)) {
-    return value
-      .map((member) => serializeCustomProperty(member))
-      .filter((member) => member !== undefined)
-      .join(",");
-  }
-
-  return String(value);
-}
-
-function toCustomProperties(variables: Record<string, CustomPropertyValue>) {
-  const properties: Record<string, string> = {};
-
-  for (const [key, value] of Object.entries(variables)) {
-    const serialized = serializeCustomProperty(value);
-
-    if (serialized !== undefined) {
-      properties[key.startsWith("--") ? key : `--${key}`] = serialized;
-    }
-  }
-
-  return properties;
-}
-
 /**
  * @deprecated Use `<VariableContextProvider />` instead.
  */
 export function vars(variables: Record<string, CustomPropertyValue>) {
-  return toCustomProperties(variables);
+  const $variables: Record<string, string> = {};
+
+  for (const [key, value] of Object.entries(variables)) {
+    if (value === undefined) continue;
+
+    if (key.startsWith("--")) {
+      $variables[key] = value.toString();
+    } else {
+      $variables[`--${key}`] = value.toString();
+    }
+  }
+  return $variables;
 }
 
 export function VariableContextProvider(
@@ -127,7 +106,12 @@ export function VariableContextProvider(
   const style = useMemo(() => {
     return {
       display: "contents",
-      ...toCustomProperties(props.value),
+      ...Object.fromEntries(
+        Object.entries(props.value).map(([key, value]) => [
+          key.startsWith("--") ? key : `--${key}`,
+          value,
+        ]),
+      ),
     };
   }, [props.value]);
 

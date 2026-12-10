@@ -147,13 +147,12 @@ export type InlineStyle =
 
 /*******************************    Variables    ******************************/
 
-// The values both platforms honour: web serialises them to a token stream, an array as a comma-separated list
+// The values both platforms honour; an array is a comma-separated list
 export type CustomPropertyValue =
   | string
   | number
-  | boolean
   | undefined
-  | CustomPropertyValue[];
+  | (string | number)[];
 
 /*********************************    Misc    *********************************/
 
