@@ -1,13 +1,6 @@
 /* eslint-disable */
-import type {
-  InlineVariable,
-  MediaCondition,
-  StyleDescriptor,
-  StyleRule,
-  StyleRuleSet,
-} from "react-native-css/compiler";
+import type { InlineVariable, StyleRule } from "react-native-css/compiler";
 import { StyleCollection } from "react-native-css/native-internal";
-import { Specificity, specificityCompareFn } from "react-native-css/utilities";
 
 import { testRule } from "../conditions";
 import { DEFAULT_CONTAINER_NAME } from "../conditions/container-query";
@@ -17,7 +10,6 @@ import {
   NO_SPECIAL_STYLE,
   type RenderGuard,
 } from "../conditions/guards";
-import { testMediaQuery } from "../conditions/media-query";
 import { getDeepPath } from "../objects";
 import {
   activeFamily,
@@ -25,19 +17,26 @@ import {
   EMPTY_READS,
   focusFamily,
   hoverFamily,
-  observable,
   readSameObservables,
   recordRead,
   VAR_SYMBOL,
   weakFamily,
   type ContainerContextValue,
   type Getter,
-  type Observable,
   type RenderReads,
   type VariableContextValue,
 } from "../reactivity";
 import { stylesFamily } from "../styles";
 import { substituteOwnReferences } from "../styles/variables";
+import {
+  generateHash,
+  getConfigPlanEntry,
+  getStaticClassPlan,
+  getTokens,
+  getVarPlanEntry,
+  hasStaticPlan,
+  MAX_PLAN_CACHE,
+} from "./static-plan";
 import {
   INTERACTION_ACTIVE,
   INTERACTION_FOCUS,
@@ -47,268 +46,12 @@ import {
   type Config,
 } from "./useNativeCss";
 
-export { INLINE_RULE_SYMBOL };
+export { generateHash, INLINE_RULE_SYMBOL, MAX_PLAN_CACHE };
 
-const EMPTY_INLINE_VARIABLES: ReadonlySet<InlineVariable> = new Set();
-const MAX_TOKEN_CACHE = 2048;
-export const MAX_PLAN_CACHE = 2048;
-
-function evictOldest(cache: Map<string, any> | Set<string>) {
-  const oldest = cache.keys().next().value;
-  if (oldest !== undefined) {
-    cache.delete(oldest);
-  }
-}
-
-const tokenCache = new Map<string, string[]>();
-const readUnobserved: Getter = (obs) => obs.get();
-
-function getTokens(trimmed: string, cacheable = true): string[] {
-  const cached = tokenCache.get(trimmed);
-  if (cached !== undefined) return cached;
-  const tokens = trimmed.split(/\s+/);
-  if (cacheable) {
-    if (tokenCache.size >= MAX_TOKEN_CACHE) {
-      evictOldest(tokenCache);
-    }
-    tokenCache.set(trimmed, tokens);
-  }
-  return tokens;
-}
-
-type VarPlanEntry = {
-  hash: number;
-  variables: VariableContextValue | undefined;
-};
-
-type StaticClassPlan = {
-  notifier: Observable<number>;
-  ruleReads: [Observable<number>, number];
-  /** Pre-sorted by specificity */
-  rules: StyleRule[];
-  /** Reusable wrapper when rules are already sorted and !usesVariables */
-  sortedRulesArg: { sorted: StyleRule[] };
-  usesVariables: boolean;
-  hasImportant: boolean;
-  hasVariableContext: boolean;
-  resolvedRuleVars: Record<string, StyleDescriptor> | undefined;
-  hashA: number;
-  hashB: number;
-  lastConfigs: Config[] | undefined;
-  lastConfigHashA: number;
-  lastConfigHashB: number;
-  lastNoVarHash: number;
-  /** Per-inheritedVariables cache of { hash, variables } for lastConfigs (WeakMap: zero retention after unmount) */
-  varStateCache: WeakMap<VariableContextValue, VarPlanEntry> | undefined;
-};
-
-let planCacheVersion = -1;
-const staticPlanCache = new Map<string, StaticClassPlan | null>();
-const seenClassNames = new Set<string>();
-
-function getStaticClassPlan(source: string): StaticClassPlan | undefined {
-  const version = StyleCollection.version;
-  if (typeof version !== "number") {
-    return undefined;
-  }
-  if (planCacheVersion !== version) {
-    staticPlanCache.clear();
-    seenClassNames.clear();
-    planCacheVersion = version;
-  }
-
-  // Check raw source first to avoid .trim() when there is no outer whitespace.
-  let cached = staticPlanCache.get(source);
-  if (cached !== undefined) {
-    return cached ?? undefined;
-  }
-
-  let key = source;
-  if (
-    source.charCodeAt(0) <= 32 ||
-    source.charCodeAt(source.length - 1) <= 32
-  ) {
-    key = source.trim();
-    if (key.length === 0) return undefined;
-    cached = staticPlanCache.get(key);
-    if (cached !== undefined) {
-      return cached ?? undefined;
-    }
-  }
-
-  // Promote on 2nd occurrence so one-off unique className strings pay zero plan overhead
-  if (!seenClassNames.has(key)) {
-    if (seenClassNames.size >= MAX_PLAN_CACHE) {
-      evictOldest(seenClassNames);
-    }
-    seenClassNames.add(key);
-    return undefined;
-  }
-
-  const tokens = getTokens(key, true);
-  const classObs: Observable<StyleRuleSet>[] = [];
-  const classVals: StyleRuleSet[] = [];
-  const seenObs =
-    tokens.length > 1 ? new Set<Observable<StyleRuleSet>>() : null;
-  let mediaRules: MediaCondition[][] | undefined;
-  let mediaResults: boolean[] | undefined;
-  const ruleSet = new Set<StyleRule>();
-  let usesVariables = false;
-  let hasVariableContext = false;
-  let hasImportant = false;
-  let ruleVars: Record<string, StyleDescriptor> | undefined;
-  let ruleVariableNames: Set<string> | undefined;
-
-  for (let i = 0; i < tokens.length; i++) {
-    const obs = StyleCollection.styles(tokens[i]!);
-    const ruleList = obs.get();
-    if (!seenObs || !seenObs.has(obs)) {
-      seenObs?.add(obs);
-      classObs.push(obs);
-      classVals.push(ruleList);
-    }
-
-    for (let r = 0; r < ruleList.length; r++) {
-      const rule = ruleList[r]!;
-      // Component-instance-dependent rules stay on the general path
-      if (rule.p || rule.aq || rule.cq || rule.c || rule.a) {
-        if (staticPlanCache.size >= MAX_PLAN_CACHE) {
-          evictOldest(staticPlanCache);
-        }
-        staticPlanCache.set(key, null);
-        return undefined;
-      }
-
-      if (rule.dv) usesVariables = true;
-      // Preserve VariableContext.Provider even when a media-gated rule.v doesn't match
-      if (rule.v) hasVariableContext = true;
-
-      if (rule.m) {
-        const matched = testMediaQuery(rule.m, readUnobserved);
-        (mediaRules ??= []).push(rule.m);
-        (mediaResults ??= []).push(matched);
-        if (!matched) continue;
-      }
-
-      if (rule.v) {
-        ruleVars ??= {};
-        ruleVariableNames ??= new Set();
-        for (let vIdx = 0; vIdx < rule.v.length; vIdx++) {
-          const v = rule.v[vIdx]!;
-          ruleVars[v[0]] = v[1];
-          ruleVariableNames.add(v[0]);
-        }
-      }
-
-      if (rule.s?.[Specificity.Important]) {
-        hasImportant = true;
-      }
-      ruleSet.add(rule);
-    }
-  }
-
-  let varDepObs: Observable<any, any>[] | undefined;
-  let varDepVals: unknown[] | undefined;
-
-  if (hasVariableContext) {
-    usesVariables = true;
-    if (ruleVars && ruleVariableNames) {
-      let seenVarDeps: Set<Observable<any, any>> | undefined;
-      const planVarGet: Getter = (obs) => {
-        const value = obs.get();
-        if (!seenVarDeps?.has(obs)) {
-          (seenVarDeps ??= new Set()).add(obs);
-          (varDepObs ??= []).push(obs);
-          (varDepVals ??= []).push(value);
-        }
-        return value;
-      };
-      substituteOwnReferences(
-        ruleVars as VariableContextValue,
-        ruleVariableNames,
-        EMPTY_INLINE_VARIABLES,
-        undefined,
-        planVarGet,
-      );
-    }
-  }
-
-  const rules = Array.from(ruleSet);
-  if (rules.length > 1) {
-    rules.sort(specificityCompareFn);
-  }
-
-  let hashA = 0;
-  let hashB = 0;
-  for (let i = 0; i < rules.length; i++) {
-    const h = mix32(hashKeyFamily(rules[i]!));
-    hashA = (hashA + h) | 0;
-    hashB = (hashB + mix32(h ^ 0x9e3779b9)) | 0;
-  }
-
-  let rev = 0;
-  let plan: StaticClassPlan;
-  const notifier = observable<number>((read) => {
-    for (let i = 0; i < classObs.length; i++) {
-      if (read(classObs[i]!) !== classVals[i]) {
-        rev++;
-        if (staticPlanCache.get(key) === plan) {
-          staticPlanCache.delete(key);
-        }
-        return rev;
-      }
-    }
-    if (mediaRules) {
-      for (let i = 0; i < mediaRules.length; i++) {
-        if (testMediaQuery(mediaRules[i]!, read) !== mediaResults![i]) {
-          rev++;
-          if (staticPlanCache.get(key) === plan) {
-            staticPlanCache.delete(key);
-          }
-          return rev;
-        }
-      }
-    }
-    if (varDepObs) {
-      for (let i = 0; i < varDepObs.length; i++) {
-        if (read(varDepObs[i]!) !== varDepVals![i]) {
-          rev++;
-          if (staticPlanCache.get(key) === plan) {
-            staticPlanCache.delete(key);
-          }
-          return rev;
-        }
-      }
-    }
-    return rev;
-  });
-
-  // Prime notifier so its initial version and sources are established
-  notifier.get();
-
-  plan = {
-    notifier,
-    ruleReads: [notifier, notifier.version],
-    rules,
-    sortedRulesArg: { sorted: rules },
-    usesVariables,
-    hasImportant,
-    hasVariableContext,
-    resolvedRuleVars: ruleVars,
-    hashA,
-    hashB,
-    lastConfigs: undefined,
-    lastConfigHashA: 0,
-    lastConfigHashB: 0,
-    lastNoVarHash: 0,
-    varStateCache: undefined,
-  };
-
-  if (staticPlanCache.size >= MAX_PLAN_CACHE) {
-    evictOldest(staticPlanCache);
-  }
-  staticPlanCache.set(key, plan);
-  return plan;
+function warnVariableChange(source: unknown) {
+  console.log(
+    `ReactNativeCss: className '${source}' added or removed a variable after the initial render. This causes the components state to be reset and all children be re-mounted. Use the className 'will-change-variable' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
+  );
 }
 
 export function updateRules(
@@ -348,51 +91,25 @@ export function updateRules(
       ) {
         const plan = getStaticClassPlan(source);
         if (plan !== undefined) {
-          if (plan.lastConfigs !== configs) {
-            const h = mix32(hashKeyFamily(configs));
-            const a = (plan.hashA + h) | 0;
-            const b = (plan.hashB + mix32(h ^ 0x9e3779b9)) | 0;
-            plan.lastConfigs = configs;
-            plan.lastConfigHashA = a;
-            plan.lastConfigHashB = b;
-            plan.lastNoVarHash = (a >>> 0) * 0x200000 + (b >>> 11);
-            plan.varStateCache = plan.usesVariables
-              ? new WeakMap()
-              : undefined;
-          }
+          const configEntry = getConfigPlanEntry(plan, configs);
 
           let hash: number;
           let variables: VariableContextValue | undefined;
           if (plan.usesVariables) {
-            let entry = plan.varStateCache!.get(inheritedVariables);
-            if (entry === undefined) {
-              const h = mix32(hashKeyFamily(inheritedVariables));
-              const a = (plan.lastConfigHashA + h) | 0;
-              const b = (plan.lastConfigHashB + mix32(h ^ 0x9e3779b9)) | 0;
-              const entryHash = (a >>> 0) * 0x200000 + (b >>> 11);
-              const entryVars = plan.hasVariableContext
-                ? plan.resolvedRuleVars
-                  ? Object.assign(
-                      {},
-                      inheritedVariables,
-                      plan.resolvedRuleVars,
-                    )
-                  : inheritedVariables
-                : undefined;
-              entry = { hash: entryHash, variables: entryVars };
-              plan.varStateCache!.set(inheritedVariables, entry);
-            }
+            const entry = getVarPlanEntry(
+              plan,
+              configEntry,
+              inheritedVariables,
+            );
             hash = entry.hash;
             variables = entry.variables;
           } else {
-            hash = plan.lastNoVarHash;
+            hash = configEntry.noVarHash;
           }
 
           if (process.env.NODE_ENV !== "production" && isRerender) {
             if (Boolean(variables) !== Boolean(state.variables)) {
-              console.log(
-                `ReactNativeCss: className '${source}' added or removed a variable after the initial render. This causes the components state to be reset and all children be re-mounted. Use the className 'will-change-variable' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
-              );
+              warnVariableChange(source);
             }
           }
 
@@ -512,7 +229,7 @@ export function updateRules(
           ? source.trim()
           : source;
       if (trimmed.length > 0) {
-        const classNames = getTokens(trimmed, staticPlanCache.has(trimmed));
+        const classNames = getTokens(trimmed, hasStaticPlan(trimmed));
         ruleReadsArr ??= [];
         for (let i = 0; i < classNames.length; i++) {
           styleRuleSet.push(
@@ -696,9 +413,7 @@ export function updateRules(
         const pressable = activeFamily.has(state.ruleEffectGetter);
 
         if (Boolean(variables) !== Boolean(state.variables)) {
-          console.log(
-            `ReactNativeCss: className '${source}' added or removed a variable after the initial render. This causes the components state to be reset and all children be re-mounted. Use the className 'will-change-variable' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
-          );
+          warnVariableChange(source);
         } else if (Boolean(containers) !== Boolean(state.containers)) {
           console.log(
             `ReactNativeCss: className '${source}' added or removed a container after the initial render. This causes the components state to be reset and all children be re-mounted. This will cause unexpected behavior. Use the className 'will-change-container' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
@@ -874,42 +589,9 @@ function pushInlineRule(read: Getter, item: any, styleRuleSet: StyleRule[]) {
   }
 }
 
-/**
- * Get a unique number for a weak key. Starts at 1, since `mix32(0)` is 0.
- */
-let hashKeyCount = 1;
-const hashKeyFamily = weakFamily(() => hashKeyCount++);
-
 export function generateStateHash(
   state: ComponentState,
   iterableKeys: Iterable<WeakKey>,
 ): number {
   return generateHash([state.configs, ...iterableKeys]);
-}
-
-// Murmur3's 32-bit finalizer, so neighbouring ids give unrelated values
-function mix32(x: number) {
-  x ^= x >>> 16;
-  x = Math.imul(x, 0x85ebca6b);
-  x ^= x >>> 13;
-  x = Math.imul(x, 0xc2b2ae35);
-  x ^= x >>> 16;
-  return x;
-}
-
-/**
- * Hash a set of weak keys into a 53-bit integer. Each id is mixed into two 32-bit values summed
- * across the set, so the hash is order-independent without a sort. A collision would hand one
- * element another's styles, but at 53 bits the odds are about n² / 2^54 for n live entries.
- */
-export function generateHash(keys: WeakKey[]): number {
-  let a = 0;
-  let b = 0;
-  for (const key of keys) {
-    const h = mix32(hashKeyFamily(key));
-    a = (a + h) | 0;
-    b = (b + mix32(h ^ 0x9e3779b9)) | 0;
-  }
-  // 32 bits of `a` and the top 21 of `b`: 53 bits, exactly representable as a number.
-  return (a >>> 0) * 0x200000 + (b >>> 11);
 }

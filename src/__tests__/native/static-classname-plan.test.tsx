@@ -1,10 +1,15 @@
 import { act, render, screen } from "@testing-library/react-native";
 import { colorScheme, VariableContextProvider, vars } from "react-native-css";
+import { Pressable } from "react-native-css/components/Pressable";
 import { Text } from "react-native-css/components/Text";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
 
 import { MAX_PLAN_CACHE, updateRules } from "../../native/react/rules";
+import {
+  getConfigPlanEntry,
+  getStaticClassPlan,
+} from "../../native/react/static-plan";
 import * as useNativeCssModule from "../../native/react/useNativeCss";
 import {
   EMPTY_READS,
@@ -340,4 +345,103 @@ test("evicting plans past MAX_PLAN_CACHE keeps mounted views reactive and releas
   act(() => {
     colorScheme.set("light");
   });
+});
+
+test("remounting after a colorScheme flip while unmounted rebuilds stale plan in one render (no double-render)", () => {
+  registerCSS(`
+    .remount-card { padding: 8px; }
+    @media (prefers-color-scheme: dark) {
+      .remount-dark { background-color: #222222; }
+    }
+  `);
+
+  act(() => {
+    colorScheme.set("light");
+  });
+
+  // Mount two views to promote "remount-card remount-dark" into staticPlanCache, then unmount all
+  const firstTree = render(
+    <>
+      <View testID="r0" className="remount-card remount-dark" />
+      <View testID="r1" className="remount-card remount-dark" />
+    </>,
+  );
+  expect(screen.getByTestId("r1").props.style).toStrictEqual({ padding: 8 });
+  firstTree.unmount();
+
+  // Flip colorScheme while 0 components are subscribed to the cached plan
+  act(() => {
+    colorScheme.set("dark");
+  });
+
+  // Remount 3 views: stale plan should be evicted lazily before first render,
+  // so each view renders exactly once with the new dark styles
+  const renders = jest.spyOn(useNativeCssModule, "useNativeCss");
+  const secondTree = render(
+    <>
+      <View testID="r0" className="remount-card remount-dark" />
+      <View testID="r1" className="remount-card remount-dark" />
+      <View testID="r2" className="remount-card remount-dark" />
+    </>,
+  );
+  try {
+    expect(renders).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId("r0").props.style).toStrictEqual({
+      padding: 8,
+      backgroundColor: "#222",
+    });
+    expect(screen.getByTestId("r2").props.style).toStrictEqual({
+      padding: 8,
+      backgroundColor: "#222",
+    });
+  } finally {
+    renders.mockRestore();
+    secondTree.unmount();
+    act(() => {
+      colorScheme.set("light");
+    });
+  }
+});
+
+test("sharing a className across distinct component configs (View and Pressable) caches each config without thrashing", () => {
+  registerCSS(`.shared-bg { background-color: var(--card-bg, #eeeeee); }`);
+
+  const theme = { "--card-bg": "#abcdef" };
+  const tree = render(
+    <VariableContextProvider value={theme}>
+      <View testID="v0" className="shared-bg" />
+      <Pressable testID="p0" className="shared-bg" />
+      <View testID="v1" className="shared-bg" />
+      <Pressable testID="p1" className="shared-bg" />
+    </VariableContextProvider>,
+  );
+
+  expect(screen.getByTestId("v1").props.style).toStrictEqual({
+    backgroundColor: "#abcdef",
+  });
+  expect(screen.getByTestId("p1").props.style).toStrictEqual({
+    backgroundColor: "#abcdef",
+  });
+
+  // Verify the cached plan preserves distinct ConfigPlanEntry + varStateCache instances
+  const plan = getStaticClassPlan("shared-bg");
+  expect(plan).toBeDefined();
+  if (!plan) throw new Error("expected cached plan for shared-bg");
+  const cfgA: useNativeCssModule.Config[] = [
+    { source: "className", target: ["style"] },
+  ];
+  const cfgB: useNativeCssModule.Config[] = [
+    { source: "className", target: ["style"] },
+  ];
+  const entryA1 = getConfigPlanEntry(plan, cfgA);
+  const entryB1 = getConfigPlanEntry(plan, cfgB);
+  const entryA2 = getConfigPlanEntry(plan, cfgA);
+  const entryB2 = getConfigPlanEntry(plan, cfgB);
+  expect(entryA2).toBe(entryA1);
+  expect(entryB2).toBe(entryB1);
+  expect(entryA1.varStateCache).toBeDefined();
+  expect(entryB1.varStateCache).toBeDefined();
+  expect(entryA1.varStateCache).not.toBe(entryB1.varStateCache);
+
+  tree.unmount();
 });
