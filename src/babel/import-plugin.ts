@@ -40,6 +40,13 @@ export default function ({
     );
   }
 
+  // react-native-web's own files keep their imports. Our components import
+  // `react-native`, which is react-native-web on web, so rewriting its
+  // internal imports to our components creates an import cycle (#380).
+  function isFromReactNativeWeb(filename: string): boolean {
+    return /(?:^|[\\/])react-native-web[\\/]dist[\\/]/.test(filename);
+  }
+
   return {
     name: "Rewrite react-native to react-native-css",
     visitor: {
@@ -49,7 +56,8 @@ export default function ({
         if (
           filename === undefined ||
           processed.has(path.node) ||
-          isFromThisModule(filename)
+          isFromThisModule(filename) ||
+          isFromReactNativeWeb(filename)
         ) {
           return;
         }
@@ -74,7 +82,8 @@ export default function ({
         if (
           filename === undefined ||
           processed.has(path.node) ||
-          isFromThisModule(filename)
+          isFromThisModule(filename) ||
+          isFromReactNativeWeb(filename)
         ) {
           return;
         }
