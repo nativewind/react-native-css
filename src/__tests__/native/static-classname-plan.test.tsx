@@ -4,8 +4,15 @@ import { Text } from "react-native-css/components/Text";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
 
+import { MAX_PLAN_CACHE, updateRules } from "../../native/react/rules";
 import * as useNativeCssModule from "../../native/react/useNativeCss";
-import { vh, vw } from "../../native/reactivity";
+import {
+  EMPTY_READS,
+  VAR_SYMBOL,
+  vh,
+  vw,
+  type Effect,
+} from "../../native/reactivity";
 import { stylesFamily } from "../../native/styles";
 
 test("shared static and rule.v classNames share one stylesFamily entry and release on unmount", () => {
@@ -223,4 +230,114 @@ test("inline vars() bypasses static plan without affecting sibling components sh
   });
 
   tree.unmount();
+});
+
+test("evicting plans past MAX_PLAN_CACHE keeps mounted views reactive and releases entries on unmount", () => {
+  registerCSS(`
+    .pinned { padding: 8px; }
+    @media (prefers-color-scheme: dark) {
+      .pinned-dark { background-color: #111111; }
+    }
+    .filler { margin: 2px; }
+  `);
+  stylesFamily.clear();
+
+  act(() => {
+    colorScheme.set("light");
+  });
+
+  // Mount two views so "pinned pinned-dark" promotes into staticPlanCache (oldest entry)
+  const tree = render(
+    <>
+      <View testID="pinned-0" className="pinned pinned-dark" />
+      <View testID="pinned-1" className="pinned pinned-dark" />
+    </>,
+  );
+
+  expect(screen.getByTestId("pinned-1").props.style).toStrictEqual({
+    padding: 8,
+  });
+
+  // Promote MAX_PLAN_CACHE + 10 distinct className strings so "pinned pinned-dark"
+  // is evicted from staticPlanCache, seenClassNames, and tokenCache
+  const dummyEffect: Effect = { observers: new Set(), run: jest.fn() };
+  const dummyBaseState: useNativeCssModule.ComponentState = {
+    configs: [{ source: "className", target: ["style"] }],
+    ruleEffect: dummyEffect,
+    ruleEffectGetter: (obs) => obs.get(dummyEffect),
+    ruleReads: EMPTY_READS,
+    styleEffect: dummyEffect,
+    inheritedVariables: { [VAR_SYMBOL]: true },
+    inheritedContainers: {},
+  };
+
+  for (let i = 0; i < MAX_PLAN_CACHE + 10; i++) {
+    const props = { className: `filler u-${i}` };
+    // First hit records in seenClassNames; second hit promotes into staticPlanCache
+    updateRules(
+      dummyBaseState,
+      props,
+      dummyBaseState.inheritedVariables,
+      dummyBaseState.inheritedContainers,
+      false,
+      false,
+    );
+    updateRules(
+      dummyBaseState,
+      props,
+      dummyBaseState.inheritedVariables,
+      dummyBaseState.inheritedContainers,
+      false,
+      false,
+    );
+  }
+
+  // Mounted views whose cached plan was evicted must still react to colorScheme changes
+  act(() => {
+    colorScheme.set("dark");
+  });
+  expect(screen.getByTestId("pinned-0").props.style).toStrictEqual({
+    padding: 8,
+    backgroundColor: "#111",
+  });
+  expect(screen.getByTestId("pinned-1").props.style).toStrictEqual({
+    padding: 8,
+    backgroundColor: "#111",
+  });
+
+  // Re-mounting a view with the evicted className renders the current styles cleanly
+  tree.rerender(
+    <>
+      <View testID="pinned-0" className="pinned pinned-dark" />
+      <View testID="pinned-1" className="pinned pinned-dark" />
+      <View testID="pinned-2" className="pinned pinned-dark" />
+    </>,
+  );
+  expect(screen.getByTestId("pinned-2").props.style).toStrictEqual({
+    padding: 8,
+    backgroundColor: "#111",
+  });
+
+  // Fast Refresh / registerCSS still updates mounted views after eviction
+  act(() => {
+    registerCSS(`
+      .pinned { padding: 24px; }
+      @media (prefers-color-scheme: dark) {
+        .pinned-dark { background-color: #111111; }
+      }
+    `);
+  });
+  expect(screen.getByTestId("pinned-1").props.style).toStrictEqual({
+    padding: 24,
+    backgroundColor: "#111",
+  });
+
+  // Unmounting releases the mounted views' stylesFamily entry
+  const sizeBeforeUnmount = stylesFamily.size();
+  tree.unmount();
+  expect(stylesFamily.size()).toBe(sizeBeforeUnmount - 1);
+
+  act(() => {
+    colorScheme.set("light");
+  });
 });
