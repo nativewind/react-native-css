@@ -51,7 +51,14 @@ export { INLINE_RULE_SYMBOL };
 
 const EMPTY_INLINE_VARIABLES: ReadonlySet<InlineVariable> = new Set();
 const MAX_TOKEN_CACHE = 2048;
-const MAX_PLAN_CACHE = 2048;
+export const MAX_PLAN_CACHE = 2048;
+
+function evictOldest(cache: Map<string, any> | Set<string>) {
+  const oldest = cache.keys().next().value;
+  if (oldest !== undefined) {
+    cache.delete(oldest);
+  }
+}
 
 const tokenCache = new Map<string, string[]>();
 const readUnobserved: Getter = (obs) => obs.get();
@@ -62,7 +69,7 @@ function getTokens(trimmed: string, cacheable = true): string[] {
   const tokens = trimmed.split(/\s+/);
   if (cacheable) {
     if (tokenCache.size >= MAX_TOKEN_CACHE) {
-      tokenCache.clear();
+      evictOldest(tokenCache);
     }
     tokenCache.set(trimmed, tokens);
   }
@@ -132,7 +139,7 @@ function getStaticClassPlan(source: string): StaticClassPlan | undefined {
   // Promote on 2nd occurrence so one-off unique className strings pay zero plan overhead
   if (!seenClassNames.has(key)) {
     if (seenClassNames.size >= MAX_PLAN_CACHE) {
-      seenClassNames.clear();
+      evictOldest(seenClassNames);
     }
     seenClassNames.add(key);
     return undefined;
@@ -166,7 +173,7 @@ function getStaticClassPlan(source: string): StaticClassPlan | undefined {
       // Component-instance-dependent rules stay on the general path
       if (rule.p || rule.aq || rule.cq || rule.c || rule.a) {
         if (staticPlanCache.size >= MAX_PLAN_CACHE) {
-          staticPlanCache.clear();
+          evictOldest(staticPlanCache);
         }
         staticPlanCache.set(key, null);
         return undefined;
@@ -298,7 +305,7 @@ function getStaticClassPlan(source: string): StaticClassPlan | undefined {
   };
 
   if (staticPlanCache.size >= MAX_PLAN_CACHE) {
-    staticPlanCache.clear();
+    evictOldest(staticPlanCache);
   }
   staticPlanCache.set(key, plan);
   return plan;
