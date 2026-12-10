@@ -35,8 +35,6 @@ interface StyleCollectionType {
   inject: (options: ReactNativeCssStyleSheet) => void;
   /** Incremented whenever any stylesheet class entry is updated or cleared */
   version: number;
-  /** Incremented whenever StyleCollection.styles.clear() or delete() removes entries */
-  clearVersion: number;
 }
 
 declare global {
@@ -62,7 +60,6 @@ function createStyleCollection(): StyleCollectionType {
     const removed = baseDelete(key);
     if (removed) {
       collection.version++;
-      collection.clearVersion++;
     }
     return removed;
   };
@@ -72,7 +69,6 @@ function createStyleCollection(): StyleCollectionType {
     const removed = baseDeleteIf(key, value);
     if (removed) {
       collection.version++;
-      collection.clearVersion++;
     }
     return removed;
   };
@@ -80,7 +76,6 @@ function createStyleCollection(): StyleCollectionType {
   const baseClear = styles.clear.bind(styles);
   styles.clear = () => {
     collection.version++;
-    collection.clearVersion++;
     baseClear();
   };
 
@@ -90,7 +85,6 @@ function createStyleCollection(): StyleCollectionType {
       return observable([], isDeepEqual);
     }),
     version: 0,
-    clearVersion: 0,
     inject: function (options: ReactNativeCssStyleSheet) {
       batch(() => {
         StyleCollection.styles("will-change-variable").set([
