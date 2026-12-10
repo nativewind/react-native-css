@@ -62,11 +62,27 @@ import { Text } from "react-native-css/components/Text";`,
         code: `import View from 'react-native-web/dist/modules/View';`,
         output: `import { View } from "react-native-css/components/View";`,
       },
+      /* react-native-web's own files are left as written (#380) */
       {
         code: `import View from '../View';`,
-        output: `import { View } from "react-native-css/components/View";`,
+        output: `import View from "../View";`,
         babelOptions: {
           filename: "react-native-web/dist/modules/ScrollView/index.js",
+        },
+      },
+      {
+        code: `import FlatList from '../../../../exports/FlatList';`,
+        output: `import FlatList from "../../../../exports/FlatList";`,
+        babelOptions: {
+          filename:
+            "/app/node_modules/react-native-web/dist/vendor/react-native/Animated/components/AnimatedFlatList.js",
+        },
+      },
+      {
+        code: `import { View } from 'react-native-web';`,
+        output: `import { View } from "react-native-css/components/View";`,
+        babelOptions: {
+          filename: "/home/me/react-native-web/src/App.js",
         },
       },
 
@@ -119,9 +135,7 @@ import { Text } from "react-native-css/components/Text";`,
       },
       {
         code: `const View = _interopRequireDefault(require('../View'));`,
-        output: `const View = _interopRequireDefault(
-  require("react-native-css/components/View"),
-);`,
+        output: `const View = _interopRequireDefault(require("../View"));`,
         babelOptions: {
           filename: "react-native-web/dist/modules/ScrollView/index.js",
         },

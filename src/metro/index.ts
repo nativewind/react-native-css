@@ -14,7 +14,14 @@ export interface WithReactNativeCSSOptions extends CompilerOptions {
   typescriptEnvPath?: string | undefined;
   /* Disable generation of the types-env.d.ts file. Defaults false */
   disableTypeScriptGeneration?: boolean | undefined;
-  /** Add className to all React Native primitives. Defaults false */
+  /**
+   * Add className to all React Native primitives. Defaults false
+   *
+   * On web, `Animated.View`, `Animated.Text` and `Animated.Image` only accept
+   * className when this is enabled: the babel preset leaves react-native-web's
+   * own files alone. Without it, wrap the component yourself, e.g.
+   * `Animated.createAnimatedComponent(View)` or `styled(Animated.View)`.
+   */
   globalClassNamePolyfill?: boolean | undefined;
   hexColors?: boolean | undefined;
   /** How native builds print the compiler's warnings. Defaults "summary" */
