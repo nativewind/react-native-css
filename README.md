@@ -88,7 +88,7 @@ Import Tailwind's utilities outside a cascade layer. React Native Web's own styl
 
 ### Other bundlers
 
-`react-native-css` officially supports Metro and Vite, but we welcome community contributions to support other bundlers like Webpack or Turbopack.
+`react-native-css` supports Metro and Vite, and we welcome community contributions to support other bundlers like Webpack or Turbopack.
 
 More documentation coming soon.
 
