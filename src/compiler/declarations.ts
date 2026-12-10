@@ -3106,14 +3106,6 @@ function toRgbChannel(coordinate: number | null): number {
   return Math.round((coordinate ?? 0) * 255);
 }
 
-// The second lightningcss pass reparses a hue as a float32, whose step from 2 ** 32 spans more than a turn
-const FLOAT32_HUE_LIMIT = 2 ** 32;
-
-// Browsers render an infinite or NaN hue as 0, and past the float32 limit a hue names no angle either
-function toHueDegrees(hue: number): number {
-  return Math.abs(hue) < FLOAT32_HUE_LIMIT ? hue : 0;
-}
-
 export function parseUnresolvedColor(
   color: UnresolvedColor,
   builder: StylesheetBuilder,
@@ -3137,7 +3129,7 @@ export function parseUnresolvedColor(
       // The channels are resolved here, so they convert to the sRGB parseColor writes for the same colour
       const { coords } = new Color({
         space: "hsl",
-        coords: [toHueDegrees(color.h), color.s, color.l],
+        coords: [color.h, color.s, color.l],
       }).to("srgb");
 
       return [

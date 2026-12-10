@@ -164,13 +164,6 @@ const BROWSER_COLORS = [
   ["hsl(33.3 47.4% 11.2%)", "rgba(42, 30, 15, 0.5)"],
 ] as const;
 
-// The same browsers render an infinite or NaN hue as hue 0
-const NON_FINITE_HUE_COLORS = [
-  ["hsl(calc(infinity) 50% 50%)", "rgba(191, 64, 64, 0.5)"],
-  ["hsl(calc(-infinity) 50% 50%)", "rgba(191, 64, 64, 0.5)"],
-  ["hsl(calc(NaN) 50% 50%)", "rgba(191, 64, 64, 0.5)"],
-] as const;
-
 function withAlpha(color: string, alpha: string) {
   return `${color.slice(0, -1)} / ${alpha})`;
 }
@@ -195,21 +188,18 @@ function renderInParent() {
 }
 
 describe("a colour with an unresolved alpha renders what browsers compute", () => {
-  test.each([...BROWSER_COLORS, ...NON_FINITE_HUE_COLORS])(
-    "%s, alpha read at runtime",
-    (color, expected) => {
-      registerCSS(
-        `.parent { --a: 0.5; } .my-class { background-color: ${withAlpha(color, "var(--a)")}; }`,
-        { inlineVariables: false },
-      );
+  test.each(BROWSER_COLORS)("%s, alpha read at runtime", (color, expected) => {
+    registerCSS(
+      `.parent { --a: 0.5; } .my-class { background-color: ${withAlpha(color, "var(--a)")}; }`,
+      { inlineVariables: false },
+    );
 
-      renderInParent();
+    renderInParent();
 
-      expect(renderedBackground()).toBe(processColor(expected));
-    },
-  );
+    expect(renderedBackground()).toBe(processColor(expected));
+  });
 
-  test.each([...BROWSER_COLORS, ...NON_FINITE_HUE_COLORS])(
+  test.each(BROWSER_COLORS)(
     "%s, alpha read from a fallback",
     (color, expected) => {
       registerCSS(
@@ -257,57 +247,6 @@ describe("a colour with an unresolved alpha renders what browsers compute", () =
     renderInParent();
 
     expect(renderedBackground()).toBe(processColor("rgba(255, 0, 0, 0.25)"));
-  });
-});
-
-describe("a hue the second lightningcss pass reads as a float32", () => {
-  // Chromium and WebKit reduce 3e9 to 120deg; Firefox renders it as hue 0
-  test("below 2 ** 32 the hue reduces", () => {
-    registerCSS(
-      `.my-class { background-color: ${withAlpha("hsl(3e9 100% 50%)", "var(--a, 0.5)")}; }`,
-    );
-
-    renderInParent();
-
-    expect(renderedBackground()).toBe(processColor("rgba(0, 255, 0, 0.5)"));
-  });
-
-  test.each(["4294967296", "1e20", "1e38"])(
-    "%s names no angle and renders as hue 0",
-    (hue) => {
-      registerCSS(`
-        .my-class { background-color: ${withAlpha(`hsl(${hue} 100% 50%)`, "var(--a, 0.5)")}; }
-        .resolved { background-color: hsl(${hue} 100% 50% / 0.5); }
-      `);
-
-      render(
-        <>
-          <View testID={testID} className="my-class" />
-          <View testID="resolved" className="resolved" />
-        </>,
-      );
-
-      expect(renderedBackground()).toBe(processColor("rgba(255, 0, 0, 0.5)"));
-      expect(renderedBackground("resolved")).toBe(renderedBackground());
-    },
-  );
-
-  // lightningcss's first pass resolves an infinite hue to an achromatic colour; browsers render hue 0
-  test("lightningcss resolves calc(infinity) to black where the unresolved spelling renders hue 0", () => {
-    registerCSS(`
-      .resolved { background-color: hsl(calc(infinity) 100% 50%); }
-      .my-class { background-color: ${withAlpha("hsl(calc(infinity) 100% 50%)", "var(--a, 1)")}; }
-    `);
-
-    render(
-      <>
-        <View testID="resolved" className="resolved" />
-        <View testID={testID} className="my-class" />
-      </>,
-    );
-
-    expect(renderedBackground("resolved")).toBe(processColor("#000"));
-    expect(renderedBackground()).toBe(processColor("rgb(255, 0, 0)"));
   });
 });
 
