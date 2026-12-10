@@ -19,6 +19,7 @@ import * as functions from "./functions";
 import { lineHeight } from "./line-height";
 import { scaleFactor } from "./scale-factor";
 import * as shorthands from "./shorthands";
+import { isTransformComponent } from "./transform-component";
 import { em, rem, vh, vw } from "./units";
 import { varResolver } from "./variables";
 
@@ -125,10 +126,13 @@ export function resolveValue(
         // translate, rotate, scale, etc.
         const resolved = simpleResolve(value[2], castToArray);
         // CSS scale percentages describe a factor, unlike translation percentages.
+        // A keyword from a var() is no transform component, and React Native throws on it
         const component =
           name === "scaleX" || name === "scaleY" || name === "scale"
             ? scaleFactor(resolved)
-            : resolved;
+            : typeof resolved === "string" && !isTransformComponent(resolved)
+              ? null
+              : resolved;
 
         return component === undefined || component === null
           ? null

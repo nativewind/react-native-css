@@ -6,6 +6,7 @@ import {
 
 import type { SimpleResolveValue, StyleFunctionResolver } from "../resolve";
 import { scaleFactor } from "../scale-factor";
+import { isTransformComponent } from "../transform-component";
 
 // A component left without a valid value makes the declaration invalid at computed-value time (css-variables-1 §3.1), which null carries
 export const scale: StyleFunctionResolver = (resolveValue, descriptor) => {
@@ -117,16 +118,4 @@ function pushOperand(operands: unknown[], operand: unknown) {
   } else {
     operands.push(operand);
   }
-}
-
-// A number, or a dimension such as "45deg" or "-50%". A keyword such as none
-// from a var() is not one: React Native throws on it, and the property is none
-function isTransformComponent(value: unknown): value is string | number {
-  if (typeof value === "number") return true;
-  if (typeof value !== "string") return false;
-
-  const first = value.charCodeAt(0);
-  return (
-    (first >= 48 && first <= 57) || first === 45 || first === 43 || first === 46
-  );
 }

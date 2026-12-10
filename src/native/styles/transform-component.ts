@@ -1,0 +1,11 @@
+// A number, or a dimension such as "45deg" or "-50%". A keyword such as none
+// from a var() is not one: React Native throws on it, and the property is none
+export function isTransformComponent(value: unknown): value is string | number {
+  if (typeof value === "number") return true;
+  if (typeof value !== "string") return false;
+
+  const first = value.charCodeAt(0);
+  return (
+    (first >= 48 && first <= 57) || first === 45 || first === 43 || first === 46
+  );
+}
