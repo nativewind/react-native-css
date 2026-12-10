@@ -71,6 +71,8 @@ export type ComponentState = {
   animated?: boolean;
   pressable?: undefined | boolean;
   interactions?: number;
+  /** True when this state was produced from a cached StaticClassPlan */
+  isPlanState?: boolean | undefined;
 };
 
 type RuleEffect = Effect & { committed: ComponentState };

@@ -5,6 +5,7 @@ import { StyleCollection } from "react-native-css/native-internal";
 import { testRule } from "../conditions";
 import { DEFAULT_CONTAINER_NAME } from "../conditions/container-query";
 import {
+  hasSpecialStyleEntry,
   INLINE_RULE_SYMBOL,
   NO_SPECIAL_STYLE,
   type RenderGuard,
@@ -28,6 +29,15 @@ import {
 import { stylesFamily } from "../styles";
 import { substituteOwnReferences } from "../styles/variables";
 import {
+  generateHash,
+  getConfigPlanEntry,
+  getStaticClassPlan,
+  getTokens,
+  getVarPlanEntry,
+  hasStaticPlan,
+  MAX_PLAN_CACHE,
+} from "./static-plan";
+import {
   INTERACTION_ACTIVE,
   INTERACTION_FOCUS,
   INTERACTION_HOVER,
@@ -36,7 +46,13 @@ import {
   type Config,
 } from "./useNativeCss";
 
-export { INLINE_RULE_SYMBOL };
+export { generateHash, INLINE_RULE_SYMBOL, MAX_PLAN_CACHE };
+
+function warnVariableChange(source: unknown) {
+  console.log(
+    `ReactNativeCss: className '${source}' added or removed a variable after the initial render. This causes the components state to be reset and all children be re-mounted. Use the className 'will-change-variable' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
+  );
+}
 
 export function updateRules(
   state: ComponentState,
@@ -47,6 +63,119 @@ export function updateRules(
   forceUpdate = false,
   isRerender = true,
 ): ComponentState {
+  const configs = state.configs;
+
+  // Fast path: single default-style config with a cached static / rule.v / rule.m className plan.
+  // Skip when a slow-path ruleEffect.run() fires so an unmoved media/rule check
+  // compares against the same ruleReads shape and avoids a spurious re-render.
+  if (
+    configs.length === 1 &&
+    !state.containers &&
+    !state.animated &&
+    !state.pressable &&
+    !state.interactions &&
+    (!isRerender || forceUpdate || state.isPlanState)
+  ) {
+    const config = configs[0]!;
+    const target = config.target;
+    if (
+      target === "style" ||
+      (Array.isArray(target) && target.length === 1 && target[0] === "style")
+    ) {
+      const source = currentProps?.[config.source];
+      const styleProp = currentProps?.style;
+      if (
+        typeof source === "string" &&
+        source.length > 0 &&
+        !hasSpecialStyleEntry(styleProp)
+      ) {
+        const plan = getStaticClassPlan(source);
+        if (plan !== undefined) {
+          const configEntry = getConfigPlanEntry(plan, configs);
+
+          let hash: number;
+          let variables: VariableContextValue | undefined;
+          if (plan.usesVariables) {
+            const entry = getVarPlanEntry(
+              plan,
+              configEntry,
+              inheritedVariables,
+            );
+            hash = entry.hash;
+            variables = entry.variables;
+          } else {
+            hash = configEntry.noVarHash;
+          }
+
+          if (process.env.NODE_ENV !== "production" && isRerender) {
+            if (Boolean(variables) !== Boolean(state.variables)) {
+              warnVariableChange(source);
+            }
+          }
+
+          if (plan.ruleReads[1] !== plan.notifier.version) {
+            plan.ruleReads = [plan.notifier, plan.notifier.version];
+          }
+          const ruleReads = plan.ruleReads;
+
+          const stylesObs =
+            plan.rules.length === 0 && !state.stylesObs
+              ? undefined
+              : (stylesFamily.get(hash) ??
+                stylesFamily(
+                  hash,
+                  plan.usesVariables
+                    ? plan.hasImportant
+                      ? [...plan.rules, inheritedVariables]
+                      : { sorted: [...plan.rules, inheritedVariables] }
+                    : plan.sortedRulesArg,
+                ));
+
+          if (state.stylesObs === stylesObs && variables === state.variables) {
+            if (
+              !forceUpdate &&
+              (state.ruleReads === ruleReads ||
+                readSameObservables(state.ruleReads, ruleReads))
+            ) {
+              return state;
+            }
+            return {
+              ...state,
+              currentProps,
+              inheritedVariables,
+              inheritedContainers,
+              variables,
+              guards: undefined,
+              fastSource: config.source,
+              fastSourceValue: source,
+              fastStyleTarget: "style",
+              isPlanState: true,
+              ruleReads: forceUpdate ? [...ruleReads] : ruleReads,
+            };
+          }
+
+          return {
+            ...state,
+            currentProps,
+            inheritedVariables,
+            inheritedContainers,
+            stylesObs,
+            variables,
+            guards: undefined,
+            fastSource: config.source,
+            fastSourceValue: source,
+            fastStyleTarget: "style",
+            animated: false,
+            pressable: false,
+            interactions: 0,
+            isPlanState: true,
+            ruleReads,
+          };
+        }
+      }
+    }
+  }
+
   // React may discard the render this pass runs in, so it subscribes nothing and the commit observes what it read.
   // Allocate reads lazily so unstyled views share EMPTY_READS, and only create a Getter closure if needed.
   let ruleReadsArr: unknown[] | undefined;
@@ -54,7 +183,6 @@ export function updateRules(
   const getRead: () => Getter = () =>
     (readGetter ??= (obs) => recordRead((ruleReadsArr ??= []), obs));
 
-  const configs = state.configs;
   const canUseScalarGuards = configs.length === 1;
   let guards: RenderGuard[] | undefined = canUseScalarGuards ? undefined : [];
   let fastSource: string | undefined;
@@ -95,14 +223,19 @@ export function updateRules(
     const styleRuleSet = [];
 
     if (typeof source === "string" && source.length > 0) {
-      const classNames = source.split(/\s+/);
-      ruleReadsArr ??= [];
-      for (let i = 0; i < classNames.length; i++) {
-        const className = classNames[i]!;
-        if (className.length === 0) continue;
-        styleRuleSet.push(
-          ...recordRead(ruleReadsArr, StyleCollection.styles(className)),
-        );
+      const trimmed =
+        source.charCodeAt(0) <= 32 ||
+        source.charCodeAt(source.length - 1) <= 32
+          ? source.trim()
+          : source;
+      if (trimmed.length > 0) {
+        const classNames = getTokens(trimmed, hasStaticPlan(trimmed));
+        ruleReadsArr ??= [];
+        for (let i = 0; i < classNames.length; i++) {
+          styleRuleSet.push(
+            ...recordRead(ruleReadsArr, StyleCollection.styles(classNames[i]!)),
+          );
+        }
       }
     }
 
@@ -280,9 +413,7 @@ export function updateRules(
         const pressable = activeFamily.has(state.ruleEffectGetter);
 
         if (Boolean(variables) !== Boolean(state.variables)) {
-          console.log(
-            `ReactNativeCss: className '${source}' added or removed a variable after the initial render. This causes the components state to be reset and all children be re-mounted. Use the className 'will-change-variable' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
-          );
+          warnVariableChange(source);
         } else if (Boolean(containers) !== Boolean(state.containers)) {
           console.log(
             `ReactNativeCss: className '${source}' added or removed a container after the initial render. This causes the components state to be reset and all children be re-mounted. This will cause unexpected behavior. Use the className 'will-change-container' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
@@ -307,6 +438,7 @@ export function updateRules(
       fastSource,
       fastSourceValue,
       fastStyleTarget,
+      isPlanState: false,
       currentProps,
       inheritedVariables,
       inheritedContainers,
@@ -357,6 +489,7 @@ export function updateRules(
       animated,
       pressable,
       interactions,
+      isPlanState: false,
       variables,
       containers,
       // Fresh [] forces useLayoutEffect([ruleReads, stylesObs]) to re-run and refresh ruleEffect.committed
@@ -431,6 +564,7 @@ export function updateRules(
     animated,
     pressable,
     interactions,
+    isPlanState: false,
     ruleReads,
   };
 }
@@ -455,42 +589,9 @@ function pushInlineRule(read: Getter, item: any, styleRuleSet: StyleRule[]) {
   }
 }
 
-/**
- * Get a unique number for a weak key. Starts at 1, since `mix32(0)` is 0.
- */
-let hashKeyCount = 1;
-const hashKeyFamily = weakFamily(() => hashKeyCount++);
-
 export function generateStateHash(
   state: ComponentState,
   iterableKeys: Iterable<WeakKey>,
 ): number {
   return generateHash([state.configs, ...iterableKeys]);
-}
-
-// Murmur3's 32-bit finalizer, so neighbouring ids give unrelated values
-function mix32(x: number) {
-  x ^= x >>> 16;
-  x = Math.imul(x, 0x85ebca6b);
-  x ^= x >>> 13;
-  x = Math.imul(x, 0xc2b2ae35);
-  x ^= x >>> 16;
-  return x;
-}
-
-/**
- * Hash a set of weak keys into a 53-bit integer. Each id is mixed into two 32-bit values summed
- * across the set, so the hash is order-independent without a sort. A collision would hand one
- * element another's styles, but at 53 bits the odds are about n² / 2^54 for n live entries.
- */
-export function generateHash(keys: WeakKey[]): number {
-  let a = 0;
-  let b = 0;
-  for (const key of keys) {
-    const h = mix32(hashKeyFamily(key));
-    a = (a + h) | 0;
-    b = (b + mix32(h ^ 0x9e3779b9)) | 0;
-  }
-  // 32 bits of `a` and the top 21 of `b`: 53 bits, exactly representable as a number.
-  return (a >>> 0) * 0x200000 + (b >>> 11);
 }

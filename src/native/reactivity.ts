@@ -289,6 +289,9 @@ export function family<Key, Result = Key, Args extends any = void>(
       return value;
     },
     {
+      get(key: Key) {
+        return map.get(key);
+      },
       delete(key: Key) {
         return map.delete(key);
       },

@@ -33,6 +33,8 @@ interface StyleCollectionType {
   styles: ReturnType<typeof family<string, Observable<StyleRuleSet>>>;
   keyframes: ReturnType<typeof family<string, Observable<Animation[1]>>>;
   inject: (options: ReactNativeCssStyleSheet) => void;
+  /** Incremented whenever any stylesheet class entry is updated or cleared */
+  version: number;
 }
 
 declare global {
@@ -42,76 +44,115 @@ declare global {
     | undefined;
 }
 
-globalThis.__react_native_css_style_collection ??= {
-  styles: family<string, Observable<StyleRuleSet>>(() => {
-    return observable([], isDeepEqual);
-  }),
-  keyframes: family<string, Observable<Animation[1]>>(() => {
-    return observable([], isDeepEqual);
-  }),
-  inject: function (options: ReactNativeCssStyleSheet) {
-    batch(() => {
-      StyleCollection.styles("will-change-variable").set([
-        {
-          s: [0],
-          v: [],
-        },
-      ]);
+function createStyleCollection(): StyleCollectionType {
+  const styles = family<string, Observable<StyleRuleSet>>(() => {
+    const obs = observable<StyleRuleSet>([], isDeepEqual);
+    const baseSet = obs.set;
+    obs.set = (arg) => {
+      collection.version++;
+      baseSet(arg);
+    };
+    return obs;
+  });
 
-      StyleCollection.styles("will-change-container").set([
-        {
-          s: [0],
-          c: [DEFAULT_CONTAINER_NAME],
-        },
-      ]);
+  const baseDelete = styles.delete.bind(styles);
+  styles.delete = (key) => {
+    const removed = baseDelete(key);
+    if (removed) {
+      collection.version++;
+    }
+    return removed;
+  };
 
-      StyleCollection.styles("will-change-animation").set([
-        {
-          s: [0],
-          a: true,
-        },
-      ]);
+  const baseDeleteIf = styles.deleteIf.bind(styles);
+  styles.deleteIf = (key, value) => {
+    const removed = baseDeleteIf(key, value);
+    if (removed) {
+      collection.version++;
+    }
+    return removed;
+  };
 
-      StyleCollection.styles("will-change-pressable").set([
-        {
-          s: [0],
-          p: {
-            h: 1,
+  const baseClear = styles.clear.bind(styles);
+  styles.clear = () => {
+    collection.version++;
+    baseClear();
+  };
+
+  const collection: StyleCollectionType = {
+    styles,
+    keyframes: family<string, Observable<Animation[1]>>(() => {
+      return observable([], isDeepEqual);
+    }),
+    version: 0,
+    inject: function (options: ReactNativeCssStyleSheet) {
+      batch(() => {
+        StyleCollection.styles("will-change-variable").set([
+          {
+            s: [0],
+            v: [],
           },
-        },
-      ]);
+        ]);
 
-      if (options.s) {
-        for (const style of options.s) {
-          StyleCollection.styles(style[0]).set(style[1]);
+        StyleCollection.styles("will-change-container").set([
+          {
+            s: [0],
+            c: [DEFAULT_CONTAINER_NAME],
+          },
+        ]);
+
+        StyleCollection.styles("will-change-animation").set([
+          {
+            s: [0],
+            a: true,
+          },
+        ]);
+
+        StyleCollection.styles("will-change-pressable").set([
+          {
+            s: [0],
+            p: {
+              h: 1,
+            },
+          },
+        ]);
+
+        if (options.s) {
+          for (const style of options.s) {
+            StyleCollection.styles(style[0]).set(style[1]);
+          }
         }
-      }
 
-      if (options.k) {
-        for (const keyframes of options.k) {
-          StyleCollection.keyframes(keyframes[0]).set(keyframes[1]);
+        if (options.k) {
+          for (const keyframes of options.k) {
+            StyleCollection.keyframes(keyframes[0]).set(keyframes[1]);
+          }
         }
-      }
 
-      if (options.vr) {
-        for (const entry of options.vr) {
-          rootVariables(entry[0]).set(entry[1]);
+        if (options.vr) {
+          for (const entry of options.vr) {
+            rootVariables(entry[0]).set(entry[1]);
+          }
         }
-      }
 
-      if (options.vu) {
-        for (const entry of options.vu) {
-          universalVariables(entry[0]).set(entry[1]);
+        if (options.vu) {
+          for (const entry of options.vu) {
+            universalVariables(entry[0]).set(entry[1]);
+          }
         }
-      }
 
-      // Added by name like vr and vu, since Metro injects each CSS file apart and a registration holds across them
-      for (const [name, inherits, initialValue] of options.vp ?? []) {
-        registeredInheritance(name).set(inherits);
-        registeredInitialValues(name).set(initialValue);
-      }
-    });
-  },
-};
+        // Added by name like vr and vu, since Metro injects each CSS file apart and a registration holds across them
+        for (const [name, inherits, initialValue] of options.vp ?? []) {
+          registeredInheritance(name).set(inherits);
+          registeredInitialValues(name).set(initialValue);
+        }
+      });
+    },
+  };
+
+  return collection;
+}
+
+globalThis.__react_native_css_style_collection ??= createStyleCollection();
 
 export const StyleCollection = globalThis.__react_native_css_style_collection;

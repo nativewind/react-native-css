@@ -149,9 +149,21 @@ function filterCssVariables(value: any, depth = 0): any | undefined {
 export const stylesFamily = family(
   (
     hash: number,
-    rules: Set<StyleRule | InlineVariable | VariableContextValue>,
+    rules:
+      | Iterable<StyleRule | InlineVariable | VariableContextValue>
+      | {
+          sorted: (StyleRule | InlineVariable | VariableContextValue)[];
+        },
   ) => {
-    const sortedRules = Array.from(rules).sort(specificityCompareFn);
+    let sortedRules: (StyleRule | InlineVariable | VariableContextValue)[];
+    if ("sorted" in rules) {
+      sortedRules = rules.sorted;
+    } else {
+      sortedRules = Array.from(rules);
+      if (sortedRules.length > 1) {
+        sortedRules.sort(specificityCompareFn);
+      }
+    }
 
     const obs = observable((read) => calculateProps(read, sortedRules));
 
