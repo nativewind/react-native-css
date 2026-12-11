@@ -1,7 +1,12 @@
-import { StyleSheet } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 import { render, screen } from "@testing-library/react-native";
-import { SafeAreaView } from "react-native-css/components/react-native-safe-area-context";
+import { VariableContextProvider } from "react-native-css";
+import {
+  SafeAreaProvider,
+  SafeAreaView,
+} from "react-native-css/components/react-native-safe-area-context";
+import { View as CssView } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
 import { SafeAreaView as OriginalSafeAreaView } from "react-native-safe-area-context";
 
@@ -58,5 +63,46 @@ describe("SafeAreaView from the safe-area-context shim", () => {
     render(<SafeAreaView testID="subject" />);
 
     expect(screen.getByTestId("subject")).toBeTruthy();
+  });
+});
+
+describe("SafeAreaProvider", () => {
+  const metrics = {
+    frame: { x: 0, y: 0, width: 320, height: 640 },
+    insets: { top: 44, left: 0, right: 0, bottom: 34 },
+  };
+
+  test("ancestor variables still reach through SafeAreaProvider", () => {
+    registerCSS(
+      `
+      .theme { --accent: #654321; }
+      .child {
+        color: var(--brand);
+        background-color: var(--accent);
+        padding-top: var(--react-native-css-safe-area-inset-top);
+        padding-bottom: var(--react-native-css-safe-area-inset-bottom);
+      }
+    `,
+      { inlineVariables: false },
+    );
+
+    render(
+      <VariableContextProvider value={{ "--brand": "#123456" }}>
+        <CssView className="theme">
+          <SafeAreaProvider initialMetrics={metrics}>
+            <View>
+              <CssView testID="child" className="child" />
+            </View>
+          </SafeAreaProvider>
+        </CssView>
+      </VariableContextProvider>,
+    );
+
+    expect(screen.getByTestId("child").props.style).toStrictEqual({
+      color: "#123456",
+      backgroundColor: "#654321",
+      paddingTop: 44,
+      paddingBottom: 34,
+    });
   });
 });

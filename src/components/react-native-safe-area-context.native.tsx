@@ -1,14 +1,11 @@
-import { useContext, useMemo, type PropsWithChildren } from "react";
+import { useMemo, type PropsWithChildren } from "react";
 
 import {
   useCssElement,
   type StyledConfiguration,
   type StyledProps,
 } from "react-native-css";
-import {
-  VariableContext,
-  VariableContextProvider,
-} from "react-native-css/native-internal";
+import { VariableContextProvider } from "react-native-css/native-internal";
 import {
   SafeAreaProvider as OriginalSafeAreaProvider,
   SafeAreaView as OriginalSafeAreaView,
@@ -45,17 +42,15 @@ export function SafeAreaProvider({
 
 function SafeAreaEnv({ children }: PropsWithChildren) {
   const insets = useSafeAreaInsets();
-  const parentVars = useContext(VariableContext);
 
   const value = useMemo(
     () => ({
-      ...parentVars,
       "--react-native-css-safe-area-inset-bottom": insets.bottom,
       "--react-native-css-safe-area-inset-left": insets.left,
       "--react-native-css-safe-area-inset-right": insets.right,
       "--react-native-css-safe-area-inset-top": insets.top,
     }),
-    [parentVars, insets],
+    [insets],
   );
 
   return (
