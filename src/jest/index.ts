@@ -6,7 +6,7 @@ import { compile, type CompilerOptions } from "react-native-css/compiler";
 import { StyleCollection } from "react-native-css/native";
 import { resetVariableRegistries } from "react-native-css/native-internal";
 
-import { colorScheme, dimensions } from "../native/reactivity";
+import { colorScheme, dimensions, reducedMotion } from "../native/reactivity";
 
 declare global {
   /* eslint-disable @typescript-eslint/no-namespace */
@@ -27,6 +27,7 @@ beforeEach(() => {
     "unspecified" as Parameters<typeof Appearance.setColorScheme>[0],
   );
   colorScheme.set(null);
+  reducedMotion.set(undefined);
 });
 
 const debugDefault = Boolean(

@@ -3,9 +3,9 @@ import { Appearance, PixelRatio } from "react-native";
 import { act, render, screen } from "@testing-library/react-native";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
-import { colorScheme } from "react-native-css/runtime";
+import { colorScheme, reducedMotion } from "react-native-css/runtime";
 
-import { dimensions, reducedMotion } from "../../native/reactivity";
+import { deviceReducedMotion, dimensions } from "../../native/reactivity";
 
 jest.mock("react-native", () => {
   const RN = jest.requireActual("react-native");
@@ -319,16 +319,16 @@ describe("max-resolution", () => {
 });
 
 describe("a reduced-motion preference AccessibilityInfo has not answered", () => {
-  let answered: ReturnType<typeof reducedMotion.get>;
+  let answered: ReturnType<typeof deviceReducedMotion.get>;
 
   beforeEach(() => {
-    answered = reducedMotion.get();
-    reducedMotion.set(undefined);
+    answered = deviceReducedMotion.get();
+    deviceReducedMotion.set(undefined);
   });
 
   afterEach(() => {
     act(() => {
-      reducedMotion.set(answered);
+      deviceReducedMotion.set(answered);
     });
   });
 
@@ -342,7 +342,7 @@ describe("a reduced-motion preference AccessibilityInfo has not answered", () =>
     expect(component.props.style).toStrictEqual({ color: "#000" });
 
     act(() => {
-      reducedMotion.set("reduce");
+      deviceReducedMotion.set("reduce");
     });
     expect(component.props.style).toStrictEqual({ color: "#020202" });
   });
@@ -377,20 +377,72 @@ describe("a reduced-motion preference AccessibilityInfo has not answered", () =>
     expect(component.props.style).toStrictEqual({ color: "#000" });
 
     act(() => {
-      reducedMotion.set("no-preference");
+      deviceReducedMotion.set("no-preference");
     });
     expect(component.props.style).toStrictEqual({ color: "#010101" });
 
     act(() => {
-      reducedMotion.set("reduce");
+      deviceReducedMotion.set("reduce");
     });
     expect(component.props.style).toStrictEqual({ color: "#020202" });
 
     act(() => {
-      reducedMotion.set("no-preference");
+      deviceReducedMotion.set("no-preference");
     });
     expect(component.props.style).toStrictEqual({ color: "#010101" });
   });
+});
+
+test("reducedMotion.set holds through a change of the device's setting, and set(null) follows the device again", () => {
+  registerCSS(`
+.my-class { color: #000000; }
+@media (prefers-reduced-motion: reduce) { .my-class { color: #020202; } }`);
+  const answered = deviceReducedMotion.get();
+
+  render(<View testID={testID} className="my-class" />);
+  const component = screen.getByTestId(testID);
+
+  try {
+    act(() => {
+      reducedMotion.set("no-preference");
+      deviceReducedMotion.set("reduce");
+    });
+    expect(reducedMotion.get()).toBe("no-preference");
+    expect(component.props.style).toStrictEqual({ color: "#000" });
+
+    act(() => {
+      reducedMotion.set(null);
+    });
+    expect(reducedMotion.get()).toBe("reduce");
+    expect(component.props.style).toStrictEqual({ color: "#020202" });
+  } finally {
+    act(() => {
+      deviceReducedMotion.set(answered);
+    });
+  }
+});
+
+test("reducedMotion.set overrides the device's preference, and set(null) follows the device again at once", () => {
+  registerCSS(`
+.my-class { color: #000000; }
+@media (prefers-reduced-motion: reduce) { .my-class { color: #020202; } }`);
+
+  render(<View testID={testID} className="my-class" />);
+  const component = screen.getByTestId(testID);
+  expect(reducedMotion.get()).toBe("no-preference");
+  expect(component.props.style).toStrictEqual({ color: "#000" });
+
+  act(() => {
+    reducedMotion.set("reduce");
+  });
+  expect(reducedMotion.get()).toBe("reduce");
+  expect(component.props.style).toStrictEqual({ color: "#020202" });
+
+  act(() => {
+    reducedMotion.set(null);
+  });
+  expect(reducedMotion.get()).toBe("no-preference");
+  expect(component.props.style).toStrictEqual({ color: "#000" });
 });
 
 // Chromium 156, Firefox 157 and WebKit 27.2 agree on every row: [query, reduce/light, reduce/dark, no-preference/light, no-preference/dark]
