@@ -155,6 +155,11 @@ export type RNStyle = ViewStyle & TextStyle & ImageStyle;
 
 export interface ColorScheme {
   get: () => ColorSchemeName | null | undefined;
+  /**
+   * @deprecated Use React Native's `Appearance.setColorScheme()` to choose a
+   * scheme, `"unspecified"` to follow the system again, and `useColorScheme()`
+   * from `react-native` to read it. This library follows `Appearance`.
+   */
   set: (value: ColorSchemeName | null | undefined) => void;
 }
 

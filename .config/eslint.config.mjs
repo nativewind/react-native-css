@@ -63,6 +63,8 @@ export default tseslint.config(
     rules: {
       "@typescript-eslint/no-unsafe-assignment": "off",
       "@typescript-eslint/no-unsafe-member-access": "off",
+      // Tests drive the scheme through colorScheme.set(), since Appearance sends no change events under jest
+      "@typescript-eslint/no-deprecated": "off",
     },
   },
   // Enforce new members automatically via linting rather than tests
