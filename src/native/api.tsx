@@ -74,9 +74,9 @@ export const colorScheme: ColorScheme = {
     return colorSchemeObs.get() ?? Appearance.getColorScheme() ?? "light";
   },
   set(value) {
-    return colorSchemeObs.set(
-      value === "light" || value === "dark" ? value : null,
-    );
+    const scheme = value === "light" || value === "dark" ? value : null;
+    // No scheme means follow the system, so take the one Appearance reports
+    colorSchemeObs.set(scheme ?? Appearance.getColorScheme());
   },
 };
 
