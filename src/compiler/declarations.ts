@@ -3101,6 +3101,11 @@ export function parseTranslateProp(
   return parseLength(value[prop], builder);
 }
 
+// colorjs.io holds sRGB in 0-1 and rgba() takes 0-255; CSS Color 4 renders a missing component as 0
+function toRgbChannel(coordinate: number | null): number {
+  return Math.round((coordinate ?? 0) * 255);
+}
+
 export function parseUnresolvedColor(
   color: UnresolvedColor,
   builder: StylesheetBuilder,
@@ -3108,28 +3113,41 @@ export function parseUnresolvedColor(
   allowAuto: boolean,
 ): StyleDescriptor {
   switch (color.type) {
-    case "rgb":
+    case "rgb": {
+      // rgba() takes 0-255; lightningcss before 1.30 hands the channels over in 0-1
+      const { rgb } = builder.unresolvedColorScale;
+
       return [
         {},
         "rgba",
         [
-          [round(color.r * 255)],
-          [round(color.g * 255)],
-          [round(color.b * 255)],
+          [round(color.r * rgb)],
+          [round(color.g * rgb)],
+          [round(color.b * rgb)],
           [parseUnparsed(color.alpha, builder, property)],
         ],
       ];
-    case "hsl":
+    }
+    case "hsl": {
+      // The channels are resolved here, so they convert to the sRGB parseColor writes for the same colour.
+      // colorjs.io takes saturation and lightness in 0-100; lightningcss before 1.30 hands them over in 0-1
+      const { hsl } = builder.unresolvedColorScale;
+      const { coords } = new Color({
+        space: "hsl",
+        coords: [color.h, color.s * hsl, color.l * hsl],
+      }).to("srgb");
+
       return [
         {},
-        color.type,
+        "rgba",
         [
-          [color.h],
-          [color.s],
-          [color.l],
+          [toRgbChannel(coords[0])],
+          [toRgbChannel(coords[1])],
+          [toRgbChannel(coords[2])],
           [parseUnparsed(color.alpha, builder, property)],
         ],
       ];
+    }
     case "light-dark": {
       const extraRule = builder.extendRule({
         m: [["=", "prefers-color-scheme", "dark"]],
