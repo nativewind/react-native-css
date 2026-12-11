@@ -2,7 +2,7 @@ import { memo, useEffect } from "react";
 import type { ViewProps } from "react-native";
 
 import { render, screen } from "@testing-library/react-native";
-import { styled } from "react-native-css";
+import { styled, vars } from "react-native-css";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 // `react-native-css` is the web surface to TypeScript, so the native
@@ -523,7 +523,7 @@ test("VariableContextProvider with an undefined value leaves the var() fallback 
   expect(component.props.style).toStrictEqual({ color: "green" });
 });
 
-test("VariableContextProvider clears a variable with unset", () => {
+test("VariableContextProvider clears a variable with initial", () => {
   registerCSS(`
     :root { --my-var: green; }
     .other { --my-var: blue; }
@@ -532,14 +532,110 @@ test("VariableContextProvider clears a variable with unset", () => {
 
   render(
     <VariableContextProvider value={{ "--my-var": "red" }}>
-      <VariableContextProvider value={{ "--my-var": "unset" }}>
+      <VariableContextProvider value={{ "--my-var": "initial" }}>
         <View testID={testID} className="test" />
       </VariableContextProvider>
     </VariableContextProvider>,
   );
 
   const component = screen.getByTestId(testID);
-  expect(component.props.style).toStrictEqual({ color: undefined });
+  expect(component.props.style).toStrictEqual({});
+});
+
+// css-cascade-5 §7.3: custom properties inherit, so these take the parent's value
+const inheritingKeywords = [
+  "unset",
+  "inherit",
+  "revert",
+  "revert-layer",
+  "INHERIT",
+];
+
+describe.each([
+  ["VariableContextProvider", "provider"],
+  ["vars()", "vars"],
+] as const)("%s with a CSS-wide keyword", (_, source) => {
+  function Variables({
+    value,
+    children,
+  }: {
+    value: Record<`--${string}`, string>;
+    children: React.ReactNode;
+  }) {
+    return source === "provider" ? (
+      <VariableContextProvider value={value}>
+        {children}
+      </VariableContextProvider>
+    ) : (
+      <View style={vars(value)}>{children}</View>
+    );
+  }
+
+  test.each([
+    ...inheritingKeywords.map((keyword): [string, string] => [keyword, "red"]),
+    ["initial", "green"],
+  ])("%s with a fallback gives %s", (keyword, expected) => {
+    registerCSS(`
+      .other { --my-var: blue; }
+      .other-2 { --my-var: purple; }
+      .test { color: var(--my-var, green); }
+    `);
+
+    render(
+      <Variables value={{ "--my-var": "red" }}>
+        <Variables value={{ "--my-var": keyword }}>
+          <View testID={testID} className="test" />
+        </Variables>
+      </Variables>,
+    );
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({
+      color: expected,
+    });
+  });
+
+  test.each([
+    ...inheritingKeywords.map((keyword): [string, object] => [
+      keyword,
+      { color: "red" },
+    ]),
+    ["initial", {}],
+  ])("%s without a fallback gives %o", (keyword, expected) => {
+    registerCSS(`
+      :root { --my-var: green; }
+      .other { --my-var: blue; }
+      .test { color: var(--my-var); }
+    `);
+
+    render(
+      <Variables value={{ "--my-var": "red" }}>
+        <Variables value={{ "--my-var": keyword }}>
+          <View testID={testID} className="test" />
+        </Variables>
+      </Variables>,
+    );
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual(expected);
+  });
+});
+
+test("vars() initial on the element hides its own declaration", () => {
+  registerCSS(`
+    .other { --my-var: purple; }
+    .test { --my-var: blue; color: var(--my-var, green); }
+  `);
+
+  render(
+    <View
+      testID={testID}
+      className="test"
+      style={vars({ "--my-var": "initial" })}
+    />,
+  );
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    color: "green",
+  });
 });
 
 test("variable overriding with classes", () => {

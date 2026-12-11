@@ -358,12 +358,35 @@ export function toVariableRecord(
   const record: Record<string, StyleDescriptor> = {};
 
   for (const [name, value] of Object.entries(variables)) {
-    if (value !== undefined) {
+    if (value === undefined) {
+      continue;
+    }
+
+    const keyword = cssWideKeyword(value);
+    if (keyword === "initial") {
+      // css-variables-1 §2.2: the guaranteed-invalid value, so a var() reading it takes its fallback
+      record[name.replace(/^--/, "")] = [{}, "initial"];
+    } else if (keyword === undefined) {
       record[name.replace(/^--/, "")] = value;
     }
+    // css-cascade-5 §7.3: custom properties inherit, so `inherit`, `unset`, `revert` and `revert-layer` take the parent's value, as no key does
   }
 
   return record;
+}
+
+const cssWideKeywords = new Set([
+  "initial",
+  "inherit",
+  "unset",
+  "revert",
+  "revert-layer",
+]);
+
+function cssWideKeyword(value: StyleDescriptor) {
+  if (typeof value !== "string" || value.length > 16) return;
+  const keyword = value.trim().toLowerCase();
+  return cssWideKeywords.has(keyword) ? keyword : undefined;
 }
 
 /** Reduced Motion ************************************************************/
