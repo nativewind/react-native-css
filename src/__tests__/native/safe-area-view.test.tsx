@@ -105,4 +105,53 @@ describe("SafeAreaProvider", () => {
       paddingBottom: 34,
     });
   });
+
+  test("ancestor variable updates reach through a mounted SafeAreaProvider", () => {
+    registerCSS(
+      `
+      .theme { --accent: #654321; }
+      .theme-alt { --accent: #abcdef; }
+      .child {
+        color: var(--brand);
+        background-color: var(--accent);
+        padding-top: var(--react-native-css-safe-area-inset-top);
+        padding-bottom: var(--react-native-css-safe-area-inset-bottom);
+      }
+    `,
+      { inlineVariables: false },
+    );
+
+    function Tree({ brand, theme }: { brand: string; theme: string }) {
+      return (
+        <VariableContextProvider value={{ "--brand": brand }}>
+          <CssView className={theme}>
+            <SafeAreaProvider initialMetrics={metrics}>
+              <View>
+                <CssView testID="child" className="child" />
+              </View>
+            </SafeAreaProvider>
+          </CssView>
+        </VariableContextProvider>
+      );
+    }
+
+    render(<Tree brand="#123456" theme="theme" />);
+
+    expect(screen.getByTestId("child").props.style).toStrictEqual({
+      color: "#123456",
+      backgroundColor: "#654321",
+      paddingTop: 44,
+      paddingBottom: 34,
+    });
+
+    // Same tree shape, so SafeAreaProvider stays mounted and its insets are unchanged
+    screen.rerender(<Tree brand="#fedcba" theme="theme-alt" />);
+
+    expect(screen.getByTestId("child").props.style).toStrictEqual({
+      color: "#fedcba",
+      backgroundColor: "#abcdef",
+      paddingTop: 44,
+      paddingBottom: 34,
+    });
+  });
 });
