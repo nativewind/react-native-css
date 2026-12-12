@@ -7,6 +7,7 @@ import type {
   ComponentType,
   ForwardRefExoticComponent,
   FunctionComponent,
+  PropsWithoutRef,
   ReactElement,
 } from "react";
 import type {
@@ -92,10 +93,10 @@ interface StyledConfigurationObject<
   target: T;
   nativeStyleMapping?:
     | (T extends false
-        ? NativeStyleMapping<string, ComponentProps<C>>
+        ? NativeStyleMapping<string, PropsWithoutRef<ComponentProps<C>>>
         : NativeStyleMapping<
             ResolveDotPath<T, ComponentProps<C>>,
-            ComponentProps<C>
+            PropsWithoutRef<ComponentProps<C>>
           >)
     | undefined;
   /** @deprecated Please use nativeStyleMapping */
@@ -128,7 +129,7 @@ export type ReactComponent<P = any> =
   | ForwardRefExoticComponent<P>;
 
 export type ComponentPropsDotNotation<C extends ReactComponent> = DotNotation<
-  ComponentProps<C>
+  PropsWithoutRef<ComponentProps<C>>
 >;
 
 /********************************    Styles    ********************************/
