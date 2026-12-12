@@ -12,7 +12,7 @@ The goal of this library is to provide the most complete CSS support for React N
 
 ### Metro based projects
 
-> [!TIP]  
+> [!TIP]
 > Most React Native projects use Metro as the bundler.
 
 You will need to add `withReactNativeCSS` to your Metro configuration.
@@ -189,7 +189,7 @@ export default function App() {
 }
 ```
 
-> [!IMPORTANT]  
+> [!IMPORTANT]
 > The hook returns a React Element, not a style object.
 
 #### `useNativeCssStyle`
@@ -213,7 +213,7 @@ export default function App() {
 }
 ```
 
-> [!IMPORTANT]  
+> [!IMPORTANT]
 > This hook may will only work on native platforms. It will return an empty object on web.
 > This hook may not support all features of the library.
 > This hooks does not support container queries or inheritance for children elements.
@@ -238,7 +238,7 @@ export default function App() {
 }
 ```
 
-> [!IMPORTANT]  
+> [!IMPORTANT]
 > This hook may will only work on native platforms. It will return `undefined` on web.
 > This hook may not support all features of the library.
 
@@ -272,11 +272,11 @@ export default function App() {
 }
 ```
 
-A custom property holds a token stream on web and a structured value on native, so this API accepts the values both platforms honour: a string, a number, a boolean, or an array of those (the `CustomPropertyValue` type).
+A custom property holds a token stream on web and a structured value on native, so this API accepts the values both platforms honour: a string, a number, or an array of those (the `CustomPropertyValue` type).
 
 An array is a comma-separated CSS list — a `font-family` stack, a `transition-property` list. A value whose parts are separated by spaces, such as a `box-shadow`, is a single string. `undefined` leaves the property unset, so an ancestor's value inherits. Anything beyond that needs a helper CSS class.
 
-> [!IMPORTANT]  
+> [!IMPORTANT]
 > By using `VariableContextProvider` you may need to disable the `inlineVariable` optimization
 
 ## Compiler warnings
@@ -390,7 +390,7 @@ yarn example start:build # Rebuild the project and start Expo CLI
 yarn example start:debug # Rebuild the project and start Expo CLI with debug logging
 ```
 
-> [!TIP]  
+> [!TIP]
 > `start:build` and `start:debug` will clear the cache before starting the Expo CLI. If you are experiencing issue with `yarn example start` not reflecting your changes, try running `yarn example start:build` or `yarn example start:debug`.
 
 ## License
