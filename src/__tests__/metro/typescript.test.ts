@@ -44,4 +44,17 @@ describe("setupTypeScript", () => {
     expect(existsSync(join(root, "react-native-css-env.d.ts"))).toBe(false);
     expect(readFileSync(join(root, "tsconfig.json"), "utf-8")).toBe(rootConfig);
   });
+
+  // Nx points projectRoot at the workspace root for SDK 53/54 apps that use the
+  // hoisted Expo, while it starts Expo from the app folder.
+  it("keeps the working directory when it is inside the project root", () => {
+    cwd.mockReturnValue(app);
+    const rootConfig = readFileSync(join(root, "tsconfig.json"), "utf-8");
+
+    setupTypeScript(undefined, undefined, root);
+
+    expect(existsSync(join(app, "react-native-css-env.d.ts"))).toBe(true);
+    expect(existsSync(join(root, "react-native-css-env.d.ts"))).toBe(false);
+    expect(readFileSync(join(root, "tsconfig.json"), "utf-8")).toBe(rootConfig);
+  });
 });

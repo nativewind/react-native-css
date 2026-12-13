@@ -1,6 +1,6 @@
 /* eslint-disable */
 import { existsSync, readFileSync, writeFileSync } from "fs";
-import { dirname, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import { CommentArray, parse, stringify } from "comment-json";
 
@@ -11,6 +11,14 @@ export function setupTypeScript(
   name = "react-native-css",
   projectRoot: string = process.cwd(),
 ) {
+  // Nx sets Metro's projectRoot to the workspace root for SDK 53/54 apps while it runs
+  // Expo from the app folder, so the cwd wins whenever it sits inside projectRoot.
+  const fromRoot = relative(projectRoot, process.cwd());
+  const root =
+    fromRoot === ".." || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)
+      ? projectRoot
+      : process.cwd();
+
   try {
     const ts = require("typescript");
     if (!ts) {
@@ -18,7 +26,7 @@ export function setupTypeScript(
     }
 
     const configFileName = ts.findConfigFile(
-      resolve(projectRoot),
+      resolve(root),
       ts.sys.fileExists,
       "tsconfig.json",
     );
@@ -27,7 +35,7 @@ export function setupTypeScript(
 
     const configPath = resolve(configFileName);
     const configDirectory = dirname(configPath);
-    const environmentFile = resolve(projectRoot, envPath);
+    const environmentFile = resolve(root, envPath);
     // A tsconfig is shared across platforms, so the entry it gains is written with `/`.
     const relativeEnvironmentFile = relative(configDirectory, environmentFile)
       .split(sep)
