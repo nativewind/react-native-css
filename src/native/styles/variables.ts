@@ -65,20 +65,26 @@ export function varResolver(
     }
 
     // A CSS-wide keyword resolves to nothing, and hides every other declaration on the element
-    let keyword = keywordOf(inlineVariables?.[name]);
-    // css-cascade-5 §7.3.3: `unset` is `inherit` on an inheriting property and `initial` on any other
-    if (keyword === "unset") {
-      keyword = inherits(name, get) ? "inherit" : "initial";
-    }
+    const own = inlineVariables?.[name];
+    let inheritsExplicitly = false;
+    if (Array.isArray(own) && own.length === 2) {
+      let keyword: unknown = own[1];
+      // css-cascade-5 §7.3.3: `unset` is `inherit` on an inheriting property and `initial` on any other
+      if (keyword === "unset") {
+        keyword = inherits(name, get) ? "inherit" : "initial";
+      }
 
-    // `initial` also hides the ancestor's value, leaving the registered initial value or the fallback
-    if (keyword === "initial") {
-      return resolve(get(registeredInitialValues(name))) ?? resolve(fallback);
+      // `initial` also hides the ancestor's value, leaving the registered initial value or the fallback
+      if (keyword === "initial") {
+        return resolve(get(registeredInitialValues(name))) ?? resolve(fallback);
+      }
+
+      inheritsExplicitly = keyword === "inherit";
     }
 
     // A universal selector declares the variable on this element. It has lower
     // specificity than the element's class declarations, but beats inheritance.
-    if (keyword === undefined) {
+    if (!inheritsExplicitly) {
       value = resolve(get(universalVariables(name)));
       if (variableCycles.has(name)) return resolve(fallback);
       if (value !== undefined) {
@@ -93,7 +99,7 @@ export function varResolver(
     // Only record guards when calculateProps actually received inherited context;
     // otherwise testGuards would compare an absence guard against a real context
     // that updateRules never passes back into calculateProps, looping forever.
-    const isInheriting = keyword === "inherit" || inherits(name, get);
+    const isInheriting = inheritsExplicitly || inherits(name, get);
 
     if (variables) {
       if (name in variables) {
@@ -158,16 +164,6 @@ export function varResolver(
 
 function isInitial(value: unknown) {
   return Array.isArray(value) && value.length === 2 && value[1] === "initial";
-}
-
-function keywordOf(
-  value: unknown,
-): "initial" | "inherit" | "unset" | undefined {
-  if (!Array.isArray(value) || value.length !== 2) return;
-  const keyword: unknown = value[1];
-  return keyword === "initial" || keyword === "inherit" || keyword === "unset"
-    ? keyword
-    : undefined;
 }
 
 function inherits(name: string, get: Getter) {
