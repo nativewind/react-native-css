@@ -42,3 +42,9 @@ declare module "react-native" {
     contentContainerClassName?: string | undefined;
   }
 }
+
+declare module "react-native-svg" {
+  interface CommonPathProps {
+    className?: string | undefined;
+  }
+}

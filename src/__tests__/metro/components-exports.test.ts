@@ -54,8 +54,20 @@ const EXPECTED_COMMONJS_INDEX = resolve(
 );
 const EXPECTED_SOURCE_INDEX = resolve(PACKAGE_ROOT, "src/components/index.cts");
 
+const EXPECTED_SVG_MODULE = resolve(
+  PACKAGE_ROOT,
+  "dist/module/components/react-native-svg.js",
+);
+const EXPECTED_SVG_COMMONJS = resolve(
+  PACKAGE_ROOT,
+  "dist/commonjs/components/react-native-svg.js",
+);
+
 const EXISTING_FILES = new Set<string>([
   EXPECTED_MODULE_INDEX,
+  EXPECTED_SVG_MODULE,
+  EXPECTED_SVG_COMMONJS,
+  resolve(PACKAGE_ROOT, "src/components/react-native-svg.tsx"),
   EXPECTED_COMMONJS_INDEX,
   EXPECTED_SOURCE_INDEX,
   resolve(PACKAGE_ROOT, "dist/module/components/copyComponentProperties.js"),
@@ -570,4 +582,31 @@ describe("package exports for components entries", () => {
       expect(fromSource).toBe(resolve(PACKAGE_ROOT, expectedRelPath));
     },
   );
+
+  test.each(["android", "ios", "web"])(
+    "Expo resolves react-native-css/components/react-native-svg on %s",
+    (platform) => {
+      expect(
+        resolveEntry({
+          ...expoResolver,
+          moduleName: "react-native-css/components/react-native-svg",
+          platform,
+          isESMImport: true,
+        }),
+      ).toBe(EXPECTED_SVG_MODULE);
+    },
+  );
+
+  test("plain Node CJS resolves react-native-css/components/react-native-svg to dist/commonjs", () => {
+    expect(
+      resolveEntry({
+        sourceExts: ["js", "cjs", "mjs"],
+        unstable_conditionNames: ["node"],
+        unstable_conditionsByPlatform: {},
+        moduleName: "react-native-css/components/react-native-svg",
+        platform: null,
+        isESMImport: false,
+      }),
+    ).toBe(EXPECTED_SVG_COMMONJS);
+  });
 });

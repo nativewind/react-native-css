@@ -99,6 +99,12 @@ export function nativeResolver(
       `react-native-css/components/react-native-safe-area-context`,
       platform,
     );
+  } else if (moduleName === "react-native-svg") {
+    return resolver(
+      context,
+      `react-native-css/components/react-native-svg`,
+      platform,
+    );
   } else if (
     resolution.filePath.includes(`${sep}react-native${sep}Libraries${sep}`)
   ) {
@@ -129,7 +135,20 @@ export function webResolver(
     // Don't include our internal files
     isFromThisModule(context.originModulePath) ||
     // Only operate on source files
-    resolution.type !== "sourceFile" ||
+    resolution.type !== "sourceFile"
+  ) {
+    return resolution;
+  }
+
+  if (moduleName === "react-native-svg") {
+    return resolver(
+      context,
+      `react-native-css/components/react-native-svg`,
+      platform,
+    );
+  }
+
+  if (
     // Skip anything that isn't importing from `react-native-web`
     !resolution.filePath.includes(`${sep}react-native-web${sep}`) ||
     // Skip internal react-native-web files

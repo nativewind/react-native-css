@@ -8,7 +8,12 @@ export function copyComponentProperties<T extends AnyComponent>(
   Component: AnyComponent,
 ) {
   for (const [key, value] of Object.entries(BaseComponent)) {
-    if (key === "$$typeof" || key === "render" || key === "contextType") {
+    if (
+      key === "$$typeof" ||
+      key === "render" ||
+      key === "contextType" ||
+      key === "defaultProps"
+    ) {
       continue;
     }
 
