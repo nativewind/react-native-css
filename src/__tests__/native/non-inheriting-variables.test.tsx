@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react-native";
-import { VariableContextProvider } from "react-native-css";
+import { VariableContextProvider, vars } from "react-native-css";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 import {
@@ -1420,5 +1420,140 @@ describe("an ancestor's initial on a registered inheriting property", () => {
     );
 
     expect(screen.getByTestId(testID).props.style).toStrictEqual({ width: 5 });
+  });
+});
+
+// css-cascade-5 §7.3.3: `unset` is `initial` on a property that does not inherit, so a vars() `unset` hides the element's own declarations as well as the ancestor's value
+describe("vars() unset on a non-inheriting property", () => {
+  test.each([
+    ["the element's class", ".own { --my-var: 20px; }"],
+    ["a universal selector", "* { --my-var: 20px; }"],
+    ["nothing on the element", ""],
+  ])("takes the registered initial value over %s", (_, declaration) => {
+    registerCSS(`
+      ${registration}
+      ${declaration}
+      .parent { --my-var: 10px; }
+      .other { --my-var: 30px; }
+      .child { width: var(--my-var, 5px); }
+    `);
+
+    render(
+      <View className="parent">
+        <View
+          testID={testID}
+          className="own child"
+          style={vars({ "--my-var": "unset" })}
+        />
+      </View>,
+    );
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({ width: 0 });
+  });
+
+  test("takes the fallback with no registered initial value", () => {
+    registerCSS(`
+      @property --my-var { syntax: "*"; inherits: false; }
+      .own { --my-var: 20px; }
+      .parent { --my-var: 10px; }
+      .child { width: var(--my-var, 5px); }
+    `);
+
+    render(
+      <View className="parent">
+        <View
+          testID={testID}
+          className="own child"
+          style={vars({ "--my-var": "unset" })}
+        />
+      </View>,
+    );
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({ width: 5 });
+  });
+
+  test("a vars() inherit still takes the parent's value", () => {
+    registerCSS(`
+      ${registration}
+      .own { --my-var: 20px; }
+      .parent { --my-var: 10px; }
+      .child { width: var(--my-var, 5px); }
+    `);
+
+    render(
+      <View className="parent">
+        <View
+          testID={testID}
+          className="own child"
+          style={vars({ "--my-var": "inherit" })}
+        />
+      </View>,
+    );
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({
+      width: 10,
+    });
+  });
+
+  test("a provider unset leaves the registered initial value", () => {
+    registerCSS(`
+      ${registration}
+      .other { --my-var: 30px; }
+      .other-2 { --my-var: 40px; }
+      .child { width: var(--my-var, 5px); }
+    `);
+
+    render(
+      <VariableContextProvider value={{ "--my-var": "10px" }}>
+        <VariableContextProvider value={{ "--my-var": "unset" }}>
+          <View testID={testID} className="child" />
+        </VariableContextProvider>
+      </VariableContextProvider>,
+    );
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({ width: 0 });
+  });
+});
+
+describe("vars() unset on an inheriting property", () => {
+  const css = `
+    ${inheritingRegistration}
+    .own { --my-var: 20px; }
+    .parent { --my-var: 10px; }
+    .child { width: var(--my-var, 5px); }
+  `;
+
+  test("takes the parent's value over the element's class", () => {
+    registerCSS(css);
+
+    render(
+      <View className="parent">
+        <View
+          testID={testID}
+          className="own child"
+          style={vars({ "--my-var": "unset" })}
+        />
+      </View>,
+    );
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({
+      width: 10,
+    });
+  });
+
+  test("hands the parent's value down to a descendant", () => {
+    registerCSS(css);
+
+    render(
+      <View className="parent">
+        <View className="own" style={vars({ "--my-var": "unset" })}>
+          <View testID={testID} className="child" />
+        </View>
+      </View>,
+    );
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({
+      width: 10,
+    });
   });
 });

@@ -354,6 +354,7 @@ export type VariableContextValue = Record<string, StyleDescriptor> & {
 // Variable lookup is presence-keyed, so an entry with no value produces no key rather than one that stops the cascade
 export function toVariableRecord(
   variables: Record<string, StyleDescriptor>,
+  inline = false,
 ): Record<string, StyleDescriptor> {
   const record: Record<string, StyleDescriptor> = {};
 
@@ -363,30 +364,36 @@ export function toVariableRecord(
     }
 
     const keyword = cssWideKeyword(value);
-    if (keyword === "initial") {
-      // css-variables-1 §2.2: the guaranteed-invalid value, so a var() reading it takes its fallback
-      record[name.replace(/^--/, "")] = [{}, "initial"];
-    } else if (keyword === undefined) {
+    if (keyword === undefined) {
       record[name.replace(/^--/, "")] = value;
+    } else if (keyword === "initial") {
+      // css-variables-1 §2.2: the guaranteed-invalid value, or the registered initial value
+      record[name.replace(/^--/, "")] = [{}, "initial"];
+    } else if (inline) {
+      // On the element itself the keyword hides the element's other declarations, and whether `unset` inherits depends on the registration, which the resolver reads
+      record[name.replace(/^--/, "")] = [{}, keyword];
     }
-    // css-cascade-5 §7.3: custom properties inherit, so `inherit`, `unset`, `revert` and `revert-layer` take the parent's value, as no key does
+    // A provider declares nothing on an element, so `inherit` and `unset` leave the inherited value, as no key does
   }
 
   return record;
 }
 
-const cssWideKeywords = new Set([
-  "initial",
-  "inherit",
-  "unset",
-  "revert",
-  "revert-layer",
-]);
+// css-cascade-5 §7.3: `revert` and `revert-layer` roll back to `unset`, as React Native has no user-agent or user origin
+const cssWideKeywords: Record<string, "initial" | "inherit" | "unset"> = {
+  "initial": "initial",
+  "inherit": "inherit",
+  "unset": "unset",
+  "revert": "unset",
+  "revert-layer": "unset",
+};
 
 function cssWideKeyword(value: StyleDescriptor) {
   if (typeof value !== "string" || value.length > 16) return;
   const keyword = value.trim().toLowerCase();
-  return cssWideKeywords.has(keyword) ? keyword : undefined;
+  return Object.hasOwn(cssWideKeywords, keyword)
+    ? cssWideKeywords[keyword]
+    : undefined;
 }
 
 /** Reduced Motion ************************************************************/

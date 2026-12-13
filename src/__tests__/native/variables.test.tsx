@@ -751,3 +751,28 @@ test("a custom property declared as auto keeps its value", () => {
   const component = screen.getByTestId(testID);
   expect(component.props.style).toStrictEqual({ width: "auto" });
 });
+
+test.each(["unset", "inherit"])(
+  "vars() %s on the element takes the parent's value over its own declaration",
+  (keyword) => {
+    registerCSS(`
+      .parent { --my-var: red; }
+      .other { --my-var: purple; }
+      .test { --my-var: blue; color: var(--my-var, green); }
+    `);
+
+    render(
+      <View className="parent">
+        <View
+          testID={testID}
+          className="test"
+          style={vars({ "--my-var": keyword })}
+        />
+      </View>,
+    );
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({
+      color: "red",
+    });
+  },
+);
