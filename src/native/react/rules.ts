@@ -224,8 +224,7 @@ export function updateRules(
 
     if (typeof source === "string" && source.length > 0) {
       const trimmed =
-        source.charCodeAt(0) <= 32 ||
-        source.charCodeAt(source.length - 1) <= 32
+        source.charCodeAt(0) <= 32 || source.charCodeAt(source.length - 1) <= 32
           ? source.trim()
           : source;
       if (trimmed.length > 0) {
@@ -501,13 +500,16 @@ export function updateRules(
     rules.add(inheritedVariables);
 
     if (inlineVariables.size) {
-      variables = Object.assign(
+      const published: VariableContextValue = Object.assign(
         {},
         inheritedVariables,
         variables,
         ...Array.from(inlineVariables),
         { [VAR_SYMBOL]: true },
       );
+
+      handDownInlineKeywords(published, inlineVariables, inheritedVariables);
+      variables = published;
     }
 
     if (variables && ruleVariableNames) {
@@ -544,8 +546,7 @@ export function updateRules(
       : {
           ...state,
           // Fresh [] forces useLayoutEffect([ruleReads, stylesObs]) to re-run and refresh ruleEffect.committed
-          ruleReads:
-            forceUpdate && ruleReads === EMPTY_READS ? [] : ruleReads,
+          ruleReads: forceUpdate && ruleReads === EMPTY_READS ? [] : ruleReads,
         };
   }
 
@@ -594,4 +595,28 @@ export function generateStateHash(
   iterableKeys: Iterable<WeakKey>,
 ): number {
   return generateHash([state.configs, ...iterableKeys]);
+}
+
+// A vars() `inherit` or `unset` computes to the value this element inherited, which its descendants inherit in turn
+function handDownInlineKeywords(
+  variables: VariableContextValue,
+  inlineVariables: ReadonlySet<InlineVariable>,
+  inheritedVariables: VariableContextValue | undefined,
+) {
+  for (const inlineVariable of inlineVariables) {
+    for (const name in inlineVariable) {
+      const value = inlineVariable[name];
+      if (
+        Array.isArray(value) &&
+        value.length === 2 &&
+        (value[1] === "inherit" || value[1] === "unset")
+      ) {
+        if (inheritedVariables && name in inheritedVariables) {
+          variables[name] = inheritedVariables[name];
+        } else {
+          delete variables[name];
+        }
+      }
+    }
+  }
 }

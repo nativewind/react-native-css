@@ -64,33 +64,53 @@ export function varResolver(
       return value;
     }
 
-    // `initial` resolves to nothing, and hides every other declaration and the ancestor's value, leaving the registered initial value or the fallback
-    if (isInitial(inlineVariables?.[name])) {
-      return resolve(get(registeredInitialValues(name))) ?? resolve(fallback);
+    // A CSS-wide keyword resolves to nothing, and hides every other declaration on the element
+    const own = inlineVariables?.[name];
+    let inheritsExplicitly = false;
+    if (Array.isArray(own) && own.length === 2) {
+      let keyword: unknown = own[1];
+      // css-cascade-5 §7.3.3: `unset` is `inherit` on an inheriting property and `initial` on any other
+      if (keyword === "unset") {
+        keyword = inherits(name, get) ? "inherit" : "initial";
+      }
+
+      // `initial` also hides the ancestor's value, leaving the registered initial value or the fallback
+      if (keyword === "initial") {
+        return resolve(get(registeredInitialValues(name))) ?? resolve(fallback);
+      }
+
+      inheritsExplicitly = keyword === "inherit";
     }
 
     // A universal selector declares the variable on this element. It has lower
     // specificity than the element's class declarations, but beats inheritance.
-    value = resolve(get(universalVariables(name)));
-    if (variableCycles.has(name)) return resolve(fallback);
-    if (value !== undefined) {
-      options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
-      options.inlineVariables[name] = value;
-      return value;
+    if (!inheritsExplicitly) {
+      value = resolve(get(universalVariables(name)));
+      if (variableCycles.has(name)) return resolve(fallback);
+      if (value !== undefined) {
+        options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
+        options.inlineVariables[name] = value;
+        return value;
+      }
     }
 
-    // An ancestor's variables and :root reach an element only by inheritance, which a non-inheriting registration switches off
+    // An ancestor's variables and :root reach an element only by inheritance, which a non-inheriting registration switches off, and an explicit `inherit` switches back on
     // Guards retain the ancestor's raw descriptor, matching the context value.
     // Only record guards when calculateProps actually received inherited context;
     // otherwise testGuards would compare an absence guard against a real context
     // that updateRules never passes back into calculateProps, looping forever.
-    const isInheriting = inherits(name, get);
+    const isInheriting = inheritsExplicitly || inherits(name, get);
 
     if (variables) {
       if (name in variables) {
         if (isInheriting) {
           renderGuards?.push(["v", name, variables[name]]);
-          value = resolve(variables[name]);
+          // An ancestor's `initial` computes to the registered initial value, which inherits
+          value = resolve(
+            isInitial(variables[name])
+              ? get(registeredInitialValues(name))
+              : variables[name],
+          );
           // An ancestor's guaranteed-invalid value inherits as such, so the reader takes its own fallback
           return value === undefined || variableCycles.has(name)
             ? resolve(fallback)

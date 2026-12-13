@@ -130,6 +130,6 @@ export function useNativeVariable(name: string): any {
 export function vars(variables: Record<string, CustomPropertyValue>): ViewStyle {
   return Object.assign(
     { [VAR_SYMBOL]: "inline" },
-    toVariableRecord(variables),
+    toVariableRecord(variables, true),
   ) as ViewStyle;
 }
