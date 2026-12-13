@@ -1,5 +1,11 @@
 /* eslint-disable @typescript-eslint/no-deprecated */
-import { vars } from "../../web/api";
+import { renderHook } from "@testing-library/react-native";
+
+import {
+  useNativeVariable,
+  useUnstableNativeVariable,
+  vars,
+} from "../../web/api";
 
 // The provider hands its values to react-dom, which already writes an array as
 // a comma-separated list and leaves undefined unset; vars() serialises itself.
@@ -19,4 +25,13 @@ test("undefined leaves the property unset", () => {
 
 test("a number serialises to its token form", () => {
   expect(vars({ "--number": 1 })).toStrictEqual({ "--number": "1" });
+});
+
+test("the variable hooks read no value on web, and do not throw", () => {
+  const { result } = renderHook((): unknown[] => [
+    useNativeVariable("--color"),
+    useUnstableNativeVariable("--color"),
+  ]);
+
+  expect(result.current).toEqual([undefined, undefined]);
 });

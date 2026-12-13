@@ -118,10 +118,12 @@ export function VariableContextProvider(
   return <div style={style}>{props.children}</div>;
 }
 
-export const useNativeVariable = (_name: string): never => {
-  throw new Error("useNativeVariable is not supported in web");
-};
+// The browser resolves variables in CSS, so web has no value to read, and a
+// component written for both platforms renders without one, as in v4.
+// any, as on native: through the root entry a caller reads the value with
+// these types, and uses it directly as a style prop
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const useNativeVariable = (_name: string): any => undefined;
 
-export const useUnstableNativeVariable = (_name: string): never => {
-  throw new Error("useUnstableNativeVariable is not supported in web");
-};
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const useUnstableNativeVariable = (_name: string): any => undefined;
