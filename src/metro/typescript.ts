@@ -1,29 +1,47 @@
 /* eslint-disable */
-import { existsSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, readFileSync, realpathSync, writeFileSync } from "fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import { CommentArray, parse, stringify } from "comment-json";
 
 import { bold, cyan } from "./picocolors";
 
+function isWithin(parent: string, child: string) {
+  const rel = relative(parent, child);
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+function realpathOrResolve(dir: string) {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return resolve(dir);
+  }
+}
+
 export function setupTypeScript(
   envPath = "react-native-css-env.d.ts",
   name = "react-native-css",
   projectRoot: string = process.cwd(),
 ) {
-  // Nx sets Metro's projectRoot to the workspace root for SDK 53/54 apps while it runs
-  // Expo from the app folder, so the cwd wins whenever it sits inside projectRoot.
-  const fromRoot = relative(projectRoot, process.cwd());
-  const root =
-    fromRoot === ".." || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)
-      ? projectRoot
-      : process.cwd();
-
   try {
     const ts = require("typescript");
     if (!ts) {
       return;
     }
+
+    // Some monorepo setups (e.g. Nx on Expo SDK 53/54 with hoisted Expo, or custom
+    // configs pointing projectRoot at the workspace root) run from the app folder,
+    // so keep cwd whenever it sits inside projectRoot. Check realpaths too so
+    // symlinked roots (e.g. macOS /tmp vs /private/tmp) still match.
+    const cwd = process.cwd();
+    const targetRoot =
+      typeof projectRoot === "string" && projectRoot ? projectRoot : cwd;
+    const root =
+      isWithin(targetRoot, cwd) ||
+      isWithin(realpathOrResolve(targetRoot), realpathOrResolve(cwd))
+        ? cwd
+        : targetRoot;
 
     const configFileName = ts.findConfigFile(
       resolve(root),

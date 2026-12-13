@@ -3,7 +3,9 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "fs";
 import { tmpdir } from "os";
@@ -52,6 +54,50 @@ describe("setupTypeScript", () => {
     const rootConfig = readFileSync(join(root, "tsconfig.json"), "utf-8");
 
     setupTypeScript(undefined, undefined, root);
+
+    expect(existsSync(join(app, "react-native-css-env.d.ts"))).toBe(true);
+    expect(existsSync(join(root, "react-native-css-env.d.ts"))).toBe(false);
+    expect(readFileSync(join(root, "tsconfig.json"), "utf-8")).toBe(rootConfig);
+  });
+
+  it("resolves a relative typescriptEnvPath against the project root", () => {
+    mkdirSync(join(app, "types"), { recursive: true });
+    const rootConfig = readFileSync(join(root, "tsconfig.json"), "utf-8");
+
+    setupTypeScript("types/custom-env.d.ts", undefined, app);
+
+    expect(existsSync(join(app, "types", "custom-env.d.ts"))).toBe(true);
+    expect(existsSync(join(root, "types", "custom-env.d.ts"))).toBe(false);
+    expect(readFileSync(join(root, "tsconfig.json"), "utf-8")).toBe(rootConfig);
+  });
+
+  it("keeps the working directory when projectRoot and cwd differ only by a symlink", () => {
+    const aliasParent = mkdtempSync(join(tmpdir(), "rncss-ts-link-"));
+    const alias = join(aliasParent, "ws");
+    symlinkSync(root, alias, "dir");
+    try {
+      cwd.mockReturnValue(join(alias, "apps", "mobile"));
+      const rootConfig = readFileSync(join(root, "tsconfig.json"), "utf-8");
+
+      setupTypeScript(undefined, undefined, realpathSync(root));
+
+      expect(existsSync(join(app, "react-native-css-env.d.ts"))).toBe(true);
+      expect(existsSync(join(root, "react-native-css-env.d.ts"))).toBe(false);
+      expect(readFileSync(join(root, "tsconfig.json"), "utf-8")).toBe(
+        rootConfig,
+      );
+    } finally {
+      rmSync(aliasParent, { recursive: true, force: true });
+    }
+  });
+
+  it("falls back to cwd without throwing if projectRoot is not a string", () => {
+    cwd.mockReturnValue(app);
+    const rootConfig = readFileSync(join(root, "tsconfig.json"), "utf-8");
+
+    expect(() => {
+      setupTypeScript(undefined, undefined, null as unknown as string);
+    }).not.toThrow();
 
     expect(existsSync(join(app, "react-native-css-env.d.ts"))).toBe(true);
     expect(existsSync(join(root, "react-native-css-env.d.ts"))).toBe(false);
