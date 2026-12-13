@@ -93,7 +93,9 @@ export const useCssElement = <
   return useNativeCss(component, incomingProps, mappingToConfig(mapping));
 };
 
-export function useNativeVariable(name: string) {
+// any, as in v4: the value is used directly as a style prop, which takes no
+// one type, and unknown would make every such use a type error
+export function useNativeVariable(name: string): any {
   if (name.startsWith("--")) {
     name = name.slice(2);
   }
