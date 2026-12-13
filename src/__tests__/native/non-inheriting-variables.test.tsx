@@ -1364,3 +1364,61 @@ test("a non-inheriting property absent at mount reaches a descendant once provid
 
   expect(screen.getByTestId(testID).props.style).toStrictEqual({ width: 10 });
 });
+
+// css-cascade-5 §7.3.1: `initial` computes to the registered initial value, and an inheriting property hands that value down
+describe("an ancestor's initial on a registered inheriting property", () => {
+  const css = `
+    ${inheritingRegistration}
+    .grandparent { --my-var: 10px; }
+    .parent { --my-var: initial; }
+    .other { --my-var: 30px; }
+    .child { width: var(--my-var, 5px); }
+  `;
+
+  test("from a stylesheet", () => {
+    registerCSS(css);
+
+    render(
+      <View className="grandparent">
+        <View className="parent">
+          <View testID={testID} className="child" />
+        </View>
+      </View>,
+    );
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({ width: 0 });
+  });
+
+  test("from VariableContextProvider", () => {
+    registerCSS(css);
+
+    render(
+      <VariableContextProvider value={{ "--my-var": "10px" }}>
+        <VariableContextProvider value={{ "--my-var": "initial" }}>
+          <View testID={testID} className="child" />
+        </VariableContextProvider>
+      </VariableContextProvider>,
+    );
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({ width: 0 });
+  });
+
+  test("without a registered initial value, the reader takes its fallback", () => {
+    registerCSS(`
+      .grandparent { --my-var: 10px; }
+      .parent { --my-var: initial; }
+      .other { --my-var: 30px; }
+      .child { width: var(--my-var, 5px); }
+    `);
+
+    render(
+      <View className="grandparent">
+        <View className="parent">
+          <View testID={testID} className="child" />
+        </View>
+      </View>,
+    );
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({ width: 5 });
+  });
+});

@@ -90,7 +90,12 @@ export function varResolver(
       if (name in variables) {
         if (isInheriting) {
           renderGuards?.push(["v", name, variables[name]]);
-          value = resolve(variables[name]);
+          // An ancestor's `initial` computes to the registered initial value, which inherits
+          value = resolve(
+            isInitial(variables[name])
+              ? get(registeredInitialValues(name))
+              : variables[name],
+          );
           // An ancestor's guaranteed-invalid value inherits as such, so the reader takes its own fallback
           return value === undefined || variableCycles.has(name)
             ? resolve(fallback)
