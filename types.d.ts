@@ -1,15 +1,8 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
-import type {
-  ScrollViewProps,
-  ScrollViewPropsAndroid,
-  ScrollViewPropsIOS,
-  Touchable,
-  VirtualizedListProps,
-} from "react-native";
+export {};
 
 declare module "@react-native/virtualized-lists" {
-  export interface VirtualizedListWithoutRenderItemProps<ItemT>
-    extends ScrollViewProps {
+  export interface VirtualizedListWithoutRenderItemProps<ItemT> {
     ListFooterComponentClassName?: string | undefined;
     ListHeaderComponentClassName?: string | undefined;
   }
@@ -19,17 +12,15 @@ declare module "react-native" {
   interface ButtonProps {
     className?: string | undefined;
   }
-  interface ScrollViewProps
-    extends ViewProps,
-      ScrollViewPropsIOS,
-      ScrollViewPropsAndroid,
-      Touchable {
+  interface ScrollViewProps {
     contentContainerClassName?: string | undefined;
   }
-  interface FlatListProps<ItemT> extends VirtualizedListProps<ItemT> {
+  interface FlatListProps<ItemT> {
     columnWrapperClassName?: string | undefined;
+    ListFooterComponentClassName?: string | undefined;
+    ListHeaderComponentClassName?: string | undefined;
   }
-  interface ImageBackgroundProps extends ImagePropsBase {
+  interface ImageBackgroundProps {
     imageClassName?: string | undefined;
   }
   interface ImagePropsBase {
@@ -47,7 +38,7 @@ declare module "react-native" {
   interface TouchableWithoutFeedbackProps {
     className?: string | undefined;
   }
-  interface KeyboardAvoidingViewProps extends ViewProps {
+  interface KeyboardAvoidingViewProps {
     contentContainerClassName?: string | undefined;
   }
 }
