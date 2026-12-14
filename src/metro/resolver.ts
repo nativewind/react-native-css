@@ -62,11 +62,16 @@ function warnIfWorkletsWrapsUs(
   );
 }
 
+export interface ResolverOptions {
+  includeSvg?: boolean | undefined;
+}
+
 export function nativeResolver(
   resolver: CustomResolver,
   context: CustomResolutionContext,
   moduleName: string,
   platform: string | null,
+  options?: ResolverOptions,
 ): Resolution {
   const resolution = resolver(context, moduleName, platform);
   const isInternal = isFromThisModule(context.originModulePath);
@@ -99,7 +104,10 @@ export function nativeResolver(
       `react-native-css/components/react-native-safe-area-context`,
       platform,
     );
-  } else if (moduleName === "react-native-svg") {
+  } else if (
+    options?.includeSvg !== false &&
+    moduleName === "react-native-svg"
+  ) {
     return resolver(
       context,
       `react-native-css/components/react-native-svg`,
@@ -128,6 +136,7 @@ export function webResolver(
   context: CustomResolutionContext,
   moduleName: string,
   platform: string | null,
+  options?: ResolverOptions,
 ): Resolution {
   const resolution = resolver(context, moduleName, platform);
 
@@ -140,7 +149,7 @@ export function webResolver(
     return resolution;
   }
 
-  if (moduleName === "react-native-svg") {
+  if (options?.includeSvg !== false && moduleName === "react-native-svg") {
     return resolver(
       context,
       `react-native-css/components/react-native-svg`,

@@ -90,6 +90,9 @@ withReactNativeCSS(metroConfig, {
   hexColors: undefined,
   warnings: undefined,
 });
+withReactNativeCSS(metroConfig, {
+  globalClassNamePolyfill: "no-svg",
+});
 
 export const config: Config = { source: "a", target: "a", nativeStyleMapping: undefined };
 export const effect: Effect = {

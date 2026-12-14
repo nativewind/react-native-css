@@ -92,6 +92,10 @@ describe("react-native-worklets bundle mode", () => {
 describe("react-native-svg resolution", () => {
   const SVG = "/project/node_modules/react-native-svg/src/index.ts";
   const SVG_CSS = "/project/node_modules/react-native-svg/css/index.js";
+  const SAFE_AREA =
+    "/project/node_modules/react-native-safe-area-context/src/index.tsx";
+  const RNW_VIEW =
+    "/project/node_modules/react-native-web/dist/exports/View/index.js";
   // Where src/metro/resolver.ts expects its own files to be
   const SVG_SHIM = resolve(
     __dirname,
@@ -101,9 +105,21 @@ describe("react-native-svg resolution", () => {
     __dirname,
     "../../../../dist/module/components/react-native-svg.js",
   );
+  const SAFE_AREA_SHIM = resolve(
+    __dirname,
+    "../../../../src/components/react-native-safe-area-context.native.tsx",
+  );
+  const VIEW_SHIM = resolve(__dirname, "../../../../src/components/View.tsx");
 
   const svgMetroResolver: CustomResolver = (_context, moduleName) => {
     const filePath = {
+      "react-native": REACT_NATIVE,
+      "react-native-css/components": COMPONENTS,
+      "react-native-css/components/View": VIEW_SHIM,
+      "react-native-safe-area-context": SAFE_AREA,
+      "react-native-css/components/react-native-safe-area-context":
+        SAFE_AREA_SHIM,
+      "react-native-web/dist/exports/View": RNW_VIEW,
       "react-native-svg": SVG,
       "react-native-svg/css": SVG_CSS,
       "react-native-css/components/react-native-svg": SVG_SHIM,
@@ -160,5 +176,26 @@ describe("react-native-svg resolution", () => {
 
     expect(resolveModule(config, APP, "react-native-svg", "ios")).toBe(SVG);
     expect(resolveModule(config, APP, "react-native-svg", "web")).toBe(SVG);
+  });
+
+  test('skips react-native-svg while keeping other polyfills when globalClassNamePolyfill is "no-svg"', () => {
+    const config = withReactNativeCSS(emptyConfig(), {
+      globalClassNamePolyfill: "no-svg",
+      disableTypeScriptGeneration: true,
+    });
+
+    for (const platform of ["ios", "android", "web"]) {
+      expect(resolveModule(config, APP, "react-native-svg", platform)).toBe(
+        SVG,
+      );
+    }
+
+    expect(resolveModule(config, APP, "react-native", "ios")).toBe(COMPONENTS);
+    expect(
+      resolveModule(config, APP, "react-native-safe-area-context", "ios"),
+    ).toBe(SAFE_AREA_SHIM);
+    expect(
+      resolveModule(config, APP, "react-native-web/dist/exports/View", "web"),
+    ).toBe(VIEW_SHIM);
   });
 });
