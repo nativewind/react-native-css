@@ -17,7 +17,7 @@ import type {
   ViewStyle,
 } from "react-native";
 
-import type { DotNotation, ResolveDotPath } from "react-native-css/utilities";
+import type { DotNotation } from "react-native-css/utilities";
 
 /********************************     API      ********************************/
 
@@ -81,39 +81,24 @@ export type StyledConfiguration<
   K extends string = string,
 > = Record<
   K,
-  | boolean
-  | ComponentPropsDotNotation<C>
-  | StyledConfigurationObject<C, ComponentPropsDotNotation<C> | false>
+  boolean | ComponentPropsDotNotation<C> | StyledConfigurationObject<C>
 >;
 
-interface StyledConfigurationObject<
-  C extends ReactComponent,
-  T extends ComponentPropsDotNotation<C> | false,
-> {
-  target: T;
+interface StyledConfigurationObject<C extends ReactComponent> {
+  target: ComponentPropsDotNotation<C> | false;
   nativeStyleMapping?:
-    | (T extends false
-        ? NativeStyleMapping<string, PropsWithoutRef<ComponentProps<C>>>
-        : NativeStyleMapping<
-            ResolveDotPath<T, ComponentProps<C>>,
-            PropsWithoutRef<ComponentProps<C>>
-          >)
+    | NativeStyleMapping<PropsWithoutRef<ComponentProps<C>>>
     | undefined;
   /** @deprecated Please use nativeStyleMapping */
-  nativeStyleToProp?: StyledConfigurationObject<C, T>["nativeStyleMapping"];
+  nativeStyleToProp?: StyledConfigurationObject<C>["nativeStyleMapping"];
 }
 
-type NativeStyleMapping<T, S> = T extends object
-  ? {
-      [K in keyof T as K extends string ? K : never]:
-        | true
-        | DotNotation<S>
-        | undefined;
-    } & {
-      fill?: true | DotNotation<S> | undefined;
-      stroke?: true | DotNotation<S> | undefined;
-    }
-  : Record<string, true | DotNotation<S> | undefined>;
+type NativeStyleMappingValue<S> = true | DotNotation<S> | undefined;
+
+type NativeStyleMapping<S> = Partial<
+  Record<keyof RNStyle | "fill" | "stroke", NativeStyleMappingValue<S>>
+> &
+  Record<string, NativeStyleMappingValue<S>>;
 
 export interface StyledOptions {
   passThrough?: boolean | undefined;
