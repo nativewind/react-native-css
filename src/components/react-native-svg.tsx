@@ -1,4 +1,8 @@
-import type { ComponentProps, ComponentType } from "react";
+import {
+  createElement,
+  type ComponentPropsWithRef,
+  type ComponentType,
+} from "react";
 
 import {
   useCssElement,
@@ -69,18 +73,42 @@ const shapeMapping = {
   className: "style",
 } satisfies StyledConfiguration<SvgStyleTarget>;
 
+// Detect `vars()` (`VAR_SYMBOL`) or `passThrough` (`INLINE_RULE_SYMBOL`) styles
+// without importing native-only modules into this cross-platform shim.
+function hasSymbolStyle(style: unknown): boolean {
+  if (!style || typeof style !== "object") {
+    return false;
+  }
+  if (Array.isArray(style)) {
+    for (const item of style) {
+      if (hasSymbolStyle(item)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  return Object.getOwnPropertySymbols(style).length > 0;
+}
+
 function wrapSvgComponent<T extends ReactComponent>(
   BaseComponent: T,
   mapping: StyledConfiguration<SvgStyleTarget>,
 ) {
+  function StyledSvgComponent(props: Props) {
+    return useCssElement(BaseComponent as SvgStyleTarget, props, mapping);
+  }
+
   return copyComponentProperties(
     BaseComponent,
-    (props: ComponentProps<T> & { className?: string | undefined }) => {
-      return useCssElement(
-        BaseComponent as SvgStyleTarget,
-        props as Props,
-        mapping,
-      );
+    (props: ComponentPropsWithRef<T> & { className?: string | undefined }) => {
+      const style = (props as Props)?.style as unknown;
+      if (
+        props.className === undefined &&
+        (style === undefined || !hasSymbolStyle(style))
+      ) {
+        return createElement(BaseComponent, props);
+      }
+      return createElement(StyledSvgComponent, props);
     },
   );
 }

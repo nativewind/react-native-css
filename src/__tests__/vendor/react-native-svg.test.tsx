@@ -2,7 +2,7 @@ import React from "react";
 import { Animated, processColor, StyleSheet } from "react-native";
 
 import { render, screen } from "@testing-library/react-native";
-import { styled } from "react-native-css";
+import { styled, vars } from "react-native-css";
 import { copyComponentProperties } from "react-native-css/components/copyComponentProperties";
 import DefaultSvg, {
   Circle,
@@ -411,7 +411,14 @@ describe("react-native-svg shim", () => {
     expect((Wrapped as React.ComponentType).displayName).toBe("WebCircle");
   });
 
-  test("forwards imperative refs to original react-native-svg class instances", () => {
+  test("forwards imperative refs to original react-native-svg class instances with and without className", () => {
+    registerCSS(`
+      .icon { width: 24px; height: 24px; color: red; }
+      .dot { fill: blue; }
+      .line { stroke: green; }
+      .box { width: 30px; height: 15px; }
+    `);
+
     const svgRef = React.createRef<OriginalSvg>();
     const circleRef = React.createRef<OriginalCircle>();
     const pathRef = React.createRef<OriginalPath>();
@@ -433,6 +440,75 @@ describe("react-native-svg shim", () => {
     expect(typeof pathRef.current?.getTotalLength).toBe("function");
     expect(rectRef.current).toBeInstanceOf(OriginalRect);
     expect(typeof rectRef.current?.setNativeProps).toBe("function");
+
+    // Re-render with className set (including `color`, which wraps Svg in VariableContext.Provider)
+    screen.rerender(
+      <Svg ref={svgRef} viewBox="0 0 100 100" className="icon">
+        <Circle ref={circleRef} cx={10} cy={10} r={5} className="dot" />
+        <Path ref={pathRef} d="M0 0L10 10" className="line" />
+        <Rect ref={rectRef} className="box" />
+      </Svg>,
+    );
+
+    expect(svgRef.current).toBeInstanceOf(OriginalSvg);
+    expect(typeof svgRef.current?.toDataURL).toBe("function");
+    expect(circleRef.current).toBeInstanceOf(OriginalCircle);
+    expect(pathRef.current).toBeInstanceOf(OriginalPath);
+    expect(rectRef.current).toBeInstanceOf(OriginalRect);
+  });
+
+  test("toggles className between undefined, empty string, and classes without hook errors", () => {
+    registerCSS(`.first { fill: red; } .second { fill: blue; }`);
+    const circleRef = React.createRef<OriginalCircle>();
+
+    render(
+      <Svg viewBox="0 0 24 24">
+        <Circle testID="circle" ref={circleRef} cx={12} cy={12} r={8} />
+      </Svg>,
+    );
+    expect(circleRef.current).toBeInstanceOf(OriginalCircle);
+    expect(screen.getByTestId("circle").props.fill).toStrictEqual(
+      solidBrush("black"),
+    );
+
+    for (const [className, expectedColor] of [
+      ["first", "#f00"],
+      ["", "black"],
+      ["second", "#00f"],
+      [undefined, "black"],
+      ["first", "#f00"],
+    ] as const) {
+      screen.rerender(
+        <Svg viewBox="0 0 24 24">
+          <Circle
+            testID="circle"
+            ref={circleRef}
+            cx={12}
+            cy={12}
+            r={8}
+            className={className}
+          />
+        </Svg>,
+      );
+      expect(circleRef.current).toBeInstanceOf(OriginalCircle);
+      expect(screen.getByTestId("circle").props.fill).toStrictEqual(
+        solidBrush(expectedColor),
+      );
+    }
+  });
+
+  test("still enters styled path when vars() is passed in style without className", () => {
+    registerCSS(`.var-fill { fill: var(--icon-fill); }`);
+
+    render(
+      <Svg viewBox="0 0 24 24" style={vars({ "--icon-fill": "#008000" })}>
+        <Circle testID="circle" cx={12} cy={12} r={8} className="var-fill" />
+      </Svg>,
+    );
+
+    expect(screen.getByTestId("circle").props.fill).toStrictEqual(
+      solidBrush("#008000"),
+    );
   });
 
   test("works with React Native Animated.createAnimatedComponent", () => {
