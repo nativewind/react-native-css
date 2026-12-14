@@ -20,7 +20,9 @@ export function copyComponentProperties<T extends AnyComponent>(
     (Component as unknown as Record<string, unknown>)[key] = value;
   }
 
-  Component.displayName = BaseComponent.displayName;
+  Component.displayName =
+    BaseComponent.displayName ??
+    (BaseComponent.name ? BaseComponent.name : undefined);
 
   return Component as unknown as T;
 }

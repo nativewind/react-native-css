@@ -1,6 +1,9 @@
-import { processColor, StyleSheet } from "react-native";
+import React from "react";
+import { Animated, processColor, StyleSheet } from "react-native";
 
 import { render, screen } from "@testing-library/react-native";
+import { styled } from "react-native-css";
+import { copyComponentProperties } from "react-native-css/components/copyComponentProperties";
 import DefaultSvg, {
   Circle,
   Defs,
@@ -17,6 +20,7 @@ import DefaultSvg, {
   Rect,
   Stop,
   Svg,
+  SvgFromXml,
   SvgXml,
   Text,
   TextPath,
@@ -24,10 +28,16 @@ import DefaultSvg, {
   Use,
 } from "react-native-css/components/react-native-svg";
 import { registerCSS } from "react-native-css/jest";
+import Reanimated, {
+  useAnimatedProps,
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
 import OriginalSvg, {
   Circle as OriginalCircle,
   Defs as OriginalDefs,
   LinearGradient as OriginalLinearGradient,
+  Path as OriginalPath,
   Rect as OriginalRect,
   Stop as OriginalStop,
 } from "react-native-svg";
@@ -389,5 +399,141 @@ describe("react-native-svg shim", () => {
       width: 0,
       height: 0,
     });
+  });
+
+  test("falls back to class name for displayName when static displayName is absent (web WebShape)", () => {
+    class WebCircle extends React.Component {
+      render() {
+        return null;
+      }
+    }
+    const Wrapped = copyComponentProperties(WebCircle, () => null);
+    expect((Wrapped as React.ComponentType).displayName).toBe("WebCircle");
+  });
+
+  test("forwards imperative refs to original react-native-svg class instances", () => {
+    const svgRef = React.createRef<OriginalSvg>();
+    const circleRef = React.createRef<OriginalCircle>();
+    const pathRef = React.createRef<OriginalPath>();
+    const rectRef = React.createRef<OriginalRect>();
+
+    render(
+      <Svg ref={svgRef} viewBox="0 0 100 100">
+        <Circle ref={circleRef} cx={10} cy={10} r={5} />
+        <Path ref={pathRef} d="M0 0L10 10" />
+        <Rect ref={rectRef} width={10} height={10} />
+      </Svg>,
+    );
+
+    expect(svgRef.current).toBeInstanceOf(OriginalSvg);
+    expect(typeof svgRef.current?.toDataURL).toBe("function");
+    expect(circleRef.current).toBeInstanceOf(OriginalCircle);
+    expect(typeof circleRef.current?.getBBox).toBe("function");
+    expect(pathRef.current).toBeInstanceOf(OriginalPath);
+    expect(typeof pathRef.current?.getTotalLength).toBe("function");
+    expect(rectRef.current).toBeInstanceOf(OriginalRect);
+    expect(typeof rectRef.current?.setNativeProps).toBe("function");
+  });
+
+  test("works with React Native Animated.createAnimatedComponent", () => {
+    const AnimatedSvg = Animated.createAnimatedComponent(Svg);
+    const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+    const AnimatedRect = Animated.createAnimatedComponent(Rect);
+
+    const opacity = new Animated.Value(0.6);
+    const r = new Animated.Value(10);
+    const width = new Animated.Value(40);
+
+    render(
+      <AnimatedSvg testID="asvg" style={{ opacity }} viewBox="0 0 100 100">
+        <AnimatedCircle testID="acircle" cx={10} cy={10} r={r} fill="red" />
+        <AnimatedRect testID="arect" width={width} height={20} fill="blue" />
+      </AnimatedSvg>,
+    );
+
+    expect(screen.getByTestId("acircle").props.r).toBe(10);
+    expect(screen.getByTestId("arect").props.width).toBe(40);
+  });
+
+  test("works with Reanimated.createAnimatedComponent", () => {
+    const AnimatedSvg = Reanimated.createAnimatedComponent(Svg);
+    const AnimatedCircle = Reanimated.createAnimatedComponent(Circle);
+
+    function Demo() {
+      const progress = useSharedValue(15);
+      const animatedProps = useAnimatedProps(() => ({ r: progress.value }));
+      const animatedStyle = useAnimatedStyle(() => ({ opacity: 0.7 }));
+      return (
+        <AnimatedSvg testID="rsvg" style={animatedStyle} viewBox="0 0 100 100">
+          <AnimatedCircle
+            testID="rcircle"
+            cx={10}
+            cy={10}
+            animatedProps={animatedProps}
+          />
+        </AnimatedSvg>
+      );
+    }
+
+    render(<Demo />);
+    expect(screen.getByTestId("rsvg")).toBeTruthy();
+    expect(screen.getByTestId("rcircle")).toBeTruthy();
+  });
+
+  test("Defs, LinearGradient, and Stop render identically to unwrapped Svg", () => {
+    const wrapped = render(
+      <Svg viewBox="0 0 100 100">
+        <Defs>
+          <LinearGradient id="grad" x1="0" y1="0" x2="1" y2="0">
+            <Stop offset="0" stopColor="#ff0000" stopOpacity="1" />
+            <Stop offset="1" stopColor="#0000ff" stopOpacity="0.5" />
+          </LinearGradient>
+        </Defs>
+        <Rect width={100} height={100} fill="url(#grad)" />
+      </Svg>,
+    ).toJSON();
+
+    const original = render(
+      <OriginalSvg viewBox="0 0 100 100">
+        <Defs>
+          <LinearGradient id="grad" x1="0" y1="0" x2="1" y2="0">
+            <Stop offset="0" stopColor="#ff0000" stopOpacity="1" />
+            <Stop offset="1" stopColor="#0000ff" stopOpacity="0.5" />
+          </LinearGradient>
+        </Defs>
+        <OriginalRect width={100} height={100} fill="url(#grad)" />
+      </OriginalSvg>,
+    ).toJSON();
+
+    expect(wrapped).toStrictEqual(original);
+  });
+
+  test("works when users also wrap Svg or Path with styled() or render SvgFromXml", () => {
+    registerCSS(`.text-red { color: red; } .fill-blue { fill: blue; }`);
+    const UserStyledSvg = styled(Svg, {
+      className: { target: "style", nativeStyleMapping: { color: "color" } },
+    });
+    const UserStyledPath = styled(Path);
+    const UserPassthroughSvg = styled(Svg, undefined, { passThrough: true });
+
+    render(
+      <>
+        <UserStyledSvg testID="s1" className="text-red" viewBox="0 0 24 24">
+          <UserStyledPath testID="p1" d="M0 0" className="fill-blue" />
+        </UserStyledSvg>
+        <UserPassthroughSvg testID="s2" className="text-red" />
+        <SvgFromXml
+          testID="from-xml"
+          xml='<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="5" /></svg>'
+        />
+      </>,
+    );
+
+    expect(screen.getByTestId("s1").props.color).toBe("#f00");
+    expect(screen.getByTestId("p1").props.fill).toStrictEqual(
+      solidBrush("#00f"),
+    );
+    expect(screen.getByTestId("s2").props.color).toBe("#f00");
+    expect(screen.getByTestId("from-xml")).toBeTruthy();
   });
 });
