@@ -387,3 +387,207 @@ test("three segment native target does not leak intermediate keys into root prop
     height: 12,
   });
 });
+
+test.each([
+  [
+    "an entry set to null",
+    { className: { target: "style", nativeStyleMapping: { color: null } } },
+  ],
+  [
+    "an entry set to false",
+    { className: { target: "style", nativeStyleMapping: { color: false } } },
+  ],
+  ["a mapping set to null", { className: null }],
+  [
+    "a nativeStyleMapping set to a string",
+    {
+      className: {
+        target: "style",
+        nativeStyleMapping: "accessibilityLabel",
+      },
+    },
+  ],
+  [
+    "a nativeStyleMapping set to an empty string",
+    { className: { target: "style", nativeStyleMapping: "" } },
+  ],
+  [
+    "a nativeStyleMapping set to null",
+    { className: { target: "style", nativeStyleMapping: null } },
+  ],
+  [
+    "a nativeStyleMapping set to null alongside a valid deprecated alias",
+    {
+      className: {
+        target: "style",
+        nativeStyleMapping: null,
+        nativeStyleToProp: { color: "accessibilityLabel" },
+      },
+    },
+  ],
+  [
+    "a nativeStyleMapping set to false",
+    { className: { target: "style", nativeStyleMapping: false } },
+  ],
+  [
+    "a nativeStyleMapping set to true",
+    { className: { target: "style", nativeStyleMapping: true } },
+  ],
+  [
+    "a nativeStyleMapping set to a number",
+    { className: { target: "style", nativeStyleMapping: 0 } },
+  ],
+  [
+    "a nativeStyleMapping set to an array",
+    {
+      className: {
+        target: "style",
+        nativeStyleMapping: ["accessibilityLabel"],
+      },
+    },
+  ],
+  [
+    "a nativeStyleMapping set to a boxed string",
+    {
+      className: {
+        target: "style",
+        nativeStyleMapping: new String("accessibilityLabel"),
+      },
+    },
+  ],
+  [
+    "a nativeStyleToProp set to a string",
+    {
+      className: {
+        target: "style",
+        nativeStyleToProp: "accessibilityLabel",
+      },
+    },
+  ],
+  [
+    "a nativeStyleToProp entry set to null",
+    { className: { target: "style", nativeStyleToProp: { color: null } } },
+  ],
+  [
+    "a nativeStyleToProp entry set to false",
+    { className: { target: "style", nativeStyleToProp: { color: false } } },
+  ],
+  [
+    "an entry set to a number",
+    { className: { target: "style", nativeStyleMapping: { color: 1 } } },
+  ],
+  [
+    "an entry set to an object",
+    { className: { target: "style", nativeStyleMapping: { color: {} } } },
+  ],
+  [
+    "an entry set to an array",
+    {
+      className: {
+        target: "style",
+        nativeStyleMapping: { color: ["accessibilityLabel"] },
+      },
+    },
+  ],
+  ["a mapping set to undefined", { className: undefined }],
+  ["a mapping set to an empty object", { className: {} }],
+  ["a mapping with a null target", { className: { target: null } }],
+  ["a mapping with a boolean true target", { className: { target: true } }],
+  ["a mapping set to an empty array", { className: [] }],
+  ["a mapping array containing a non-string", { className: [null] }],
+  ["a mapping with an empty target array", { className: { target: [] } }],
+  [
+    "a mapping with a non-string target array",
+    { className: { target: [123] } },
+  ],
+  ["a mapping set to a symbol", { className: Symbol("invalid") }],
+  [
+    "a mapping set to a null-prototype object without target",
+    { className: Object.create(null) },
+  ],
+])("%s fails at styled() with its Invalid mapping error", (_, mapping) => {
+  expect(() => styled(View, mapping as never)).toThrow(
+    "styled(): Invalid mapping for className",
+  );
+});
+
+test("valid styled mappings continue to work", () => {
+  registerCSS(`.subject { color: blue; background-color: red; }`);
+
+  const nullProtoStyleMapping = Object.assign(Object.create(null), {
+    color: "accessibilityLabel",
+  });
+
+  const WithNullProto = styled(View, {
+    className: {
+      target: "style",
+      nativeStyleMapping: nullProtoStyleMapping,
+    },
+  });
+  render(<WithNullProto testID="null-proto" className="subject" />);
+  expect(screen.getByTestId("null-proto").props.accessibilityLabel).toBe(
+    "#00f",
+  );
+  expect(screen.getByTestId("null-proto").props.style).toEqual({
+    backgroundColor: "#f00",
+  });
+
+  const WithUndefinedAndAlias = styled(View, {
+    className: {
+      target: "style",
+      nativeStyleMapping: undefined,
+      nativeStyleToProp: { color: "accessibilityLabel" },
+    },
+  });
+  render(<WithUndefinedAndAlias testID="undef-alias" className="subject" />);
+  expect(screen.getByTestId("undef-alias").props.accessibilityLabel).toBe(
+    "#00f",
+  );
+
+  const WithBooleanTrueEntry = styled(
+    (props: { color?: string; style?: StyleProp<ViewStyle> }) => (
+      <View
+        testID="bool-true"
+        accessibilityLabel={props.color}
+        style={props.style}
+      />
+    ),
+    {
+      className: {
+        target: "style",
+        nativeStyleMapping: { color: true, backgroundColor: undefined },
+      },
+    },
+  );
+  render(<WithBooleanTrueEntry className="subject" />);
+  expect(screen.getByTestId("bool-true").props.accessibilityLabel).toBe("#00f");
+  expect(screen.getByTestId("bool-true").props.style).toEqual({
+    backgroundColor: "#f00",
+  });
+
+  const WithArrayTarget = styled(
+    (props: {
+      nested?: { style?: StyleProp<ViewStyle> };
+      accessibilityLabel?: string;
+    }) => (
+      <View
+        testID="array-target"
+        accessibilityLabel={props.accessibilityLabel}
+        style={props.nested?.style}
+      />
+    ),
+    {
+      className: {
+        target: ["nested", "style"] as never,
+        nativeStyleMapping: { color: "accessibilityLabel" },
+      },
+    },
+  );
+  render(<WithArrayTarget className="subject" />);
+  expect(screen.getByTestId("array-target").props.accessibilityLabel).toBe(
+    "#00f",
+  );
+  expect(screen.getByTestId("array-target").props.style).toEqual({
+    backgroundColor: "#f00",
+  });
+});

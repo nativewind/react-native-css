@@ -243,6 +243,47 @@ export function useNativeCss(
   return createElement(type, props);
 }
 
+function isStringArray(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((segment) => typeof segment === "string")
+  );
+}
+
+// Returns undefined for anything but a plain object of `true` or string entries
+function toNativeStyleMapping(
+  mapping: unknown,
+): Record<string, string> | undefined {
+  // Also refuses null, arrays and boxed primitives, but keeps null-prototype objects
+  if (Object.prototype.toString.call(mapping) !== "[object Object]") {
+    return;
+  }
+
+  const result: Record<string, string> = {};
+  for (const [property, path] of Object.entries(mapping as object)) {
+    if (path === true) {
+      result[property] = property;
+    } else if (typeof path === "string") {
+      result[property] = path;
+    } else if (path !== undefined) {
+      return;
+    }
+  }
+  return result;
+}
+
+function invalidMapping(key: string, value: unknown): never {
+  let shown: string;
+  try {
+    shown = String(value);
+  } catch {
+    // A null-prototype object has no toString
+    shown = Object.prototype.toString.call(value);
+  }
+  throw new Error(`styled(): Invalid mapping for ${key}: ${shown}`);
+}
+
 // Derived once per mapping, since the resolved-style cache keys on the config array's identity
 const configForMapping = weakFamily(function (
   mapping: StyledConfiguration<any>,
@@ -257,23 +298,19 @@ const configForMapping = weakFamily(function (
       return { source: key, target: false };
     } else if (typeof value === "string") {
       return { source: key, target: value.split(".") };
-    } else if (typeof value === "object") {
+    } else if (isStringArray(value)) {
+      return { source: key, target: value };
+    } else if (typeof value === "object" && value !== null) {
       // Keep the declared deprecated alias working. The current spelling wins
-      // when both are provided, including an intentionally empty mapping.
-      const mapping = value.nativeStyleMapping ?? value.nativeStyleToProp;
-      const nativeStyleMapping = mapping
-        ? Object.fromEntries(
-            Object.entries(mapping).flatMap(([property, path]) =>
-              path === undefined
-                ? []
-                : [[property, path === true ? property : path] as const],
-            ),
-          )
-        : undefined;
-
-      if (Array.isArray(value)) {
-        return { source: key, target: value, nativeStyleMapping };
-      }
+      // when both are provided, including an intentionally empty or invalid mapping.
+      const mapping =
+        value.nativeStyleMapping !== undefined
+          ? value.nativeStyleMapping
+          : value.nativeStyleToProp;
+      const nativeStyleMapping =
+        mapping === undefined
+          ? undefined
+          : (toNativeStyleMapping(mapping) ?? invalidMapping(key, value));
 
       if ("target" in value) {
         if (value.target === false) {
@@ -286,13 +323,13 @@ const configForMapping = weakFamily(function (
           } else {
             return { source: key, target, nativeStyleMapping };
           }
-        } else if (Array.isArray(value.target)) {
+        } else if (isStringArray(value.target)) {
           return { source: key, target: value.target, nativeStyleMapping };
         }
       }
     }
 
-    throw new Error(`styled(): Invalid mapping for ${key}: ${value}`);
+    return invalidMapping(key, value);
   });
 });
 
