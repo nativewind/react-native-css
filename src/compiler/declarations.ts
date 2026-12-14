@@ -1126,7 +1126,26 @@ export function parseUnparsedDeclaration(
   } else {
     const value = parseUnparsed(declaration.value.value, builder, property);
 
-    builder.addDescriptor(property, value);
+    if (
+      property === "experimental_backgroundImage" &&
+      Array.isArray(value) &&
+      value.length > 0 &&
+      !isStyleFunction(value) &&
+      value.every((layer) => Array.isArray(layer) && !isStyleFunction(layer))
+    ) {
+      builder.addDescriptor(property, [
+        {},
+        "join",
+        [
+          value.map((layer) =>
+            Array.isArray(layer) && layer.length === 1 ? layer[0] : layer,
+          ),
+          ", ",
+        ],
+      ]);
+    } else {
+      builder.addDescriptor(property, value);
+    }
 
     if (property === "font-size") {
       builder.addDescriptor("--__rn-css-em", value);
