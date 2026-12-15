@@ -263,6 +263,7 @@ test("animations preserve named keyframes and their timing contract", () => {
   expect(rule?.d).toContainEqual([
     [[{}, "animationName", ["spin"], 1]],
     "animationName",
+    1,
   ]);
   expect(result.k).toEqual([
     [

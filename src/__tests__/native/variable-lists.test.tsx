@@ -1,11 +1,15 @@
 import { processColor, StyleSheet } from "react-native";
 
 import { render, screen } from "@testing-library/react-native";
-import type { StyleDescriptor } from "react-native-css/compiler";
+import { compile, type StyleDescriptor } from "react-native-css/compiler";
 import { Text } from "react-native-css/components/Text";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
-import { useNativeVariable } from "react-native-css/native";
+import {
+  StyleCollection,
+  useNativeVariable,
+  vars,
+} from "react-native-css/native";
 
 import type { Getter } from "../../native/reactivity";
 import { resolveValue } from "../../native/styles/resolve";
@@ -405,4 +409,195 @@ test.each<[string, StyleDescriptor, unknown]>([
 ])("%s reads each argument", (_, descriptor, expected) => {
   const get = (() => undefined) as unknown as Getter;
   expect(resolveValue(descriptor, get, {})).toStrictEqual(expected);
+});
+
+describe.each([
+  ["default", {}],
+  ["inlineVariables: false", { inlineVariables: false }],
+] as const)(
+  "list descriptors resolve inherited variables from an ancestor (%s)",
+  (_, options) => {
+    test.each([
+      [
+        "transition-duration: var(--x), 2s",
+        "--x: 500ms;",
+        { transitionDuration: [500, 2000] },
+      ],
+      [
+        "transition-delay: var(--x), 2s",
+        "--x: 500ms;",
+        { transitionDelay: [500, 2000] },
+      ],
+      [
+        "transition-timing-function: var(--x), ease-in",
+        "--x: linear;",
+        { transitionTimingFunction: ["linear", "ease-in"] },
+      ],
+      [
+        "transition-property: var(--x), height",
+        "--x: width;",
+        { transitionProperty: ["width", "height"] },
+      ],
+      [
+        "animation-duration: var(--x), 2s",
+        "--x: 500ms;",
+        { animationDuration: [500, 2000] },
+      ],
+      [
+        "animation-delay: var(--x), 2s",
+        "--x: 500ms;",
+        { animationDelay: [500, 2000] },
+      ],
+      [
+        "animation-direction: var(--x), reverse",
+        "--x: alternate;",
+        { animationDirection: ["alternate", "reverse"] },
+      ],
+      [
+        "animation-fill-mode: var(--x), forwards",
+        "--x: backwards;",
+        { animationFillMode: ["backwards", "forwards"] },
+      ],
+      [
+        "animation-iteration-count: var(--x), 2",
+        "--x: infinite;",
+        { animationIterationCount: ["infinite", 2] },
+      ],
+      [
+        "animation-play-state: var(--x), paused",
+        "--x: running;",
+        { animationPlayState: ["running", "paused"] },
+      ],
+      [
+        "animation-timing-function: var(--x), ease-in",
+        "--x: linear;",
+        { animationTimingFunction: ["linear", "ease-in"] },
+      ],
+      ["margin: var(--x) 2px", "--x: 4px;", { margin: [4, 2] }],
+      ["padding: var(--x) 2px", "--x: 4px;", { padding: [4, 2] }],
+      ["border-width: var(--x) 2px", "--x: 4px;", { borderWidth: [4, 2] }],
+      [
+        "font-family: var(--x), sans-serif",
+        "--x: Inter;",
+        { fontFamily: ["Inter", "sans-serif"] },
+      ],
+      ["margin: calc(var(--x) + 10px) 2px", "--x: 4px;", { margin: [14, 2] }],
+      [
+        "filter: drop-shadow(1px 2px 3px currentcolor)",
+        "color: #123456;",
+        {
+          filter: [
+            {
+              dropShadow: {
+                offsetX: 1,
+                offsetY: 2,
+                standardDeviation: 3,
+                color: "#123456",
+              },
+            },
+          ],
+        },
+      ],
+    ] as const)("%s over parent %s", (declaration, parentDecl, expected) => {
+      registerCSS(
+        `.parent { ${parentDecl} } .child { ${declaration}; }`,
+        options,
+      );
+      render(
+        <View className="parent">
+          <View testID={testID} className="child" />
+        </View>,
+      );
+      expect(style()).toStrictEqual(expected);
+    });
+  },
+);
+
+test("list descriptors reactively update when an ancestor's vars() changes", () => {
+  registerCSS(
+    `.child {
+      transition-duration: var(--d), 2s;
+      margin: var(--m) 2px;
+      font-family: var(--f), sans-serif;
+    }`,
+    { inlineVariables: false },
+  );
+
+  const { rerender } = render(
+    <View style={vars({ "--d": 500, "--m": "4px", "--f": "Inter" })}>
+      <View testID={testID} className="child" />
+    </View>,
+  );
+  expect(style()).toStrictEqual({
+    transitionDuration: [500, 2000],
+    margin: [4, 2],
+    fontFamily: ["Inter", "sans-serif"],
+  });
+
+  rerender(
+    <View style={vars({ "--d": 1200, "--m": "10px", "--f": "Georgia" })}>
+      <View testID={testID} className="child" />
+    </View>,
+  );
+  expect(style()).toStrictEqual({
+    transitionDuration: [1200, 2000],
+    margin: [10, 2],
+    fontFamily: ["Georgia", "sans-serif"],
+  });
+});
+
+test("non-animated list descriptors stay reactive after StaticClassPlan promotion", () => {
+  registerCSS(
+    `.parent-a { --m: 4px; --f: Inter; }
+     .parent-b { --m: 12px; --f: Georgia; }
+     .plan-child { margin: var(--m) 2px; font-family: var(--f), sans-serif; }`,
+    { inlineVariables: false },
+  );
+
+  // Rendering two siblings with the same className promotes `plan-child` into StaticClassPlan
+  const { rerender } = render(
+    <View className="parent-a">
+      <View testID="first" className="plan-child" />
+      <View testID={testID} className="plan-child" />
+    </View>,
+  );
+  expect(style()).toStrictEqual({
+    margin: [4, 2],
+    fontFamily: ["Inter", "sans-serif"],
+  });
+
+  rerender(
+    <View className="parent-b">
+      <View testID="first" className="plan-child" />
+      <View testID={testID} className="plan-child" />
+    </View>,
+  );
+  expect(style()).toStrictEqual({
+    margin: [12, 2],
+    fontFamily: ["Georgia", "sans-serif"],
+  });
+});
+
+test("JSON-serialized stylesheets preserve inherited variable resolution in list descriptors", () => {
+  const sheet = compile(
+    `.parent { --x: 500ms; --p: width; --m: 4px; }
+     .child {
+       transition-duration: var(--x), 2s;
+       transition-property: var(--p), height;
+       margin: var(--m) 2px;
+     }`,
+    { inlineVariables: false },
+  ).stylesheet();
+
+  StyleCollection.inject(JSON.parse(JSON.stringify(sheet)) as typeof sheet);
+  render(
+    <View className="parent">
+      <View testID={testID} className="child" />
+    </View>,
+  );
+  expect(style()).toStrictEqual({
+    transitionDuration: [500, 2000],
+    transitionProperty: ["width", "height"],
+    margin: [4, 2],
+  });
 });

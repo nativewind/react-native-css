@@ -13,6 +13,7 @@ type RawTokenKind = Extract<TokenOrValue, { type: "token" }>["value"]["type"];
 interface Shape {
   readonly property: string;
   readonly value: string;
+  readonly animated?: true;
   readonly knownDivergence?: {
     readonly kept: Readonly<Record<string, unknown>>;
     readonly openDefect: string;
@@ -59,15 +60,8 @@ const TOKEN_CENSUS: Record<RawTokenKind, readonly Shape[]> = {
     { property: "scale", value: "50%" },
   ],
   "dimension": [
-    {
-      property: "transition-duration",
-      value: "3s",
-      knownDivergence: {
-        kept: { transitionDuration: 3000 },
-        openDefect:
-          "a transition longhand read through a variable leaves its element unanimated and lands in the style, where the written one reaches the animation system",
-      },
-    },
+    // Reanimated consumes transitionDuration from Animated.View's style prop, leaving {}
+    { property: "transition-duration", value: "3s", animated: true },
   ],
   "delim": [
     {
@@ -253,15 +247,26 @@ describe.each(SHAPES)("$property: var(--v) over $value", (shape) => {
 
   test("a kept variable renders the written value, but for a named open defect", () => {
     const written = renderShape(shape, "written");
+    const writtenAnimated = StyleCollection.styles("a")
+      .get()
+      .some((rule) => rule.a === true);
     const kept = renderShape(shape, "kept");
+    const keptAnimated = StyleCollection.styles("a")
+      .get()
+      .some((rule) => rule.a === true);
 
     if (shape.knownDivergence) {
       expect(kept).toStrictEqual(shape.knownDivergence.kept);
       return;
     }
 
-    // A shape that renders nothing would agree vacuously
-    expect(written).not.toStrictEqual({});
+    if (shape.animated) {
+      expect(writtenAnimated).toBe(true);
+      expect(keptAnimated).toBe(true);
+    } else {
+      // A shape that renders nothing would agree vacuously
+      expect(written).not.toStrictEqual({});
+    }
     expect(kept).toStrictEqual(written);
   });
 });
