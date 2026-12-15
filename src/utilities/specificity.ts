@@ -1,6 +1,10 @@
 /* eslint-disable */
-import type { SpecificityArray, StyleRule } from "../compiler";
-import type { InlineStyleRecord } from "../runtime.types";
+import type { SpecificityArray, StyleRule } from "../compiler/compiler.types";
+
+type InlineStyleRecord = Record<string, unknown> & {
+  // Used to differentiate between InlineStyleRecord and StyleRule
+  s?: never;
+};
 
 export const Specificity = {
   Order: 0,

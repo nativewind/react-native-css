@@ -1,6 +1,7 @@
 import type { AttrOperation, Selector, SelectorList } from "lightningcss";
 
-import { Specificity, toRNProperty } from "../utilities";
+import { toRNProperty } from "../utilities/property-names";
+import { Specificity } from "../utilities/specificity";
 import type {
   AttributeQuery,
   AttrSelectorOperator,

@@ -6,7 +6,7 @@ import type {
   TokenOrValue,
 } from "lightningcss";
 
-import { VAR_SYMBOL } from "../native/reactivity";
+import type { VAR_SYMBOL } from "../utilities/var-symbol";
 
 export interface CompilerOptions {
   filename?: string | undefined;

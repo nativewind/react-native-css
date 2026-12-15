@@ -11,8 +11,8 @@ import type {
   Ratio,
 } from "lightningcss";
 
-import { isStyleFunction } from "../utilities";
 import { asciiLowerCase } from "../utilities/ascii-case";
+import { isStyleFunction } from "../utilities/style-descriptor";
 import type {
   MediaCondition,
   MediaFeatureComparison,

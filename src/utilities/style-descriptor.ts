@@ -1,4 +1,7 @@
-import type { StyleDescriptor, StyleFunction } from "react-native-css/compiler";
+import type {
+  StyleDescriptor,
+  StyleFunction,
+} from "../compiler/compiler.types";
 
 export function isStyleDescriptorArray(
   value: unknown,

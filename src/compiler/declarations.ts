@@ -38,7 +38,9 @@ import type {
   UnresolvedColor,
 } from "lightningcss";
 
-import { isStyleFunction, NO_TEXT_SHADOW, toRNProperty } from "../utilities";
+import { toRNProperty } from "../utilities/property-names";
+import { isStyleFunction } from "../utilities/style-descriptor";
+import { NO_TEXT_SHADOW } from "../utilities/text-shadow";
 import { isMappingProperty } from "./atRules";
 import type {
   StyleDescriptor,
