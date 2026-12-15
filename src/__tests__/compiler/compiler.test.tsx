@@ -173,6 +173,23 @@ test("preserves excluded CSS variables using the public compiler option", () => 
   expect(rule?.v?.some(([name]) => name === "red")).toBe(false);
 });
 
+test("preserves excluded CSS variables when passed a frozen readonly exclude array", () => {
+  const preserved = Object.freeze(["--brand"] as const);
+  const result = compile(
+    `.test { --brand: green; --red: red; color: var(--red); background-color: var(--brand); }`,
+    { inlineVariables: { exclude: preserved } },
+  ).stylesheet();
+  const rule = result.s?.[0]?.[1][0];
+  expect(rule?.v).toContainEqual(["brand", "green"]);
+  expect(rule?.d).toContainEqual({ color: "#f00" });
+  expect(rule?.d).toContainEqual([
+    [{}, "var", "brand", 1],
+    "backgroundColor",
+    1,
+  ]);
+  expect(rule?.v?.some(([name]) => name === "red")).toBe(false);
+});
+
 test("multiple rules with same selector", () => {
   const compiled = compile(`
 .redOrGreen:hover { 

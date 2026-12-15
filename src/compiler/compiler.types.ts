@@ -22,7 +22,7 @@ export interface CompilerOptions {
 }
 
 export interface InlineVariableOptions {
-  exclude?: `--${string}`[] | undefined;
+  exclude?: readonly `--${string}`[] | undefined;
 }
 
 // A channel is absent when the compile recorded nothing on it
