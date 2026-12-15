@@ -11,7 +11,7 @@ export const em: StyleFunctionResolver = (resolve, func) => {
   let emValue = resolve([{}, "var", ["__rn-css-em"]]);
 
   if (typeof emValue !== "number") {
-    emValue = resolve([{}, "var", ["__rn-css-rem"]]);
+    emValue = resolve([{}, "var", ["__rn-css-rem", 14]]);
   }
 
   if (typeof emValue !== "number") {
@@ -57,7 +57,7 @@ export const rem: StyleFunctionResolver = (resolve, func) => {
     return;
   }
 
-  const remValue = resolve([{}, "var", ["__rn-css-rem"]]);
+  const remValue = resolve([{}, "var", ["__rn-css-rem", 14]]);
 
   if (typeof remValue === "number") {
     return round(value * remValue);

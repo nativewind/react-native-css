@@ -3,31 +3,39 @@ import { Platform, PlatformColor } from "react-native";
 import type { StyleDescriptor, VariableValue } from "react-native-css/compiler";
 import { isDeepEqual } from "react-native-css/utilities";
 
+import { withInitialMediaRem } from "../native/conditions/compare";
 import { testMediaQuery } from "../native/conditions/media-query";
 import { family, observable, type Observable } from "../native/reactivity";
 
 const rootVariableFamily = () => {
-  return family<string, Observable<StyleDescriptor, VariableValue[]>>(() => {
-    const obs = observable<StyleDescriptor, VariableValue[]>(
-      (read, variableValue) => {
-        if (!variableValue) return undefined;
+  return family<string, Observable<StyleDescriptor, VariableValue[]>>(
+    (name) => {
+      const isRootFontSize = name === "__rn-css-rem" || name === "__rn-css-em";
+      const obs = observable<StyleDescriptor, VariableValue[]>(
+        (read, variableValue) => {
+          if (!variableValue) return undefined;
 
-        for (const [value, mediaQuery] of variableValue) {
-          if (!mediaQuery) {
-            return value;
+          for (const [value, mediaQuery] of variableValue) {
+            if (!mediaQuery) {
+              return value;
+            }
+
+            const matches = isRootFontSize
+              ? withInitialMediaRem(() => testMediaQuery(mediaQuery, read))
+              : testMediaQuery(mediaQuery, read);
+
+            if (matches) {
+              return value;
+            }
           }
 
-          if (testMediaQuery(mediaQuery, read)) {
-            return value;
-          }
-        }
+          return undefined;
+        },
+      );
 
-        return undefined;
-      },
-    );
-
-    return obs;
-  });
+      return obs;
+    },
+  );
 };
 
 // Static, since the compiler records only the @property rules no condition wraps

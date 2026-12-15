@@ -680,7 +680,7 @@ function postProcessStyleFunction(value: StyleDescriptor): [
 
   let [shouldDelay, usesVariables] = postProcessStyleFunction(value[2]);
 
-  usesVariables ||= value[1] === "var";
+  usesVariables ||= value[1] === "var" || value[1] === "rem";
   shouldDelay ||= value[3] === 1 || usesVariables;
 
   if (shouldDelay) {

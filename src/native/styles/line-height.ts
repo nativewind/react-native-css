@@ -10,7 +10,7 @@ export const lineHeight: StyleFunctionResolver = (resolve, func) => {
   let emValue = resolve([{}, "var", ["__rn-css-em"]]);
 
   if (typeof emValue !== "number") {
-    emValue = resolve([{}, "var", ["__rn-css-rem"]]);
+    emValue = resolve([{}, "var", ["__rn-css-rem", 14]]);
   }
 
   if (typeof emValue !== "number") {

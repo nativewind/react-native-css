@@ -45,6 +45,7 @@ import {
 import { extractKeyFrames } from "./keyframes";
 import { lightningcssLoader } from "./lightningcss-loader";
 import { canMatch, parseMediaQuery } from "./media-query";
+import { resolveRootFontSize } from "./root-font-size";
 import { StylesheetBuilder } from "./stylesheet";
 import { supportsConditionValid } from "./supports";
 
@@ -76,30 +77,34 @@ export function compile(
   code: Uint8Array | string,
   options: CompilerOptions = {},
 ) {
-  const { logger = defaultLogger } = options;
+  const compilerOptions: CompilerOptions = { ...options };
+
+  const { logger = defaultLogger } = compilerOptions;
 
   const isLoggerEnabled =
     "enabled" in logger ? logger.enabled : Boolean(logger);
 
-  const features = Object.assign({}, options.features);
+  const features = Object.assign({}, compilerOptions.features);
 
-  if (options.selectorPrefix && options.selectorPrefix.startsWith(".")) {
-    options.selectorPrefix = options.selectorPrefix.slice(1);
+  if (
+    compilerOptions.selectorPrefix &&
+    compilerOptions.selectorPrefix.startsWith(".")
+  ) {
+    compilerOptions.selectorPrefix = compilerOptions.selectorPrefix.slice(1);
   }
 
   logger(`Features ${JSON.stringify(features)}`);
 
-  // Decoded once: a `Uint8Array` that is not a `Buffer` stringifies to its bytes, not its text.
-  const source =
-    typeof code === "string" ? code : new TextDecoder().decode(code);
-
   if (process.env.NODE_ENV !== "production") {
     if (defaultLogger.enabled) {
+      // Decoded once: a `Uint8Array` that is not a `Buffer` stringifies to its bytes, not its text.
+      const source =
+        typeof code === "string" ? code : new TextDecoder().decode(code);
       defaultLogger(source);
     }
   }
 
-  const builder = new StylesheetBuilder(options);
+  const builder = new StylesheetBuilder(compilerOptions);
 
   const { lightningcss, Features, unresolvedColorScale } = lightningcssLoader();
   builder.unresolvedColorScale = unresolvedColorScale;
@@ -117,16 +122,12 @@ export function compile(
    */
 
   // Determine the effective rem multiplier for compile-time inlining.
-  // If inlineRem is explicitly set, use that. Otherwise, scan for
-  // :root { font-size: Npx } in the CSS to allow CSS-based configuration.
-  let effectiveRem: number | false = options.inlineRem ?? undefined!;
-  if (effectiveRem === undefined) {
-    const match = source.match(/:root\s*\{[^}]*font-size:\s*([\d.]+)px/);
-    effectiveRem = match?.[1] ? parseFloat(match[1]) : 14;
-    options.inlineRem = effectiveRem;
-  }
+  // If inlineRem is explicitly set, use that. Otherwise, resolve it from the
+  // parsed `:root` `font-size` in StyleSheet() (after static variable folding).
+  const explicitInlineRem = compilerOptions.inlineRem;
+  let effectiveRem: number | false = explicitInlineRem ?? 14;
 
-  const inlining = options.inlineVariables;
+  const inlining = compilerOptions.inlineVariables;
 
   let inliningPlan: VariableInliningPlan | undefined;
   let currentLocals: ReadonlySet<string> | undefined;
@@ -140,18 +141,33 @@ export function compile(
     // Registered from the first pass, since lightningcss prints only the last @property of a name, valid or not.
     // Returns nothing so lightningcss never deserializes untouched rules back across the visitor boundary.
     StyleSheet(sheet) {
-      const nonInheriting = registerProperties(
-        collectRegistrations(sheet.rules),
-        builder,
-      );
+      const registrations = collectRegistrations(sheet.rules);
 
       if (inlining !== false) {
+        const nonInheriting = collectNonInheritingRegistrations(
+          registrations,
+          compilerOptions,
+          builder.unresolvedColorScale,
+        );
         inliningPlan = planVariableInlining(
           sheet,
           inlining?.exclude ?? [],
           nonInheriting,
         );
       }
+
+      if (explicitInlineRem === undefined) {
+        const rootFontSize = resolveRootFontSize(sheet.rules, builder);
+        effectiveRem =
+          rootFontSize.kind === "static"
+            ? rootFontSize.value
+            : rootFontSize.kind === "dynamic"
+              ? false
+              : 14;
+        compilerOptions.inlineRem = effectiveRem;
+      }
+
+      registerProperties(registrations, builder);
     },
     Rule(rule) {
       if (
@@ -220,16 +236,15 @@ export function compile(
     },
   };
 
-  if (effectiveRem !== false) {
-    const remMultiplier = effectiveRem;
+  if (explicitInlineRem !== false) {
     firstPassVisitor.Length = (length) => {
-      if (length.unit !== "rem") {
+      if (effectiveRem === false || length.unit !== "rem") {
         return undefined;
       }
 
       return {
         unit: "px",
-        value: round(length.value * remMultiplier),
+        value: round(length.value * effectiveRem),
       };
     };
   }
@@ -564,13 +579,38 @@ function collectRegistrations(
   return registrations;
 }
 
-// Registers the properties whose initial value has a descriptor, and returns the names that do not inherit
+function collectNonInheritingRegistrations(
+  registrations: ReadonlyMap<string, PropertyRule>,
+  options: CompilerOptions,
+  unresolvedColorScale: StylesheetBuilder["unresolvedColorScale"],
+): ReadonlySet<string> {
+  const nonInheriting = new Set<string>();
+  let probeBuilder: StylesheetBuilder | undefined;
+
+  for (const [name, { inherits, initialValue }] of registrations) {
+    if (inherits) continue;
+
+    if (initialValue != null) {
+      if (!probeBuilder) {
+        probeBuilder = new StylesheetBuilder(options);
+        probeBuilder.unresolvedColorScale = unresolvedColorScale;
+      }
+      if (parsePropertyInitialValue(initialValue, probeBuilder) === undefined) {
+        continue;
+      }
+    }
+
+    nonInheriting.add(name);
+  }
+
+  return nonInheriting;
+}
+
+// Registers the properties whose initial value has a descriptor
 function registerProperties(
   registrations: ReadonlyMap<string, PropertyRule>,
   builder: StylesheetBuilder,
-): ReadonlySet<string> {
-  const nonInheriting = new Set<string>();
-
+): void {
   for (const [name, { inherits, initialValue }] of registrations) {
     const value =
       initialValue == null
@@ -583,12 +623,7 @@ function registerProperties(
     }
 
     builder.registerProperty(name.slice(2), inherits, value);
-    if (!inherits) {
-      nonInheriting.add(name);
-    }
   }
-
-  return nonInheriting;
 }
 
 function parsePropertyInitialValue(
