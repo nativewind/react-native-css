@@ -16,10 +16,10 @@ export function parseIterationCount(
   });
 }
 
-export function parseEasingFunction(
+export function parseEasingFunctionList(
   value: CSSEasingFunction[],
-): StyleDescriptor {
-  const easingFn = value.map((value) => {
+): StyleDescriptor[] {
+  return value.map((value) => {
     switch (value.type) {
       case "linear":
       case "ease":
@@ -37,6 +37,12 @@ export function parseEasingFunction(
         return [{}, "steps", [value.count, value.position?.type]] as const;
     }
   }) as StyleDescriptor[];
+}
+
+export function parseEasingFunction(
+  value: CSSEasingFunction[],
+): StyleDescriptor {
+  const easingFn = parseEasingFunctionList(value);
 
   if (easingFn.length === 1) {
     return easingFn[0];

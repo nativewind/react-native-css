@@ -41,13 +41,21 @@ import type {
 import { toRNProperty } from "../utilities/property-names";
 import { isStyleFunction } from "../utilities/style-descriptor";
 import { NO_TEXT_SHADOW } from "../utilities/text-shadow";
+import {
+  expandTransitionProperties,
+  transitionPropertyMap,
+} from "../utilities/transition-properties";
 import { isMappingProperty } from "./atRules";
 import type {
   StyleDescriptor,
   StyleFunction,
   StyleRule,
 } from "./compiler.types";
-import { parseEasingFunction, parseIterationCount } from "./keyframes";
+import {
+  parseEasingFunction,
+  parseEasingFunctionList,
+  parseIterationCount,
+} from "./keyframes";
 import type { StylesheetBuilder } from "./stylesheet";
 
 const CommaSeparator = Symbol("CommaSeparator");
@@ -125,6 +133,7 @@ const unparsedRuntimeParsing = new Set([
   "scale",
   "text-shadow",
   "transform",
+  "transition-property",
   "translate",
 ]);
 
@@ -3285,6 +3294,20 @@ export function parseSize2DDimensionPercentage(
   return parseLength(value[0], builder);
 }
 
+function isSupportedTransitionProperty(property: string): boolean {
+  if (property === "all" || property === "none") {
+    return true;
+  }
+  if (property === "visibility" || unsupportedLogicalStyles.has(property)) {
+    return false;
+  }
+  return (
+    property in parsers ||
+    property in transitionPropertyMap ||
+    property === "outline-offset"
+  );
+}
+
 export function addTransitionValue(
   declaration: Extract<
     Declaration,
@@ -3318,38 +3341,38 @@ export function addTransitionValue(
       break;
     }
     case "transition-property": {
-      builder.addDescriptor(
-        declaration.property,
-        declaration.value
-          .map((v) => v.property)
-          .filter(
-            (v) =>
-              (v in parsers && !["visibility"].includes(v)) ||
-              v === "all" ||
-              v === "none",
-          )
-          .map((v) => toRNProperty(v)),
+      const { properties, sourceIndices, needsAlignment } =
+        expandTransitionProperties(
+          declaration.value.map((v) => v.property),
+          isSupportedTransitionProperty,
+        );
+      builder.addDescriptor(declaration.property, properties);
+      builder.setTransitionPropertyAlignment(
+        needsAlignment ? sourceIndices : undefined,
       );
       return;
     }
-    case "transition-duration":
+    case "transition-duration": {
+      const durations = declaration.value.map((t) => parseTime(t));
+      builder.addDescriptor(declaration.property, durations);
+      builder.setTransitionListValues("duration", durations);
+      return;
+    }
+    case "transition-delay": {
+      const delays = declaration.value.map((t) => parseTime(t));
+      builder.addDescriptor(declaration.property, delays);
+      builder.setTransitionListValues("delay", delays);
+      return;
+    }
+    case "transition-timing-function": {
+      const timingFunctions = parseEasingFunctionList(declaration.value);
       builder.addDescriptor(
         declaration.property,
-        declaration.value.map((t) => parseTime(t)),
+        timingFunctions.length === 1 ? timingFunctions[0] : timingFunctions,
       );
+      builder.setTransitionListValues("timingFunction", timingFunctions);
       return;
-    case "transition-delay":
-      builder.addDescriptor(
-        declaration.property,
-        declaration.value.map((t) => parseTime(t)),
-      );
-      return;
-    case "transition-timing-function":
-      builder.addDescriptor(
-        declaration.property,
-        parseEasingFunction(declaration.value),
-      );
-      return;
+    }
   }
 }
 

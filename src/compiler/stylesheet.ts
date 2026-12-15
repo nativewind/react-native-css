@@ -53,6 +53,13 @@ export class StylesheetBuilder {
     s: [],
   };
 
+  private transitionAlignment?: {
+    sourceIndices?: readonly number[];
+    duration?: StyleDescriptor[];
+    delay?: StyleDescriptor[];
+    timingFunction?: StyleDescriptor[];
+  };
+
   constructor(
     private options: CompilerOptions,
     public mode: BuilderMode = "style",
@@ -281,10 +288,30 @@ export class StylesheetBuilder {
   newRule(mapping = this.mapping, { important = false } = {}) {
     this.mapping = mapping;
     this.rule = this.cloneRule(this.ruleTemplate);
+    this.transitionAlignment = undefined;
     this.rule.s[Specificity.Order] = this.shared.ruleOrder;
     if (important) {
       this.rule.s[Specificity.Important] = 1;
     }
+  }
+
+  setTransitionPropertyAlignment(sourceIndices: readonly number[] | undefined) {
+    if (this.mode === "keyframes") {
+      return;
+    }
+    this.transitionAlignment ??= {};
+    this.transitionAlignment.sourceIndices = sourceIndices;
+  }
+
+  setTransitionListValues(
+    key: "duration" | "delay" | "timingFunction",
+    values: StyleDescriptor[],
+  ) {
+    if (this.mode === "keyframes") {
+      return;
+    }
+    this.transitionAlignment ??= {};
+    this.transitionAlignment[key] = values;
   }
 
   /** Used by nested declarations (for example @media inside a RuleSet) */
@@ -347,6 +374,23 @@ export class StylesheetBuilder {
   ) {
     if (value === undefined) {
       return;
+    }
+
+    if (rule === this.rule && this.transitionAlignment) {
+      switch (property) {
+        case "transition-property":
+          this.transitionAlignment.sourceIndices = undefined;
+          break;
+        case "transition-duration":
+          this.transitionAlignment.duration = undefined;
+          break;
+        case "transition-delay":
+          this.transitionAlignment.delay = undefined;
+          break;
+        case "transition-timing-function":
+          this.transitionAlignment.timingFunction = undefined;
+          break;
+      }
     }
 
     if (this.mode === "keyframes") {
@@ -451,6 +495,69 @@ export class StylesheetBuilder {
     }
   }
 
+  private replaceTransitionDescriptor(
+    rawProperty: string,
+    value: StyleDescriptor,
+  ) {
+    const declarations = this.rule.d;
+    if (!declarations) {
+      return;
+    }
+
+    const property = toRNProperty(rawProperty);
+    const staticRecord = staticDeclarations.get(declarations);
+    if (staticRecord && property in staticRecord) {
+      Reflect.deleteProperty(staticRecord, property);
+    }
+
+    for (let i = declarations.length - 1; i >= 0; i--) {
+      const entry = declarations[i];
+      if (Array.isArray(entry) && entry[1] === property) {
+        declarations.splice(i, 1);
+      }
+    }
+
+    this.pushDescriptor(rawProperty, value, declarations);
+  }
+
+  private alignTransitions() {
+    const alignment = this.transitionAlignment;
+    this.transitionAlignment = undefined;
+
+    if (
+      !alignment?.sourceIndices ||
+      alignment.sourceIndices.length === 0 ||
+      !this.rule.d
+    ) {
+      return;
+    }
+
+    const { sourceIndices, duration, delay, timingFunction } = alignment;
+
+    if (duration && duration.length > 1) {
+      const aligned = alignTransitionList(duration, sourceIndices);
+      this.replaceTransitionDescriptor(
+        "transition-duration",
+        allEqual(...aligned) ? [aligned[0]] : aligned,
+      );
+    }
+
+    if (delay && delay.length > 1) {
+      const aligned = alignTransitionList(delay, sourceIndices);
+      this.replaceTransitionDescriptor(
+        "transition-delay",
+        allEqual(...aligned) ? [aligned[0]] : aligned,
+      );
+    }
+
+    if (timingFunction && timingFunction.length > 1) {
+      const aligned = alignTransitionList(timingFunction, sourceIndices);
+      const next =
+        aligned.length === 1 || allEqual(...aligned) ? aligned[0] : aligned;
+      this.replaceTransitionDescriptor("transition-timing-function", next);
+    }
+  }
+
   applyRuleToSelectors(selectorList = this.selectors): void {
     if (!selectorList.length) {
       // If there are no selectors, we cannot apply the rule
@@ -460,6 +567,8 @@ export class StylesheetBuilder {
     if (!this.rule.d && !this.rule.v && !this.rule.c) {
       return;
     }
+
+    this.alignTransitions();
 
     const normalizedSelectors = getClassNameSelectors(
       selectorList,
@@ -670,6 +779,14 @@ function postProcessStyleFunction(value: StyleDescriptor): [
   }
 
   return [false, false];
+}
+
+function alignTransitionList(
+  values: readonly StyleDescriptor[],
+  sourceIndices: readonly number[],
+): StyleDescriptor[] {
+  const length = values.length;
+  return sourceIndices.map((index) => values[index % length]);
 }
 
 function allEqual(...params: unknown[]) {
