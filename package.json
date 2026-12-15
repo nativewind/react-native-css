@@ -57,7 +57,14 @@
     },
     "./components/react-native-safe-area-context": {
       "source": "./src/components/react-native-safe-area-context.native.tsx",
-      "react-native": "./src/components/react-native-safe-area-context.native.tsx",
+      "react-native": {
+        "types": "./dist/typescript/module/src/components/react-native-safe-area-context.native.d.ts",
+        "default": "./dist/module/components/react-native-safe-area-context.native.js"
+      },
+      "browser": {
+        "types": "./dist/typescript/module/src/components/react-native-safe-area-context.d.ts",
+        "default": "./dist/module/components/react-native-safe-area-context.js"
+      },
       "import": {
         "types": "./dist/typescript/module/src/components/react-native-safe-area-context.d.ts",
         "default": "./dist/module/components/react-native-safe-area-context.js"
@@ -69,7 +76,14 @@
     },
     "./components/copyComponentProperties": {
       "source": "./src/components/copyComponentProperties.ts",
-      "react-native": "./src/components/copyComponentProperties.ts",
+      "react-native": {
+        "types": "./dist/typescript/module/src/components/copyComponentProperties.d.ts",
+        "default": "./dist/module/components/copyComponentProperties.js"
+      },
+      "browser": {
+        "types": "./dist/typescript/module/src/components/copyComponentProperties.d.ts",
+        "default": "./dist/module/components/copyComponentProperties.js"
+      },
       "import": {
         "types": "./dist/typescript/module/src/components/copyComponentProperties.d.ts",
         "default": "./dist/module/components/copyComponentProperties.js"
@@ -100,7 +114,14 @@
     },
     "./components/*": {
       "source": "./src/components/*.tsx",
-      "react-native": "./src/components/*.tsx",
+      "react-native": {
+        "types": "./dist/typescript/module/src/components/*.d.ts",
+        "default": "./dist/module/components/*.js"
+      },
+      "browser": {
+        "types": "./dist/typescript/module/src/components/*.d.ts",
+        "default": "./dist/module/components/*.js"
+      },
       "import": {
         "types": "./dist/typescript/module/src/components/*.d.ts",
         "default": "./dist/module/components/*.js"
