@@ -2387,7 +2387,7 @@ export function parseOverflow(
   { value }: DeclarationType<"overflow">,
   builder: StylesheetBuilder,
 ) {
-  const allowed = new Set(["visible", "hidden"]);
+  const allowed = new Set(["visible", "hidden", "scroll"]);
 
   if (allowed.has(value.x)) {
     return value.x;

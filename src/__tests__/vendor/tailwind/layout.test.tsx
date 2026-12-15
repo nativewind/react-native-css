@@ -520,8 +520,7 @@ describe("Layout - Overflow", () => {
   });
   test("overflow-scroll", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { values: { overflow: "scroll" } },
+      props: { style: { overflow: "scroll" } },
     });
   });
   test("overflow-x-auto", async () => {
