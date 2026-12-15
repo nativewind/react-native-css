@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import {
   Modal,
   ScrollView,
@@ -39,6 +40,12 @@ export const accepted = [
   <Web required={1} className="p-4" />,
   <Mapped required={1} customClassName="p-4" />,
 ];
+
+export function mutateMappedProps(props: ComponentProps<typeof Mapped>) {
+  const next: ComponentProps<typeof Mapped> = { ...props };
+  next.customClassName = "p-4";
+  return next;
+}
 
 export const rejected = [
   // @ts-expect-error The base component's required prop remains required.

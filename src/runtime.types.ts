@@ -21,23 +21,8 @@ import type { DotNotation } from "react-native-css/utilities";
 
 /********************************     API      ********************************/
 
-export type StyledReactElement<
-  C extends ReactComponent,
-  M extends StyledConfiguration<C>,
-> = ReactElement<
-  ComponentProps<C> & {
-    [K in keyof M as K extends string
-      ? M[K] extends undefined | false
-        ? never
-        : M[K] extends true | string | object
-          ? K
-          : never
-      : never]?: string | undefined;
-  }
->;
-
-export type StyledProps<P, M extends StyledConfiguration<any>> = P & {
-  [K in keyof M as K extends string
+type MappedClassProps<M> = {
+  -readonly [K in keyof M as K extends string
     ? M[K] extends undefined | false
       ? never
       : M[K] extends true | string | object
@@ -45,6 +30,14 @@ export type StyledProps<P, M extends StyledConfiguration<any>> = P & {
         : never
     : never]?: string | undefined;
 };
+
+export type StyledReactElement<
+  C extends ReactComponent,
+  M extends StyledConfiguration<C>,
+> = ReactElement<ComponentProps<C> & MappedClassProps<M>>;
+
+export type StyledProps<P, M extends StyledConfiguration<any>> = P &
+  MappedClassProps<M>;
 
 export interface Styled {
   <const C extends ReactComponent>(
@@ -64,17 +57,7 @@ export interface Styled {
 type StyledComponent<
   C extends ReactComponent,
   M extends StyledConfiguration<C>,
-> = ComponentType<
-  ComponentPropsWithRef<C> & {
-    [K in keyof M as K extends string
-      ? M[K] extends undefined | false
-        ? never
-        : M[K] extends true | string | object
-          ? K
-          : never
-      : never]?: string | undefined;
-  }
->;
+> = ComponentType<ComponentPropsWithRef<C> & MappedClassProps<M>>;
 
 export type StyledConfiguration<
   C extends ReactComponent,
