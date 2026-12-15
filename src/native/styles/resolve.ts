@@ -21,7 +21,7 @@ import { lineHeight } from "./line-height";
 import { scaleFactor } from "./scale-factor";
 import * as shorthands from "./shorthands";
 import { isTransformComponent } from "./transform-component";
-import { em, rem, vh, vw } from "./units";
+import { em, rem, time, vh, vw } from "./units";
 import { varResolver } from "./variables";
 
 export type SimpleResolveValue = (
@@ -51,6 +51,7 @@ const functionResolvers = {
   lineHeight,
   em,
   rem,
+  time,
   vh,
   vw,
 };
@@ -64,6 +65,8 @@ export type ResolveValueOptions = {
   variableCycles?: Set<string>;
   /** Pass down to perform recursive calculations and avoid circular dependencies */
   calculateProps?: typeof calculateProps;
+  /** Keep CSS <time> tokens distinct from unitless <number> tokens while parsing shorthands */
+  preserveTime?: boolean;
 };
 
 export function resolveValue(
@@ -202,7 +205,12 @@ function resolveList(
 
   if (!isCommaSeparated && list.length === 1) {
     // Fast path for a lone token: its list, if it resolves to one, is the value
-    const resolved: unknown = resolveValue(first, get, options, firstIsFunction);
+    const resolved: unknown = resolveValue(
+      first,
+      get,
+      options,
+      firstIsFunction,
+    );
     return Array.isArray(resolved)
       ? resolved
       : resolved === undefined

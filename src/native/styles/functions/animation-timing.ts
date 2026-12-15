@@ -1,46 +1,28 @@
 import { commaListItems } from "react-native-css/utilities";
 
 import type { StyleFunctionResolver } from "../resolve";
+import {
+  createCubicBezierEasing,
+  createStepsEasing,
+} from "./_animation-timing";
 
-/* eslint-disable @typescript-eslint/no-require-imports */
-const advancedTimingFunctions: Record<
-  string,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  () => (...args: any[]) => unknown
-> = {
-  cubicBezier: () => {
-    return (
-      require("react-native-reanimated") as typeof import("react-native-reanimated")
-    ).cubicBezier;
-  },
-  steps: () => {
-    return (
-      require("react-native-reanimated") as typeof import("react-native-reanimated")
-    ).steps;
-  },
-};
-
-const timingFunctionResolver: StyleFunctionResolver = (resolveValue, value) => {
-  const name = value[1];
-  const resolver = advancedTimingFunctions[name];
-
-  if (!resolver) {
-    return;
-  }
-
+export const cubicBezier: StyleFunctionResolver = (resolveValue, value) => {
   const args = commaListItems(resolveValue(value[2]));
 
-  if (!Array.isArray(args)) {
+  if (!Array.isArray(args) || args.length !== 4) {
     return;
   }
 
-  const fn = resolver();
-
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-  const result = fn(...args);
-
-  return result;
+  return createCubicBezierEasing(args[0], args[1], args[2], args[3]);
 };
 
-export const cubicBezier = timingFunctionResolver;
-export const steps = timingFunctionResolver;
+export const steps: StyleFunctionResolver = (resolveValue, value) => {
+  const raw = commaListItems(resolveValue(value[2]));
+  const args = Array.isArray(raw) ? raw : raw !== undefined ? [raw] : undefined;
+
+  if (!args || args.length === 0 || args.length > 2) {
+    return;
+  }
+
+  return createStepsEasing(args[0], args[1]);
+};

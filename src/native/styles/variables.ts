@@ -55,11 +55,11 @@ export function varResolver(
   variableHistory.add(name);
 
   try {
-    let value = resolve(inlineVariables?.[name] as StyleDescriptor);
+    const ownInline = inlineVariables?.[name] as StyleDescriptor;
+    let value = resolve(ownInline);
     if (variableCycles.has(name)) return resolve(fallback);
     if (value !== undefined) {
-      options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
-      options.inlineVariables[name] = value;
+      cacheInlineVariable(options, name, ownInline, value);
 
       return value;
     }
@@ -85,11 +85,11 @@ export function varResolver(
     // A universal selector declares the variable on this element. It has lower
     // specificity than the element's class declarations, but beats inheritance.
     if (!inheritsExplicitly) {
-      value = resolve(get(universalVariables(name)));
+      const universalValue = get(universalVariables(name));
+      value = resolve(universalValue);
       if (variableCycles.has(name)) return resolve(fallback);
       if (value !== undefined) {
-        options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
-        options.inlineVariables[name] = value;
+        cacheInlineVariable(options, name, universalValue, value);
         return value;
       }
     }
@@ -140,19 +140,18 @@ export function varResolver(
         );
         if (variableCycles.has(name)) return resolve(fallback);
         if (value !== undefined) {
-          options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
-          options.inlineVariables[name] = value;
+          cacheInlineVariable(options, name, rootValue, value);
           return value;
         }
       }
     }
 
     // A registered initial value applies only where no declaration reaches the element
-    value = resolve(get(registeredInitialValues(name)));
+    const initialValue = get(registeredInitialValues(name));
+    value = resolve(initialValue);
     if (variableCycles.has(name)) return resolve(fallback);
     if (value !== undefined) {
-      options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
-      options.inlineVariables[name] = value;
+      cacheInlineVariable(options, name, initialValue, value);
       return value;
     }
 
@@ -160,6 +159,22 @@ export function varResolver(
   } finally {
     variableHistory.delete(name);
   }
+}
+
+function cacheInlineVariable(
+  options: ResolveValueOptions,
+  name: string,
+  raw: unknown,
+  value: unknown,
+) {
+  if (
+    options.preserveTime ||
+    (Array.isArray(raw) && raw[1] === "time" && isStyleFunction(raw))
+  ) {
+    return;
+  }
+  options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
+  options.inlineVariables[name] = value;
 }
 
 function isInitial(value: unknown) {

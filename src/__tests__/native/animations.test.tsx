@@ -4,6 +4,7 @@ import { StyleSheet } from "react-native";
 import { render, screen } from "@testing-library/react-native";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
+import { vars } from "react-native-css/native";
 
 // Check the engine output at the Reanimated boundary. Native interpolation is
 // covered by the Release renderer suite, not by a fake getAnimatedStyle helper.
@@ -233,4 +234,412 @@ test("a regular component with the same display name still receives a wrapper", 
   const Regular = () => null;
   Regular.displayName = (Animated.View as { displayName?: string }).displayName;
   expect(animatedComponentFamily(Regular)).not.toBe(Regular);
+});
+
+const unwrap = (value: unknown): unknown =>
+  Array.isArray(value) ? value[0] : value;
+
+describe("animation shorthand via CSS variables (#525, #530)", () => {
+  const spinKeyframes = `@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`;
+  const spin = {
+    from: { transform: [{ rotate: "0deg" }] },
+    to: { transform: [{ rotate: "360deg" }] },
+  };
+
+  test.each([undefined, false] as const)(
+    "full shorthand with direction, fill, delay, and iteration works via var() with inlineVariables=%s",
+    (inlineVariables) => {
+      registerCSS(
+        `${keyframes}
+        .other { --a: none; }
+        .motion { --a: slide-in 1s linear 250ms 2 alternate both; animation: var(--a); }`,
+        { inlineVariables },
+      );
+      render(<View testID={testID} className="motion" />);
+      const result = style();
+      expect(unwrap(result?.animationName)).toEqual(horizontal);
+      expect(unwrap(result?.animationDuration)).toBe(1000);
+      expect(unwrap(result?.animationDelay)).toBe(250);
+      expect(unwrap(result?.animationIterationCount)).toBe(2);
+      expect(unwrap(result?.animationDirection)).toBe("alternate");
+      expect(unwrap(result?.animationFillMode)).toBe("both");
+      expect(unwrap(result?.animationPlayState)).toBe("running");
+      expect(result?.animationTimingFunction).toBe("linear");
+    },
+  );
+
+  test.each([undefined, false] as const)(
+    "play-state and arbitrary token orders work via var() with inlineVariables=%s",
+    (inlineVariables) => {
+      registerCSS(
+        `${keyframes}
+        .other { --a: none; }
+        .motion { --a: 2 alternate-reverse both 1s 250ms ease-out paused slide-in; animation: var(--a); }`,
+        { inlineVariables },
+      );
+      render(<View testID={testID} className="motion" />);
+      const result = style();
+      expect(unwrap(result?.animationName)).toEqual(horizontal);
+      expect(unwrap(result?.animationDuration)).toBe(1000);
+      expect(unwrap(result?.animationDelay)).toBe(250);
+      expect(unwrap(result?.animationIterationCount)).toBe(2);
+      expect(unwrap(result?.animationDirection)).toBe("alternate-reverse");
+      expect(unwrap(result?.animationFillMode)).toBe("both");
+      expect(unwrap(result?.animationPlayState)).toBe("paused");
+      expect(result?.animationTimingFunction).toBe("ease-out");
+    },
+  );
+
+  test.each([
+    [
+      "duration and iteration without delay",
+      "slide-in 1s 2",
+      {
+        animationName: horizontal,
+        animationDuration: 1000,
+        animationDelay: 0,
+        animationIterationCount: 2,
+      },
+    ],
+    [
+      "iteration before duration",
+      "slide-in 2 1s",
+      {
+        animationName: horizontal,
+        animationDuration: 1000,
+        animationDelay: 0,
+        animationIterationCount: 2,
+      },
+    ],
+    [
+      "duration and delay without iteration",
+      "slide-in 1s 250ms",
+      {
+        animationName: horizontal,
+        animationDuration: 1000,
+        animationDelay: 250,
+        animationIterationCount: 1,
+      },
+    ],
+    [
+      "duration, iteration, then delay",
+      "slide-in 1s 2 250ms",
+      {
+        animationName: horizontal,
+        animationDuration: 1000,
+        animationDelay: 250,
+        animationIterationCount: 2,
+      },
+    ],
+    [
+      "negative delay",
+      "slide-in 1s -250ms",
+      {
+        animationName: horizontal,
+        animationDuration: 1000,
+        animationDelay: -250,
+        animationIterationCount: 1,
+      },
+    ],
+    [
+      "iteration count only",
+      "slide-in 2",
+      {
+        animationName: horizontal,
+        animationDuration: 0,
+        animationDelay: 0,
+        animationIterationCount: 2,
+      },
+    ],
+    [
+      "duration only (omitted name defaults to none)",
+      "1s",
+      {
+        animationName: "none",
+        animationDuration: 1000,
+        animationDelay: 0,
+        animationIterationCount: 1,
+      },
+    ],
+  ] as const)("disambiguates %s (%s)", (_label, shorthand, expected) => {
+    registerCSS(
+      `${keyframes} .motion { --a: ${shorthand}; animation: var(--a); }`,
+      { inlineVariables: false },
+    );
+    render(<View testID={testID} className="motion" />);
+    expect(style()).toMatchObject(expected);
+  });
+
+  test.each([undefined, false] as const)(
+    "step-end, step-start, and case-insensitive keywords work via var() with inlineVariables=%s",
+    (inlineVariables) => {
+      const { steps } = jest.requireActual<
+        typeof import("react-native-reanimated")
+      >("react-native-reanimated");
+
+      const cases = [
+        ["spin 1s step-end", steps(1, "end")],
+        ["spin 1s step-start", steps(1, "start")],
+        ["spin 1s STEP-END", steps(1, "end")],
+        ["spin 1s STEP-START", steps(1, "start")],
+        ["spin 1s EASE-IN", "ease-in"],
+        ["spin 1s Ease-Out", "ease-out"],
+        ["spin 1s EASE-IN-OUT", "ease-in-out"],
+        ["spin 1s LINEAR", "linear"],
+        ["spin 1s EASE", "ease"],
+      ] as const;
+
+      for (const [shorthand, expectedTiming] of cases) {
+        registerCSS(
+          `${spinKeyframes} .motion { --a: ${shorthand}; animation: var(--a); }`,
+          { inlineVariables },
+        );
+        render(<View testID={testID} className="motion" />);
+        const result = style();
+        expect(unwrap(result?.animationName)).toEqual(spin);
+        expect(unwrap(result?.animationDuration)).toBe(1000);
+        expect(result?.animationTimingFunction).toEqual(expectedTiming);
+        screen.unmount();
+      }
+    },
+  );
+
+  test("uppercase keywords for all animation sub-properties normalize to lowercase while preserving keyframe name case", () => {
+    registerCSS(
+      `@keyframes SpinUp { from { opacity: 0; } to { opacity: 1; } }
+      .motion { --a: SpinUp 1S 250MS EASE-IN INFINITE ALTERNATE-REVERSE FORWARDS PAUSED; animation: var(--a); }`,
+      { inlineVariables: false },
+    );
+    render(<View testID={testID} className="motion" />);
+    expect(style()).toMatchObject({
+      animationName: { from: { opacity: 0 }, to: { opacity: 1 } },
+      animationDuration: 1000,
+      animationDelay: 250,
+      animationTimingFunction: "ease-in",
+      animationIterationCount: "infinite",
+      animationDirection: "alternate-reverse",
+      animationFillMode: "forwards",
+      animationPlayState: "paused",
+    });
+  });
+
+  test.each([undefined, false] as const)(
+    "cubic-bezier() and steps() work inside animation: var(--a) with inlineVariables=%s",
+    (inlineVariables) => {
+      const { cubicBezier, steps } = jest.requireActual<
+        typeof import("react-native-reanimated")
+      >("react-native-reanimated");
+
+      registerCSS(
+        `${spinKeyframes}
+        .cb { --a: spin 1s cubic-bezier(0.25, 0.5, 0.75, 1); animation: var(--a); }
+        .cb-upper { --b: spin 1s CUBIC-BEZIER(0.25, 0.5, 0.75, 1); animation: var(--b); }
+        .st1 { --c: spin 1s steps(4); animation: var(--c); }
+        .st2 { --d: spin 1s steps(4, jump-end); animation: var(--d); }
+        .st-upper { --e: spin 1s STEPS(4, JUMP-START); animation: var(--e); }`,
+        { inlineVariables },
+      );
+
+      render(<View testID={testID} className="cb" />);
+      expect(unwrap(style()?.animationName)).toEqual(spin);
+      expect(style()?.animationTimingFunction).toEqual(
+        cubicBezier(0.25, 0.5, 0.75, 1),
+      );
+
+      screen.rerender(<View testID={testID} className="cb-upper" />);
+      expect(unwrap(style()?.animationName)).toEqual(spin);
+      expect(style()?.animationTimingFunction).toEqual(
+        cubicBezier(0.25, 0.5, 0.75, 1),
+      );
+
+      screen.rerender(<View testID={testID} className="st1" />);
+      expect(unwrap(style()?.animationName)).toEqual(spin);
+      expect(style()?.animationTimingFunction).toEqual(steps(4, "end"));
+
+      screen.rerender(<View testID={testID} className="st2" />);
+      expect(unwrap(style()?.animationName)).toEqual(spin);
+      expect(style()?.animationTimingFunction).toEqual(steps(4, "end"));
+
+      screen.rerender(<View testID={testID} className="st-upper" />);
+      expect(unwrap(style()?.animationName)).toEqual(spin);
+      expect(style()?.animationTimingFunction).toEqual(steps(4, "start"));
+    },
+  );
+
+  test("step-end and step-start outputs are valid Reanimated timing functions", () => {
+    const { normalizeSingleCSSAnimationSettings } = jest.requireActual<{
+      normalizeSingleCSSAnimationSettings: (
+        settings: Record<string, unknown>,
+      ) => Record<string, unknown>;
+    }>(
+      "react-native-reanimated/src/css/native/normalization/animation/settings",
+    );
+
+    registerCSS(
+      `${spinKeyframes}
+      .end { --a: spin 1s step-end; animation: var(--a); }
+      .start { --b: spin 1s step-start; animation: var(--b); }`,
+      { inlineVariables: false },
+    );
+
+    render(<View testID={testID} className="end" />);
+    expect(() =>
+      normalizeSingleCSSAnimationSettings(style() ?? {}),
+    ).not.toThrow();
+
+    screen.rerender(<View testID={testID} className="start" />);
+    expect(() =>
+      normalizeSingleCSSAnimationSettings(style() ?? {}),
+    ).not.toThrow();
+  });
+
+  test("multiple comma-separated animations work via var()", () => {
+    registerCSS(
+      `${keyframes}
+      .motion {
+        --a: slide-in 1s linear 250ms 2 alternate both,
+          slide-down 2s ease-in 500ms infinite reverse forwards paused;
+        animation: var(--a);
+      }`,
+      { inlineVariables: false },
+    );
+    render(<View testID={testID} className="motion" />);
+    expect(style()).toMatchObject({
+      animationName: [horizontal, vertical],
+      animationDuration: [1000, 2000],
+      animationDelay: [250, 500],
+      animationIterationCount: [2, "infinite"],
+      animationDirection: ["alternate", "reverse"],
+      animationFillMode: ["both", "forwards"],
+      animationPlayState: ["running", "paused"],
+      animationTimingFunction: ["linear", "ease-in"],
+    });
+  });
+
+  test("keyword precedence and none handling follow CSS Animations 1", () => {
+    registerCSS(
+      `@keyframes linear { from { opacity: 0; } to { opacity: 1; } }
+      ${keyframes}
+      .dup-kw { --a: linear linear; animation: var(--a); }
+      .none-fill { --b: slide-in 1s none; animation: var(--b); }
+      .both-none { --c: both NONE; animation: var(--c); }
+      .only-none { --d: NONE; animation: var(--d); }`,
+      { inlineVariables: false },
+    );
+
+    render(<View testID={testID} className="dup-kw" />);
+    expect(style()).toMatchObject({
+      animationTimingFunction: "linear",
+      animationName: { from: { opacity: 0 }, to: { opacity: 1 } },
+    });
+
+    screen.rerender(<View testID={testID} className="none-fill" />);
+    expect(style()).toMatchObject({
+      animationName: horizontal,
+      animationDuration: 1000,
+      animationFillMode: "none",
+    });
+
+    screen.rerender(<View testID={testID} className="both-none" />);
+    expect(style()).toMatchObject({
+      animationName: "none",
+      animationFillMode: "both",
+    });
+
+    screen.rerender(<View testID={testID} className="only-none" />);
+    expect(style()).toMatchObject({
+      animationName: "none",
+      animationFillMode: "none",
+    });
+  });
+
+  test("inline vars() shorthand strings work for full shorthands and easing functions", () => {
+    const { cubicBezier, steps } = jest.requireActual<
+      typeof import("react-native-reanimated")
+    >("react-native-reanimated");
+
+    registerCSS(`${keyframes} .motion { animation: var(--a); }`, {
+      inlineVariables: false,
+    });
+
+    render(
+      <View
+        testID={testID}
+        className="motion"
+        style={vars({ "--a": "slide-in 1s linear 250ms 2 alternate both" })}
+      />,
+    );
+    expect(style()).toMatchObject({
+      animationName: horizontal,
+      animationDuration: 1000,
+      animationDelay: 250,
+      animationIterationCount: 2,
+      animationDirection: "alternate",
+      animationFillMode: "both",
+      animationTimingFunction: "linear",
+    });
+
+    screen.rerender(
+      <View
+        testID={testID}
+        className="motion"
+        style={vars({
+          "--a": "slide-in 1s cubic-bezier(0.25, 0.5, 0.75, 1)",
+        })}
+      />,
+    );
+    expect(style()?.animationTimingFunction).toEqual(
+      cubicBezier(0.25, 0.5, 0.75, 1),
+    );
+
+    screen.rerender(
+      <View
+        testID={testID}
+        className="motion"
+        style={vars({ "--a": "slide-in 1s steps(4, jump-end)" })}
+      />,
+    );
+    expect(style()?.animationTimingFunction).toEqual(steps(4, "end"));
+  });
+
+  test("a shared time variable works for both transition-duration and animation shorthand", () => {
+    registerCSS(
+      `${keyframes}
+      .motion {
+        --d: 1s;
+        transition-duration: var(--d);
+        animation: slide-in var(--d) 2;
+      }`,
+      { inlineVariables: false },
+    );
+    render(<View testID={testID} className="motion" />);
+    expect(style()).toMatchObject({
+      transitionDuration: 1000,
+      animationName: horizontal,
+      animationDuration: 1000,
+      animationDelay: 0,
+      animationIterationCount: 2,
+    });
+  });
+
+  test.each([
+    ["unresolved var in shorthand", "animation: var(--missing) 1s linear;"],
+    ["negative duration", "--a: slide-in -1s; animation: var(--a);"],
+    ["negative iteration count", "--a: slide-in 1s -2; animation: var(--a);"],
+    ["three time values", "--a: slide-in 1s 250ms 500ms; animation: var(--a);"],
+    ["two animation names", "--a: slide-in slide-down; animation: var(--a);"],
+    ["percentage token", "--a: slide-in 1s 50%; animation: var(--a);"],
+    ["reserved default keyword", "--a: default 1s; animation: var(--a);"],
+    [
+      "invalid steps count",
+      "animation: var(--name) 1s steps(0); --name: slide-in;",
+    ],
+  ] as const)("rejects invalid animation shorthand: %s", (_label, decls) => {
+    registerCSS(`${keyframes} .motion { ${decls} }`, {
+      inlineVariables: false,
+    });
+    render(<View testID={testID} className="motion" />);
+    expect(style()?.animationName).toBeUndefined();
+    expect(style()?.animationDuration).toBeUndefined();
+  });
 });
