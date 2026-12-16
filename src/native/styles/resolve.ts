@@ -170,8 +170,8 @@ export function resolveValue(
           throw new Error(`Unknown function: ${name}`);
         }
 
-        if (timeMode === 1) {
-          // A function's arguments are plain numbers to it, and a <time> among them makes its result a <time>
+        if (timeMode === 1 && name !== "calc") {
+          // A function's arguments are plain numbers to it, and a <time> among them makes its result a <time>. calc() types its own operands
           const prevNestedTimeResolved = nestedTimeResolved;
           const prevInline = options.inlineVariables;
           const nestedOptions: ResolveValueOptions = {

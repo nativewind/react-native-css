@@ -664,6 +664,18 @@ describe("animation shorthand via CSS variables (#525, #530)", () => {
     ["<time> / <number> is a duration", "calc(var(--d) / 2) 3", 250, 3],
     ["<time> + <time> is a duration", "calc(var(--d) + var(--d)) 3", 1000, 3],
     [
+      "<time> / <time> is an iteration count",
+      "1s calc(var(--d) / var(--e))",
+      1000,
+      2,
+    ],
+    [
+      "<time> / <time> after a delay is an iteration count",
+      "1s 250ms calc(var(--d) / var(--e))",
+      1000,
+      2,
+    ],
+    [
       "<number> * <number> is an iteration count",
       "1s calc(var(--n) * 3)",
       1000,
@@ -684,6 +696,19 @@ describe("animation shorthand via CSS variables (#525, #530)", () => {
       });
     },
   );
+
+  test.each([
+    ["<time> + <number>", "calc(var(--d) + 2)"],
+    ["<time> * <time>", "calc(var(--d) * var(--d))"],
+    ["<number> / <time>", "calc(2 / var(--d))"],
+  ])("calc() in the shorthand: %s is invalid", (_label, value) => {
+    registerCSS(
+      `${keyframes} .motion { --d: 500ms; animation: slide-in 1s ${value}; }`,
+      { inlineVariables: false },
+    );
+    render(<View testID={testID} className="motion" />);
+    expect(style()?.animationName).toBeUndefined();
+  });
 
   test.each([
     ["unresolved var in shorthand", "animation: var(--missing) 1s linear;"],
