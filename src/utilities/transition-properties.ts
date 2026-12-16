@@ -266,7 +266,8 @@ export function expandTransitionProperties(
   }
 
   // Appended keys come after every entry, so they would win over a later
-  // entry that names the same key. Skip those.
+  // entry that names the same key, or a later `all` (Reanimated stops at
+  // `all` when it walks the list backwards). Skip those.
   const entryCount = properties.length;
   for (let e = 0; e < extraKeys.length; e++) {
     const key = extraKeys[e];
@@ -276,7 +277,11 @@ export function expandTransitionProperties(
     }
     let overridden = false;
     for (let j = 0; j < entryCount; j++) {
-      if (properties[j] === key && (sourceIndices[j] ?? -1) > source) {
+      const later = properties[j];
+      if (
+        (later === key || later === "all") &&
+        (sourceIndices[j] ?? -1) > source
+      ) {
         overridden = true;
         break;
       }

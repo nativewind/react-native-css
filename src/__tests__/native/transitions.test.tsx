@@ -281,7 +281,9 @@ describe("transition-property mapped style keys (#532)", () => {
   test("keeps the last occurrence of overlapping properties last (CSS Transitions §2.1)", () => {
     registerCSS(
       `.a { transition: scale 1s ease-in, rotate 2s linear; }
-       .b { transition: gap 1s ease-in, row-gap 2s linear; }`,
+       .b { transition: gap 1s ease-in, row-gap 2s linear; }
+       .c { transition: gap 1s ease-in, all 2s linear; }
+       .d { transition: all 1s ease-in, gap 2s linear; }`,
     );
     render(<View testID={testID} className="a" />);
     // Reanimated keeps a repeated key's last occurrence
@@ -299,6 +301,25 @@ describe("transition-property mapped style keys (#532)", () => {
       transitionDuration: [1000, 2000, 1000],
       transitionDelay: [0],
       transitionTimingFunction: ["ease-in", "linear", "ease-in"],
+    });
+
+    // A later `all` names rowGap and columnGap too, so they are not appended:
+    // Reanimated stops at `all`, and anything after it would keep gap's timing
+    screen.rerender(<View testID={testID} className="c" />);
+    expect(style()).toStrictEqual({
+      transitionProperty: ["gap", "all"],
+      transitionDuration: [1000, 2000],
+      transitionDelay: [0, 0],
+      transitionTimingFunction: ["ease-in", "linear"],
+    });
+
+    // An earlier `all` does not: gap's keys follow it and win
+    screen.rerender(<View testID={testID} className="d" />);
+    expect(style()).toStrictEqual({
+      transitionProperty: ["all", "gap", "rowGap", "columnGap"],
+      transitionDuration: [1000, 2000, 2000, 2000],
+      transitionDelay: [0],
+      transitionTimingFunction: ["ease-in", "linear", "linear", "linear"],
     });
   });
 
@@ -397,7 +418,8 @@ describe("transition-property mapped style keys (#532)", () => {
       `.scale-var { --p: scale; transition-property: var(--p); }
        .dedup-var { --p: transform, translate, scale, rotate; transition-property: var(--p); }
        .gap-var { --p: gap; transition-property: var(--p); }
-       .kebab-var { --p: background-color; transition-property: var(--p); }`,
+       .kebab-var { --p: background-color; transition-property: var(--p); }
+       .all-var { --p: gap, all; transition-property: var(--p); }`,
       { inlineVariables: false },
     );
 
@@ -416,6 +438,10 @@ describe("transition-property mapped style keys (#532)", () => {
 
     screen.rerender(<View testID={testID} className="kebab-var" />);
     expect(style()).toStrictEqual({ transitionProperty: ["backgroundColor"] });
+
+    // A later `all` keeps gap's rowGap and columnGap from being appended
+    screen.rerender(<View testID={testID} className="all-var" />);
+    expect(style()).toStrictEqual({ transitionProperty: ["gap", "all"] });
   });
 
   test("keeps every entry at its position when the timing list comes from another rule", () => {
