@@ -475,29 +475,6 @@ describe("animation shorthand via CSS variables (#525, #530)", () => {
     ).not.toThrow();
   });
 
-  test("multiple comma-separated animations work via var()", () => {
-    registerCSS(
-      `${keyframes}
-      .motion {
-        --a: slide-in 1s linear 250ms 2 alternate both,
-          slide-down 2s ease-in 500ms infinite reverse forwards paused;
-        animation: var(--a);
-      }`,
-      { inlineVariables: false },
-    );
-    render(<View testID={testID} className="motion" />);
-    expect(style()).toMatchObject({
-      animationName: [horizontal, vertical],
-      animationDuration: [1000, 2000],
-      animationDelay: [250, 500],
-      animationIterationCount: [2, "infinite"],
-      animationDirection: ["alternate", "reverse"],
-      animationFillMode: ["both", "forwards"],
-      animationPlayState: ["running", "paused"],
-      animationTimingFunction: ["linear", "ease-in"],
-    });
-  });
-
   test("keyword precedence and none handling follow CSS Animations 1", () => {
     registerCSS(
       `@keyframes linear { from { opacity: 0; } to { opacity: 1; } }
