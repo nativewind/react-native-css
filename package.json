@@ -57,7 +57,14 @@
     },
     "./components/react-native-safe-area-context": {
       "source": "./src/components/react-native-safe-area-context.native.tsx",
-      "react-native": "./src/components/react-native-safe-area-context.native.tsx",
+      "react-native": {
+        "types": "./dist/typescript/module/src/components/react-native-safe-area-context.native.d.ts",
+        "default": "./dist/module/components/react-native-safe-area-context.native.js"
+      },
+      "browser": {
+        "types": "./dist/typescript/module/src/components/react-native-safe-area-context.d.ts",
+        "default": "./dist/module/components/react-native-safe-area-context.js"
+      },
       "import": {
         "types": "./dist/typescript/module/src/components/react-native-safe-area-context.d.ts",
         "default": "./dist/module/components/react-native-safe-area-context.js"
@@ -69,7 +76,14 @@
     },
     "./components/copyComponentProperties": {
       "source": "./src/components/copyComponentProperties.ts",
-      "react-native": "./src/components/copyComponentProperties.ts",
+      "react-native": {
+        "types": "./dist/typescript/module/src/components/copyComponentProperties.d.ts",
+        "default": "./dist/module/components/copyComponentProperties.js"
+      },
+      "browser": {
+        "types": "./dist/typescript/module/src/components/copyComponentProperties.d.ts",
+        "default": "./dist/module/components/copyComponentProperties.js"
+      },
       "import": {
         "types": "./dist/typescript/module/src/components/copyComponentProperties.d.ts",
         "default": "./dist/module/components/copyComponentProperties.js"
@@ -100,7 +114,14 @@
     },
     "./components/*": {
       "source": "./src/components/*.tsx",
-      "react-native": "./src/components/*.tsx",
+      "react-native": {
+        "types": "./dist/typescript/module/src/components/*.d.ts",
+        "default": "./dist/module/components/*.js"
+      },
+      "browser": {
+        "types": "./dist/typescript/module/src/components/*.d.ts",
+        "default": "./dist/module/components/*.js"
+      },
       "import": {
         "types": "./dist/typescript/module/src/components/*.d.ts",
         "default": "./dist/module/components/*.js"
@@ -262,9 +283,13 @@
     "lightningcss": ">=1.27.0 <1.30.2 || >=1.31.0",
     "react": ">=19",
     "react-native": ">=0.81",
+    "react-native-svg": ">=15",
     "vite": ">=5"
   },
   "peerDependenciesMeta": {
+    "react-native-svg": {
+      "optional": true
+    },
     "vite": {
       "optional": true
     }
@@ -304,6 +329,7 @@
     "react-native-builder-bob": "^0.43.0",
     "react-native-reanimated": "4.5.1",
     "react-native-safe-area-context": "~5.7.0",
+    "react-native-svg": "15.15.4",
     "react-native-worklets": "0.10.1",
     "react-refresh": "^0.17.0",
     "react-test-renderer": "19.2.3",

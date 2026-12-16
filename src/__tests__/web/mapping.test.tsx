@@ -89,3 +89,22 @@ test("web class updates and removal preserve the original inline array", () => {
     expect(style).toEqual([{ opacity: 0.5 }]);
   }
 });
+
+test("web mapping ignores nativeStyleMapping and still attaches className to style", () => {
+  const element = useCssElement(
+    Base,
+    { style: { opacity: 0.5 }, className: "size-6 text-red-500" },
+    {
+      className: {
+        target: "style",
+        nativeStyleMapping: { color: "testID" },
+      },
+    },
+  );
+  expect(element.props).toEqual({
+    style: [
+      { opacity: 0.5 },
+      { $$css: true, className: "size-6 text-red-500" },
+    ],
+  });
+});

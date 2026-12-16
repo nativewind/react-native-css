@@ -62,11 +62,16 @@ function warnIfWorkletsWrapsUs(
   );
 }
 
+export interface ResolverOptions {
+  includeSvg?: boolean | undefined;
+}
+
 export function nativeResolver(
   resolver: CustomResolver,
   context: CustomResolutionContext,
   moduleName: string,
   platform: string | null,
+  options?: ResolverOptions,
 ): Resolution {
   const resolution = resolver(context, moduleName, platform);
   const isInternal = isFromThisModule(context.originModulePath);
@@ -100,6 +105,15 @@ export function nativeResolver(
       platform,
     );
   } else if (
+    options?.includeSvg !== false &&
+    moduleName === "react-native-svg"
+  ) {
+    return resolver(
+      context,
+      `react-native-css/components/react-native-svg`,
+      platform,
+    );
+  } else if (
     resolution.filePath.includes(`${sep}react-native${sep}Libraries${sep}`)
   ) {
     const filename = basename(resolution.filePath.split(sep).at(-1) ?? "");
@@ -122,6 +136,7 @@ export function webResolver(
   context: CustomResolutionContext,
   moduleName: string,
   platform: string | null,
+  options?: ResolverOptions,
 ): Resolution {
   const resolution = resolver(context, moduleName, platform);
 
@@ -129,7 +144,20 @@ export function webResolver(
     // Don't include our internal files
     isFromThisModule(context.originModulePath) ||
     // Only operate on source files
-    resolution.type !== "sourceFile" ||
+    resolution.type !== "sourceFile"
+  ) {
+    return resolution;
+  }
+
+  if (options?.includeSvg !== false && moduleName === "react-native-svg") {
+    return resolver(
+      context,
+      `react-native-css/components/react-native-svg`,
+      platform,
+    );
+  }
+
+  if (
     // Skip anything that isn't importing from `react-native-web`
     !resolution.filePath.includes(`${sep}react-native-web${sep}`) ||
     // Skip internal react-native-web files
