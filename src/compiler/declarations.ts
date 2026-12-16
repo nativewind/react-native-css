@@ -784,7 +784,9 @@ function parseFont(
     "line-height",
     parseLineHeight(value.lineHeight, builder),
   );
-  builder.addDescriptor("font-size", parseFontSize(value.size, builder));
+  const fontSize = parseFontSize(value.size, builder);
+  builder.addDescriptor("font-size", fontSize);
+  builder.addDescriptor("--__rn-css-em", fontSize);
   builder.addDescriptor("font-style", parseFontStyle(value.style, builder));
   builder.addDescriptor(
     "font-variant-caps",
@@ -1596,7 +1598,7 @@ export function parseLengthDeclaration(
 }
 
 /** Pixels in each absolute unit: https://www.w3.org/TR/css-values-4/#absolute-lengths */
-const absoluteUnitPixels = {
+export const absoluteUnitPixels = {
   cm: 96 / 2.54,
   in: 96,
   mm: 96 / 25.4,
@@ -1604,6 +1606,22 @@ const absoluteUnitPixels = {
   pt: 96 / 72,
   q: 96 / 101.6,
 } as const satisfies Partial<Record<LengthUnit, number>>;
+
+export function absoluteLengthToPx(length: {
+  unit: string;
+  value: number;
+}): number | undefined {
+  const unit = length.unit.toLowerCase();
+  if (unit === "px") {
+    return length.value;
+  }
+  if (unit in absoluteUnitPixels) {
+    return (
+      length.value * absoluteUnitPixels[unit as keyof typeof absoluteUnitPixels]
+    );
+  }
+  return undefined;
+}
 
 export function parseLength(
   length:
@@ -1638,7 +1656,10 @@ export function parseLength(
       }
       case "rem":
         if (typeof inlineRem === "number") {
-          return length.value * inlineRem;
+          return parseLength(
+            { unit: "px", value: length.value * inlineRem },
+            builder,
+          );
         } else {
           return [{}, "rem", round(length.value)];
         }

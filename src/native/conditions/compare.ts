@@ -7,6 +7,7 @@ import type {
 } from "react-native-css/compiler";
 
 import type { Getter } from "../reactivity";
+import { resolveValue } from "../styles/resolve";
 import { viewportLength } from "../styles/units";
 import { and, negate, or } from "./kleene";
 
@@ -102,9 +103,9 @@ export function compareMediaFeature(
   }
 
   const leftValue =
-    typeof left === "object" ? resolveViewportLength(left, get) : left;
+    typeof left === "object" ? resolveMediaLength(left, get) : left;
   const rightValue =
-    typeof right === "object" ? resolveViewportLength(right, get) : right;
+    typeof right === "object" ? resolveMediaLength(right, get) : right;
 
   if (leftValue === undefined || rightValue === undefined) {
     return undefined;
@@ -174,17 +175,47 @@ function compareRatios(
   );
 }
 
-// A viewport length is relative to the window in a media query and a container query alike (css-values-4 §6.1.2); any other descriptor, such as an em or a calc(), has no value the runtime compares
-function resolveViewportLength(
+// Guards against re-entering rootVariables("__rn-css-rem") when a @media rule
+// itself defines `:root { font-size }` using a `rem` media feature operand.
+let resolvingMediaRem = false;
+
+export function withInitialMediaRem<T>(fn: () => T): T {
+  const previous = resolvingMediaRem;
+  resolvingMediaRem = true;
+  try {
+    return fn();
+  } finally {
+    resolvingMediaRem = previous;
+  }
+}
+
+// A viewport or root-font-relative length resolves against the window or root; any other descriptor, such as an em or a calc(), has no value the runtime compares
+function resolveMediaLength(
   descriptor: Extract<MediaFeatureOperand, object>,
   get: Getter,
 ): number | undefined {
   const unit = descriptor[1];
-  const percentage = descriptor[2];
+  const value = descriptor[2];
 
-  return (unit === "vw" || unit === "vh") && typeof percentage === "number"
-    ? viewportLength(unit, percentage, get)
-    : undefined;
+  if (typeof value !== "number") {
+    return undefined;
+  }
+
+  if (unit === "vw" || unit === "vh") {
+    return viewportLength(unit, value, get);
+  }
+
+  if (unit === "rem") {
+    if (resolvingMediaRem) {
+      return value * 14;
+    }
+    return withInitialMediaRem(() => {
+      const resolved: unknown = resolveValue(descriptor, get, {});
+      return typeof resolved === "number" ? resolved : undefined;
+    });
+  }
+
+  return undefined;
 }
 
 // The compiler emits a range pair in source order: start, operator, value, operator, end; it is read by index, since Babel compiles a destructured tuple to a helper call that costs more than the comparisons
