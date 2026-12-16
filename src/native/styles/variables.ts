@@ -158,13 +158,13 @@ export function varResolver(
   }
 }
 
-// A value resolved from a <time> is a bare number outside the animation shorthand, which reads a bare number as an iteration count, so neither form is cached
+// A value resolved from a <time> is a bare number outside the animation shorthand, which reads a bare number as an iteration count, so neither form is cached. Under preserveTime the <time> sets timeResolved before this runs
 function cacheInlineVariable(
   options: ResolveValueOptions,
   name: string,
   value: unknown,
 ) {
-  if (options.preserveTime || options.timeResolved) {
+  if (options.timeResolved) {
     return;
   }
   options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
