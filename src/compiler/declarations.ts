@@ -2938,7 +2938,7 @@ export function parseEnv(
             value.name.value,
           );
 
-          return fallback
+          return fallback !== undefined
             ? [{}, "var", [`react-native-css-${value.name.value}`, fallback], 1]
             : [{}, "var", [`react-native-css-${value.name.value}`], 1];
         }
