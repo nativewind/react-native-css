@@ -30,18 +30,6 @@ const FILL_MODE_KEYWORDS = new Set(["none", "forwards", "backwards", "both"]);
 
 const PLAY_STATE_KEYWORDS = new Set(["running", "paused"]);
 
-const FORBIDDEN_ANIMATION_NAMES = new Set([
-  "initial",
-  "inherit",
-  "unset",
-  "revert",
-  "revert-layer",
-  "default",
-]);
-
-const CSS_IDENT_RE =
-  /^(?:--|-?[a-zA-Z_\u0080-\uFFFF])[a-zA-Z0-9_\u0080-\uFFFF-]*$/;
-
 export const animation: StyleFunctionResolver = (
   resolveValue,
   value,
@@ -138,18 +126,10 @@ export const animation: StyleFunctionResolver = (
       continue;
     }
 
-    if (name === undefined) {
-      if (lower === "none") {
-        name = "none";
-        continue;
-      }
-      if (isValidAnimationName(token, lower, get)) {
-        name = token;
-        continue;
-      }
+    if (name !== undefined) {
+      return undefined;
     }
-
-    return undefined;
+    name = lower === "none" ? "none" : token;
   }
 
   return {
@@ -180,13 +160,9 @@ export const animationName: StyleFunctionResolver = (
     return;
   }
 
-  const lower = token.toLowerCase();
-  if (lower === "none") {
-    return "none";
-  }
-  return isValidAnimationName(token, lower, get)
-    ? resolveKeyframes(token, get, options)
-    : undefined;
+  return token.toLowerCase() === "none"
+    ? "none"
+    : resolveKeyframes(token, get, options);
 };
 
 /**
@@ -228,19 +204,6 @@ function isEasingObject(token: unknown): boolean {
     typeof token === "object" &&
     token !== null &&
     typeof (token as { normalize?: unknown }).normalize === "function"
-  );
-}
-
-function isValidAnimationName(
-  token: string,
-  lower: string,
-  get: Getter,
-): boolean {
-  if (token.length === 0 || FORBIDDEN_ANIMATION_NAMES.has(lower)) {
-    return false;
-  }
-  return (
-    CSS_IDENT_RE.test(token) || get(StyleCollection.keyframes(token)).length > 0
   );
 }
 

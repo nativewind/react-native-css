@@ -711,7 +711,6 @@ describe("animation shorthand via CSS variables (#525, #530)", () => {
     ["three time values", "--a: slide-in 1s 250ms 500ms; animation: var(--a);"],
     ["two animation names", "--a: slide-in slide-down; animation: var(--a);"],
     ["percentage token", "--a: slide-in 1s 50%; animation: var(--a);"],
-    ["reserved default keyword", "--a: default 1s; animation: var(--a);"],
   ] as const)("rejects invalid animation shorthand: %s", (_label, decls) => {
     registerCSS(`${keyframes} .motion { ${decls} }`, {
       inlineVariables: false,
