@@ -100,6 +100,31 @@ describe("color-interpolation-method stripping", () => {
       "radial-gradient(in oklch increasing hue closest-side at 25% 25%, red, blue)",
       "radial-gradient(closest-side at 25% 25%, red, blue)",
     ],
+    // Radial gradients: shape/size only, position only
+    [
+      "radial-gradient(circle in oklab, red, blue)",
+      "radial-gradient(circle, red, blue)",
+    ],
+    [
+      "radial-gradient(in oklab circle, red, blue)",
+      "radial-gradient(circle, red, blue)",
+    ],
+    [
+      "radial-gradient(ellipse farthest-corner in oklab, red, blue)",
+      "radial-gradient(ellipse farthest-corner, red, blue)",
+    ],
+    [
+      "radial-gradient(in oklch longer hue ellipse farthest-corner, red, blue)",
+      "radial-gradient(ellipse farthest-corner, red, blue)",
+    ],
+    [
+      "radial-gradient(at center in oklab, red, blue)",
+      "radial-gradient(at center, red, blue)",
+    ],
+    [
+      "radial-gradient(in oklab at center, red, blue)",
+      "radial-gradient(at center, red, blue)",
+    ],
   ])("strips interpolation method: %s -> %s", (css, expected) => {
     registerCSS(`.subject { background-image: ${css}; }`);
     render(<View testID="subject" className="subject" />);
