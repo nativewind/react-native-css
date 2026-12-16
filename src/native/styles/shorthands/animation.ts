@@ -4,10 +4,7 @@ import { isCommaList, isStyleFunction } from "react-native-css/utilities";
 
 import type { Getter } from "../../reactivity";
 import { ShortHandSymbol } from "../constants";
-import {
-  createCubicBezierEasing,
-  createStepsEasing,
-} from "../functions/_animation-timing";
+import { createStepsEasing } from "../functions/_animation-timing";
 import type {
   ResolveValueOptions,
   SimpleResolveValue,
@@ -45,10 +42,6 @@ const FORBIDDEN_ANIMATION_NAMES = new Set([
 
 const CSS_IDENT_RE =
   /^(?:--|-?[a-zA-Z_\u0080-\uFFFF])[a-zA-Z0-9_\u0080-\uFFFF-]*$/;
-const TIME_LITERAL_RE = /^([+-]?(?:\d+\.?\d*|\.\d+))(m?s)$/i;
-const NUMBER_LITERAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
-const FUNCTION_LITERAL_RE = /^([a-zA-Z-]+)\((.*)\)$/;
-const TOKENIZE_TRIGGER_RE = /[\s,(]/;
 
 interface ParsedAnimation {
   readonly name: string;
@@ -71,7 +64,7 @@ export const animation: StyleFunctionResolver = (
   options.preserveTime = true;
   let groups: unknown[][] | undefined;
   try {
-    groups = resolveAnimationGroups(value[2], resolveValue, get);
+    groups = resolveDescriptorGroups(value[2], resolveValue);
   } finally {
     options.preserveTime = prevPreserveTime;
   }
@@ -138,29 +131,8 @@ export const animationName: StyleFunctionResolver = (
     return;
   }
 
-  // Expand comma-separated string values from inline vars() (e.g. "a, b")
-  const expanded: unknown[][] = [];
-  for (const tokens of groups) {
-    if (
-      tokens.length === 1 &&
-      typeof tokens[0] === "string" &&
-      tokens[0].includes(",") &&
-      get(StyleCollection.keyframes(tokens[0])).length === 0
-    ) {
-      for (const part of tokens[0].split(",")) {
-        const trimmed = part.trim();
-        if (trimmed.length === 0) {
-          return;
-        }
-        expanded.push([trimmed]);
-      }
-    } else {
-      expanded.push(tokens);
-    }
-  }
-
   const names: unknown[] = [];
-  for (const tokens of expanded) {
+  for (const tokens of groups) {
     if (tokens.length !== 1 || typeof tokens[0] !== "string") {
       return;
     }
@@ -283,44 +255,6 @@ function appendResolved(
   return item;
 }
 
-function resolveAnimationGroups(
-  descriptor: StyleDescriptor,
-  resolveValue: SimpleResolveValue,
-  get: Getter,
-): unknown[][] | undefined {
-  const rawGroups = resolveDescriptorGroups(descriptor, resolveValue);
-  if (!rawGroups) {
-    return undefined;
-  }
-
-  const groups: unknown[][] = [];
-  for (const rawTokens of rawGroups) {
-    let item: unknown[] = [];
-    for (const token of rawTokens) {
-      if (
-        typeof token === "string" &&
-        TOKENIZE_TRIGGER_RE.test(token) &&
-        get(StyleCollection.keyframes(token)).length === 0
-      ) {
-        const tokenized = tokenizeAnimationString(token);
-        if (!tokenized) {
-          return undefined;
-        }
-        item = appendResolved(tokenized, item, groups);
-      } else {
-        item.push(token);
-      }
-    }
-
-    if (item.length === 0) {
-      return undefined;
-    }
-    groups.push(item);
-  }
-
-  return groups;
-}
-
 /**
  * Parses a single `<single-animation>` entry per CSS Animations Level 1 §4.10.
  * Keywords belonging to other sub-properties take precedence over
@@ -379,33 +313,6 @@ function parseSingleAnimation(
 
     if (typeof token !== "string" || token.length === 0) {
       return undefined;
-    }
-
-    // String time literal (e.g. from vars({ "--d": "1s" }))
-    const timeMs = parseTimeLiteral(token);
-    if (timeMs !== undefined) {
-      if (duration === undefined) {
-        if (timeMs < 0) return undefined;
-        duration = timeMs;
-      } else if (delay === undefined) {
-        delay = timeMs;
-      } else {
-        return undefined;
-      }
-      continue;
-    }
-
-    // String number literal (e.g. from vars({ "--count": "2" }))
-    if (
-      NUMBER_LITERAL_RE.test(token) &&
-      get(StyleCollection.keyframes(token)).length === 0
-    ) {
-      const num = Number(token);
-      if (iterationCount !== undefined || !Number.isFinite(num) || num < 0) {
-        return undefined;
-      }
-      iterationCount = num;
-      continue;
     }
 
     const lower = token.toLowerCase();
@@ -492,184 +399,6 @@ function isValidAnimationName(
   return (
     CSS_IDENT_RE.test(token) || get(StyleCollection.keyframes(token)).length > 0
   );
-}
-
-function parseTimeLiteral(token: string): number | undefined {
-  const match = TIME_LITERAL_RE.exec(token);
-  const rawNumber = match?.[1];
-  const rawUnit = match?.[2];
-  if (rawNumber === undefined || rawUnit === undefined) {
-    return undefined;
-  }
-
-  const value = Number(rawNumber);
-  if (!Number.isFinite(value)) {
-    return undefined;
-  }
-
-  const ms = rawUnit.toLowerCase() === "ms" ? value : value * 1000;
-  return Math.round((ms + Number.EPSILON) * 10000) / 10000;
-}
-
-/**
- * Tokenizes a CSS animation shorthand string supplied at runtime via `vars()`.
- */
-function tokenizeAnimationString(input: string): unknown[][] | undefined {
-  const segments: string[] = [];
-  let current = "";
-  let parenDepth = 0;
-  let quote: string | null = null;
-
-  for (let i = 0; i < input.length; i++) {
-    const ch = input.charAt(i);
-    if (quote !== null) {
-      current += ch;
-      if (ch === quote && input[i - 1] !== "\\") {
-        quote = null;
-      }
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-      current += ch;
-    } else if (ch === "(") {
-      parenDepth++;
-      current += ch;
-    } else if (ch === ")") {
-      parenDepth--;
-      if (parenDepth < 0) return undefined;
-      current += ch;
-    } else if (ch === "," && parenDepth === 0) {
-      segments.push(current);
-      current = "";
-    } else {
-      current += ch;
-    }
-  }
-
-  if (quote !== null || parenDepth !== 0) {
-    return undefined;
-  }
-  segments.push(current);
-
-  const groups: unknown[][] = [];
-  for (const segment of segments) {
-    const rawTokens = splitWhitespaceTokens(segment);
-    if (!rawTokens || rawTokens.length === 0) {
-      return undefined;
-    }
-
-    const tokens: unknown[] = [];
-    for (const raw of rawTokens) {
-      const converted = convertStringToken(raw);
-      if (converted === undefined) {
-        return undefined;
-      }
-      tokens.push(converted);
-    }
-    groups.push(tokens);
-  }
-
-  return groups;
-}
-
-function splitWhitespaceTokens(segment: string): string[] | undefined {
-  const tokens: string[] = [];
-  let current = "";
-  let parenDepth = 0;
-  let quote: string | null = null;
-
-  for (let i = 0; i < segment.length; i++) {
-    const ch = segment.charAt(i);
-    if (quote !== null) {
-      current += ch;
-      if (ch === quote && segment[i - 1] !== "\\") {
-        quote = null;
-      }
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-      current += ch;
-    } else if (ch === "(") {
-      parenDepth++;
-      current += ch;
-    } else if (ch === ")") {
-      parenDepth--;
-      if (parenDepth < 0) return undefined;
-      current += ch;
-    } else if (parenDepth === 0 && /\s/.test(ch)) {
-      if (current.length > 0) {
-        tokens.push(current);
-        current = "";
-      }
-    } else {
-      current += ch;
-    }
-  }
-
-  if (quote !== null || parenDepth !== 0) {
-    return undefined;
-  }
-  if (current.length > 0) {
-    tokens.push(current);
-  }
-  return tokens;
-}
-
-function convertStringToken(raw: string): unknown {
-  if (
-    raw.length >= 2 &&
-    ((raw.startsWith('"') && raw.endsWith('"')) ||
-      (raw.startsWith("'") && raw.endsWith("'")))
-  ) {
-    return raw.slice(1, -1);
-  }
-
-  if (raw.includes("(")) {
-    const match = FUNCTION_LITERAL_RE.exec(raw);
-    const rawFnName = match?.[1];
-    const rawFnArgs = match?.[2];
-    if (rawFnName === undefined || rawFnArgs === undefined) {
-      return undefined;
-    }
-    const fnName = rawFnName.toLowerCase();
-    const parts = rawFnArgs.split(",").map((part) => part.trim());
-
-    if (fnName === "cubic-bezier") {
-      if (parts.length !== 4 || parts.some((p) => !NUMBER_LITERAL_RE.test(p))) {
-        return undefined;
-      }
-      return createCubicBezierEasing(
-        Number(parts[0]),
-        Number(parts[1]),
-        Number(parts[2]),
-        Number(parts[3]),
-      );
-    }
-
-    if (fnName === "steps") {
-      const [firstPart, secondPart] = parts;
-      if (
-        parts.length < 1 ||
-        parts.length > 2 ||
-        firstPart === undefined ||
-        !NUMBER_LITERAL_RE.test(firstPart)
-      ) {
-        return undefined;
-      }
-      return createStepsEasing(Number(firstPart), secondPart);
-    }
-
-    return undefined;
-  }
-
-  const timeMs = parseTimeLiteral(raw);
-  if (timeMs !== undefined) {
-    return { [TimeSymbol]: timeMs };
-  }
-
-  if (NUMBER_LITERAL_RE.test(raw)) {
-    return Number(raw);
-  }
-
-  return raw;
 }
 
 function resolveKeyframes(

@@ -4,7 +4,6 @@ import { StyleSheet } from "react-native";
 import { render, screen } from "@testing-library/react-native";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
-import { vars } from "react-native-css/native";
 
 // Check the engine output at the Reanimated boundary. Native interpolation is
 // covered by the Release renderer suite, not by a fake getAnimatedStyle helper.
@@ -551,55 +550,6 @@ describe("animation shorthand via CSS variables (#525, #530)", () => {
       animationName: "none",
       animationFillMode: "none",
     });
-  });
-
-  test("inline vars() shorthand strings work for full shorthands and easing functions", () => {
-    const { cubicBezier, steps } = jest.requireActual<
-      typeof import("react-native-reanimated")
-    >("react-native-reanimated");
-
-    registerCSS(`${keyframes} .motion { animation: var(--a); }`, {
-      inlineVariables: false,
-    });
-
-    render(
-      <View
-        testID={testID}
-        className="motion"
-        style={vars({ "--a": "slide-in 1s linear 250ms 2 alternate both" })}
-      />,
-    );
-    expect(style()).toMatchObject({
-      animationName: horizontal,
-      animationDuration: 1000,
-      animationDelay: 250,
-      animationIterationCount: 2,
-      animationDirection: "alternate",
-      animationFillMode: "both",
-      animationTimingFunction: "linear",
-    });
-
-    screen.rerender(
-      <View
-        testID={testID}
-        className="motion"
-        style={vars({
-          "--a": "slide-in 1s cubic-bezier(0.25, 0.5, 0.75, 1)",
-        })}
-      />,
-    );
-    expect(style()?.animationTimingFunction).toEqual(
-      cubicBezier(0.25, 0.5, 0.75, 1),
-    );
-
-    screen.rerender(
-      <View
-        testID={testID}
-        className="motion"
-        style={vars({ "--a": "slide-in 1s steps(4, jump-end)" })}
-      />,
-    );
-    expect(style()?.animationTimingFunction).toEqual(steps(4, "end"));
   });
 
   test("a shared time variable works for both transition-duration and animation shorthand", () => {
