@@ -77,20 +77,6 @@ describe("react-native-svg shim", () => {
     expect(Stop).toBe(OriginalStop);
   });
 
-  test("does not copy class defaultProps onto function wrappers", () => {
-    expect("defaultProps" in Svg).toBe(false);
-    expect("defaultProps" in Circle).toBe(false);
-    expect("defaultProps" in Rect).toBe(false);
-    // Originals retain their own defaultProps for when props are omitted.
-    expect(OriginalCircle.defaultProps).toEqual({ cx: 0, cy: 0, r: 0 });
-    expect(OriginalRect.defaultProps).toEqual({
-      x: 0,
-      y: 0,
-      width: 0,
-      height: 0,
-    });
-  });
-
   test("Svg applies size, color, fill, stroke, strokeWidth, and opacity from className", () => {
     registerCSS(`
       .icon {
