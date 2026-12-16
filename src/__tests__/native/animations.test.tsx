@@ -592,6 +592,113 @@ describe("animation shorthand via CSS variables (#525, #530)", () => {
     });
   });
 
+  test("animation before transition-duration does not leak tagged <time> objects", () => {
+    registerCSS(
+      `${keyframes}
+      .motion {
+        --d: 1s;
+        --e: var(--d);
+        animation: slide-in var(--e);
+        transition-duration: var(--e);
+      }`,
+      { inlineVariables: false },
+    );
+    render(<View testID={testID} className="motion" />);
+    const result = style();
+    expect(result?.transitionDuration).toBe(1000);
+    expect(result).toMatchObject({
+      animationName: horizontal,
+      animationDuration: 1000,
+      animationIterationCount: 1,
+    });
+  });
+
+  test(":root and inherited time variables stay durations after transition-duration reads them", () => {
+    registerCSS(
+      `${keyframes}
+      :root { --anim-root-d: 1s; --anim-root-e: var(--anim-root-d); }
+      .parent { --parent-d: 750ms; --parent-e: var(--parent-d); }
+      .root-motion { transition-duration: var(--anim-root-e); animation: slide-in var(--anim-root-e); }
+      .inherited-motion { transition-duration: var(--parent-e); animation: slide-in var(--parent-e); }`,
+      { inlineVariables: false },
+    );
+
+    render(<View testID={testID} className="root-motion" />);
+    expect(style()).toMatchObject({
+      transitionDuration: 1000,
+      animationName: horizontal,
+      animationDuration: 1000,
+      animationIterationCount: 1,
+    });
+
+    screen.rerender(
+      <View className="parent">
+        <View testID={testID} className="inherited-motion" />
+      </View>,
+    );
+    expect(style()).toMatchObject({
+      transitionDuration: 750,
+      animationName: horizontal,
+      animationDuration: 750,
+      animationIterationCount: 1,
+    });
+  });
+
+  test("animation in a later or !important rule still sees raw time variables, and keyframes see clean variables", () => {
+    registerCSS(
+      `@keyframes fade-var { from { opacity: var(--o); } to { opacity: 1; } }
+      .base { --d: 1s; --e: var(--d); --o: 0.25; transition-duration: var(--e); }
+      .override { animation: fade-var var(--e) !important; }`,
+      { inlineVariables: false },
+    );
+    render(<View testID={testID} className="base override" />);
+    expect(style()).toMatchObject({
+      transitionDuration: 1000,
+      animationName: { from: { opacity: 0.25 }, to: { opacity: 1 } },
+      animationDuration: 1000,
+      animationIterationCount: 1,
+    });
+  });
+
+  test.each([
+    [
+      "<time> before min() sharing the same variable",
+      "var(--d) min(var(--d), var(--e))",
+      500,
+      250,
+      1,
+    ],
+    [
+      "min() before <time> sharing the same variable",
+      "min(var(--d), var(--e)) var(--d)",
+      250,
+      500,
+      1,
+    ],
+    [
+      "min() over numbers stays an iteration count after <time>",
+      "var(--d) min(var(--n), 4)",
+      500,
+      0,
+      2,
+    ],
+  ] as const)(
+    "sibling <time> and nested min() in the shorthand: %s",
+    (_label, shorthand, duration, delay, iterationCount) => {
+      registerCSS(
+        `${keyframes} .motion { --d: 500ms; --e: 250ms; --n: 2; animation: slide-in ${shorthand}; }`,
+        { inlineVariables: false },
+      );
+      render(<View testID={testID} className="motion" />);
+      expect(style()).toMatchObject({
+        animationName: horizontal,
+        animationDuration: duration,
+        animationDelay: delay,
+        animationIterationCount: iterationCount,
+      });
+    },
+  );
+
   test.each([
     ["<time> * <number> is a duration", "calc(var(--d) * 2) 3", 1000, 3],
     ["<time> / <number> is a duration", "calc(var(--d) / 2) 3", 250, 3],

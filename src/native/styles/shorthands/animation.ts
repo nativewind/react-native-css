@@ -60,14 +60,7 @@ export const animation: StyleFunctionResolver = (
   get,
   options,
 ) => {
-  const prevPreserveTime = options.preserveTime;
-  options.preserveTime = true;
-  let groups: unknown[][] | undefined;
-  try {
-    groups = resolveDescriptorGroups(value[2], resolveValue);
-  } finally {
-    options.preserveTime = prevPreserveTime;
-  }
+  const groups = resolveDescriptorGroups(value[2], resolveValue);
 
   if (!groups || groups.length === 0) {
     return;

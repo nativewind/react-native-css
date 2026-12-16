@@ -58,7 +58,8 @@ export function varResolver(
     let value = resolve(inlineVariables?.[name] as StyleDescriptor);
     if (variableCycles.has(name)) return resolve(fallback);
     if (value !== undefined) {
-      cacheInlineVariable(options, name, value);
+      options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
+      options.inlineVariables[name] = value;
 
       return value;
     }
@@ -87,7 +88,8 @@ export function varResolver(
       value = resolve(get(universalVariables(name)));
       if (variableCycles.has(name)) return resolve(fallback);
       if (value !== undefined) {
-        cacheInlineVariable(options, name, value);
+        options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
+        options.inlineVariables[name] = value;
         return value;
       }
     }
@@ -138,7 +140,8 @@ export function varResolver(
         );
         if (variableCycles.has(name)) return resolve(fallback);
         if (value !== undefined) {
-          cacheInlineVariable(options, name, value);
+          options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
+          options.inlineVariables[name] = value;
           return value;
         }
       }
@@ -148,7 +151,8 @@ export function varResolver(
     value = resolve(get(registeredInitialValues(name)));
     if (variableCycles.has(name)) return resolve(fallback);
     if (value !== undefined) {
-      cacheInlineVariable(options, name, value);
+      options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
+      options.inlineVariables[name] = value;
       return value;
     }
 
@@ -156,19 +160,6 @@ export function varResolver(
   } finally {
     variableHistory.delete(name);
   }
-}
-
-// A value resolved from a <time> is a bare number outside the animation shorthand, which reads a bare number as an iteration count, so neither form is cached. Under preserveTime the <time> sets timeResolved before this runs
-function cacheInlineVariable(
-  options: ResolveValueOptions,
-  name: string,
-  value: unknown,
-) {
-  if (options.timeResolved) {
-    return;
-  }
-  options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
-  options.inlineVariables[name] = value;
 }
 
 function isInitial(value: unknown) {

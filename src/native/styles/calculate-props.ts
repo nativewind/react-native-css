@@ -21,10 +21,12 @@ export function calculateProps(
   rules: (StyleRule | InlineVariable | VariableContextValue)[],
   guards: RenderGuard[] = [],
   inheritedVariables?: VariableContextValue,
-  inlineVariables: InlineVariable = {
-    [VAR_SYMBOL]: "inline",
-  },
+  inlineVariables?: InlineVariable,
 ) {
+  const baseInlineVariables = inlineVariables;
+  inlineVariables ??= {
+    [VAR_SYMBOL]: "inline",
+  };
   let normal: Record<string, any> | undefined;
   let important: Record<string, any> | undefined;
   let normalStyleOnly = true;
@@ -86,6 +88,8 @@ export function calculateProps(
         topLevelTarget,
         ruleTarget,
         isImportant,
+        rules,
+        baseInlineVariables,
       ) &&
       !isImportant
     ) {
@@ -115,8 +119,8 @@ export function calculateProps(
 // css-transforms-2 §6: an element's transform is its `translate`, then its `rotate`, then its `scale`, then its `transform` list
 const TRANSFORM_SLOTS = 4;
 
-// A transform property's cascade slot in composition order, or -1. This runs for every dynamic declaration
-function transformSlot(prop: string | number): number {
+// A transform property's cascade slot in composition order, -2 for the animation shorthand (which resolves against uncached raw variables), or -1. This runs for every dynamic declaration
+function propertySlot(prop: string | number): number {
   switch (prop) {
     case "translate":
       return 0;
@@ -126,9 +130,33 @@ function transformSlot(prop: string | number): number {
       return 2;
     case "transform":
       return 3;
+    case "animation":
+      return -2;
     default:
       return -1;
   }
+}
+
+// Rebuilds the element's uncached inline variable map so the animation shorthand sees raw <time> descriptors even after an earlier declaration cached them as bare numbers
+function collectInlineVariables(
+  rules: readonly (StyleRule | InlineVariable | VariableContextValue)[],
+  base?: InlineVariable,
+): InlineVariable {
+  const vars: InlineVariable = base ? { ...base } : { [VAR_SYMBOL]: "inline" };
+
+  for (const rule of rules) {
+    if (VAR_SYMBOL in rule) {
+      if (typeof rule[VAR_SYMBOL] === "string") {
+        Object.assign(vars, rule);
+      }
+    } else if (rule.v) {
+      for (const variable of rule.v) {
+        vars[variable[0]] = variable[1];
+      }
+    }
+  }
+
+  return vars;
 }
 
 /** A transform property's declaration, kept until every rule has been walked */
@@ -270,6 +298,8 @@ export function applyDeclarations(
   topLevelTarget = target,
   path: string | readonly string[] = "style",
   important = false,
+  rules?: readonly (StyleRule | InlineVariable | VariableContextValue)[],
+  baseInlineVariables?: InlineVariable,
 ) {
   const originalTarget = target;
   let wroteTopLevelProp = false;
@@ -334,15 +364,22 @@ export function applyDeclarations(
         prop = propPath;
       }
 
-      const slot = target === originalTarget ? transformSlot(prop) : -1;
+      const slot = target === originalTarget ? propertySlot(prop) : -1;
 
-      if (slot !== -1) {
+      if (slot >= 0) {
         transforms.push({ target, path, important, slot, value });
         continue;
       }
 
       value = resolveValue(value, get, {
-        inlineVariables,
+        inlineVariables:
+          (slot === -2 ||
+            (target !== originalTarget &&
+              Array.isArray(value) &&
+              value[1] === "animation")) &&
+          rules
+            ? collectInlineVariables(rules, baseInlineVariables)
+            : inlineVariables,
         inheritedVariables,
         renderGuards: guards,
         calculateProps,
