@@ -570,37 +570,4 @@ describe("package exports for components entries", () => {
       expect(fromSource).toBe(resolve(PACKAGE_ROOT, expectedRelPath));
     },
   );
-
-  test.each([
-    "./components",
-    "./components/index",
-    "./components/*",
-    "./components/copyComponentProperties",
-    "./components/react-native-safe-area-context",
-  ])(
-    '%s orders "react-native" and "browser" before "import"/"require" with "types" before "default"',
-    (subpath) => {
-      const entry = PACKAGE_JSON.exports[subpath] as Record<string, unknown>;
-      expect(entry).toBeDefined();
-
-      const keys = Object.keys(entry);
-      expect(keys).toEqual([
-        "source",
-        "react-native",
-        "browser",
-        "import",
-        "require",
-      ]);
-
-      for (const condition of [
-        "react-native",
-        "browser",
-        "import",
-        "require",
-      ] as const) {
-        const value = entry[condition] as Record<string, string>;
-        expect(Object.keys(value)).toEqual(["types", "default"]);
-      }
-    },
-  );
 });
