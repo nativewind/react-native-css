@@ -364,20 +364,16 @@ export function applyDeclarations(
         prop = propPath;
       }
 
-      const slot = target === originalTarget ? propertySlot(prop) : -1;
+      const slot = propertySlot(prop);
 
-      if (slot >= 0) {
+      if (slot >= 0 && target === originalTarget) {
         transforms.push({ target, path, important, slot, value });
         continue;
       }
 
       value = resolveValue(value, get, {
         inlineVariables:
-          (slot === -2 ||
-            (target !== originalTarget &&
-              Array.isArray(value) &&
-              value[1] === "animation")) &&
-          rules
+          slot === -2 && rules
             ? collectInlineVariables(rules, baseInlineVariables)
             : inlineVariables,
         inheritedVariables,
