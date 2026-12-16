@@ -4,7 +4,6 @@ import { isCommaList, isStyleFunction } from "react-native-css/utilities";
 
 import type { Getter } from "../../reactivity";
 import { ShortHandSymbol } from "../constants";
-import { createStepsEasing } from "../functions/_animation-timing";
 import type {
   ResolveValueOptions,
   SimpleResolveValue,
@@ -316,13 +315,11 @@ function parseSingleAnimation(
         continue;
       }
       if (lower === "step-start" || lower === "step-end") {
-        timingFunction = createStepsEasing(
-          1,
-          lower === "step-start" ? "start" : "end",
-        );
-        if (timingFunction === undefined) {
-          return undefined;
-        }
+        // css-easing-1: step-start is steps(1, start) and step-end is steps(1, end)
+        const { steps } =
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          require("react-native-reanimated") as typeof import("react-native-reanimated");
+        timingFunction = steps(1, lower === "step-start" ? "start" : "end");
         continue;
       }
     }

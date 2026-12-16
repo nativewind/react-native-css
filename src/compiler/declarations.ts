@@ -1427,20 +1427,6 @@ export function parseUnparsed(
       return [{}, "var", args, 1];
     }
     case "function": {
-      const lowerName = tokenOrValue.value.name.toLowerCase();
-      if (lowerName === "cubic-bezier" || lowerName === "steps") {
-        return [
-          {},
-          toRNProperty(lowerName),
-          reduceParseUnparsed(
-            tokenOrValue.value.arguments,
-            builder,
-            property,
-            allowAuto,
-          ),
-        ];
-      }
-
       switch (tokenOrValue.value.name) {
         case "blur":
         case "brightness":

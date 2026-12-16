@@ -432,10 +432,7 @@ describe("animation shorthand via CSS variables (#525, #530)", () => {
       registerCSS(
         `${spinKeyframes}
         .cb { --a: spin 1s cubic-bezier(0.25, 0.5, 0.75, 1); animation: var(--a); }
-        .cb-upper { --b: spin 1s CUBIC-BEZIER(0.25, 0.5, 0.75, 1); animation: var(--b); }
-        .st1 { --c: spin 1s steps(4); animation: var(--c); }
-        .st2 { --d: spin 1s steps(4, jump-end); animation: var(--d); }
-        .st-upper { --e: spin 1s STEPS(4, JUMP-START); animation: var(--e); }`,
+        .st { --d: spin 1s steps(4, end); animation: var(--d); }`,
         { inlineVariables },
       );
 
@@ -445,23 +442,9 @@ describe("animation shorthand via CSS variables (#525, #530)", () => {
         cubicBezier(0.25, 0.5, 0.75, 1),
       );
 
-      screen.rerender(<View testID={testID} className="cb-upper" />);
-      expect(unwrap(style()?.animationName)).toEqual(spin);
-      expect(style()?.animationTimingFunction).toEqual(
-        cubicBezier(0.25, 0.5, 0.75, 1),
-      );
-
-      screen.rerender(<View testID={testID} className="st1" />);
+      screen.rerender(<View testID={testID} className="st" />);
       expect(unwrap(style()?.animationName)).toEqual(spin);
       expect(style()?.animationTimingFunction).toEqual(steps(4, "end"));
-
-      screen.rerender(<View testID={testID} className="st2" />);
-      expect(unwrap(style()?.animationName)).toEqual(spin);
-      expect(style()?.animationTimingFunction).toEqual(steps(4, "end"));
-
-      screen.rerender(<View testID={testID} className="st-upper" />);
-      expect(unwrap(style()?.animationName)).toEqual(spin);
-      expect(style()?.animationTimingFunction).toEqual(steps(4, "start"));
     },
   );
 
@@ -752,10 +735,6 @@ describe("animation shorthand via CSS variables (#525, #530)", () => {
     ["two animation names", "--a: slide-in slide-down; animation: var(--a);"],
     ["percentage token", "--a: slide-in 1s 50%; animation: var(--a);"],
     ["reserved default keyword", "--a: default 1s; animation: var(--a);"],
-    [
-      "invalid steps count",
-      "animation: var(--name) 1s steps(0); --name: slide-in;",
-    ],
   ] as const)("rejects invalid animation shorthand: %s", (_label, decls) => {
     registerCSS(`${keyframes} .motion { ${decls} }`, {
       inlineVariables: false,
