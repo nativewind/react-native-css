@@ -592,17 +592,49 @@ describe("animation shorthand via CSS variables (#525, #530)", () => {
     });
   });
 
-  test("a <time> computed by calc() stays a duration in the shorthand", () => {
+  test.each([
+    ["<time> * <number> is a duration", "calc(var(--d) * 2) 3", 1000, 3],
+    ["<time> / <number> is a duration", "calc(var(--d) / 2) 3", 250, 3],
+    ["<time> + <time> is a duration", "calc(var(--d) + var(--d)) 3", 1000, 3],
+    [
+      "<time> / <time> is an iteration count",
+      "1s calc(var(--d) / var(--e))",
+      1000,
+      2,
+    ],
+    [
+      "<number> * <number> is an iteration count",
+      "1s calc(var(--n) * 3)",
+      1000,
+      6,
+    ],
+  ] as const)(
+    "calc() in the shorthand: %s",
+    (_label, shorthand, duration, iterationCount) => {
+      registerCSS(
+        `${keyframes} .motion { --d: 500ms; --e: 250ms; --n: 2; animation: slide-in ${shorthand}; }`,
+        { inlineVariables: false },
+      );
+      render(<View testID={testID} className="motion" />);
+      expect(style()).toMatchObject({
+        animationName: horizontal,
+        animationDuration: duration,
+        animationIterationCount: iterationCount,
+      });
+    },
+  );
+
+  test.each([
+    ["<time> + <number>", "calc(var(--d) + 2)"],
+    ["<time> * <time>", "calc(var(--d) * var(--d))"],
+    ["<number> / <time>", "calc(2 / var(--d))"],
+  ])("calc() in the shorthand: %s is invalid", (_label, value) => {
     registerCSS(
-      `${keyframes} .motion { --d: 500ms; animation: slide-in calc(var(--d) * 2) 3; }`,
+      `${keyframes} .motion { --d: 500ms; animation: slide-in 1s ${value}; }`,
       { inlineVariables: false },
     );
     render(<View testID={testID} className="motion" />);
-    expect(style()).toMatchObject({
-      animationName: horizontal,
-      animationDuration: 1000,
-      animationIterationCount: 3,
-    });
+    expect(style()?.animationName).toBeUndefined();
   });
 
   test.each([

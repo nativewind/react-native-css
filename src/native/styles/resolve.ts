@@ -138,8 +138,8 @@ export function resolveValue(
           throw new Error(`Unknown function: ${name}`);
         }
 
-        if (options.preserveTime) {
-          // A function's arguments are plain numbers to it, and a <time> among them makes its result a <time>
+        if (options.preserveTime && name !== "calc") {
+          // A function's arguments are plain numbers to it, and a <time> among them makes its result a <time>. calc() types its own operands
           const timeResolved = options.timeResolved;
           options.preserveTime = options.timeResolved = false;
           value = fn(
