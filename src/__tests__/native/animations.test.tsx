@@ -642,6 +642,19 @@ describe("animation shorthand via CSS variables (#525, #530)", () => {
     });
   });
 
+  test("a <time> computed by calc() stays a duration in the shorthand", () => {
+    registerCSS(
+      `${keyframes} .motion { --d: 500ms; animation: slide-in calc(var(--d) * 2) 3; }`,
+      { inlineVariables: false },
+    );
+    render(<View testID={testID} className="motion" />);
+    expect(style()).toMatchObject({
+      animationName: horizontal,
+      animationDuration: 1000,
+      animationIterationCount: 3,
+    });
+  });
+
   test.each([
     ["unresolved var in shorthand", "animation: var(--missing) 1s linear;"],
     ["negative duration", "--a: slide-in -1s; animation: var(--a);"],

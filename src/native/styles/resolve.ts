@@ -21,7 +21,7 @@ import { lineHeight } from "./line-height";
 import { scaleFactor } from "./scale-factor";
 import * as shorthands from "./shorthands";
 import { isTransformComponent } from "./transform-component";
-import { em, rem, time, vh, vw } from "./units";
+import { em, rem, time, TimeSymbol, vh, vw } from "./units";
 import { varResolver } from "./variables";
 
 export type SimpleResolveValue = (
@@ -124,12 +124,29 @@ export function resolveValue(
           throw new Error(`Unknown function: ${name}`);
         }
 
-        value = fn(
-          simpleResolve,
-          value as StyleFunction,
-          get,
-          options,
-        ) as StyleDescriptor;
+        if (options.preserveTime && name !== "time") {
+          // A function's arguments are plain numbers to it, and a <time> among them makes its result a <time>
+          const timeResolved = options.timeResolved;
+          options.preserveTime = options.timeResolved = false;
+          value = fn(
+            simpleResolve,
+            value as StyleFunction,
+            get,
+            options,
+          ) as StyleDescriptor;
+          if (options.timeResolved && typeof value === "number") {
+            value = { [TimeSymbol]: value } as unknown as StyleDescriptor;
+          }
+          options.preserveTime = true;
+          options.timeResolved ||= timeResolved;
+        } else {
+          value = fn(
+            simpleResolve,
+            value as StyleFunction,
+            get,
+            options,
+          ) as StyleDescriptor;
+        }
       } else if (transformKeys.has(name)) {
         // translate, rotate, scale, etc.
         const resolved = simpleResolve(value[2], castToArray);
