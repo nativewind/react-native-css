@@ -36,7 +36,13 @@ describe("Transitions - transition-property", () => {
     expect(await renderCurrentTest()).toEqual({
       props: {
         style: {
-          transitionProperty: ["transform"],
+          // transform, translate, scale, rotate: Reanimated keeps the last
+          transitionProperty: [
+            "transform",
+            "transform",
+            "transform",
+            "transform",
+          ],
           transitionDuration: 150,
           transitionTimingFunction: defaultTiming,
         },
@@ -111,6 +117,10 @@ describe("Transitions - transition-property", () => {
       "color",
       "backgroundColor",
       "borderColor",
+      "outlineColor",
+      "textDecorationColor",
+      "fill",
+      "stroke",
       "borderTopColor",
       "borderBottomColor",
       "borderLeftColor",
@@ -119,17 +129,18 @@ describe("Transitions - transition-property", () => {
       "borderEndColor",
       "borderBlockStartColor",
       "borderBlockEndColor",
-      "outlineColor",
-      "textDecorationColor",
-      "fill",
-      "stroke",
     ]);
   });
 
   test("transition", async () => {
     const result = await renderCurrentTest();
     const props = result.props.style.transitionProperty as string[];
-    expect(props.filter((p) => p === "transform")).toEqual(["transform"]);
+    expect(props.filter((p) => p === "transform")).toEqual([
+      "transform",
+      "transform",
+      "transform",
+      "transform",
+    ]);
     expect(props).not.toContain("scale");
     expect(props).not.toContain("translate");
     expect(props).not.toContain("rotate");

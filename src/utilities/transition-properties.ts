@@ -195,17 +195,25 @@ const defaultSupported = (property: string) =>
   property.toLowerCase() !== "visibility";
 
 /**
- * Expands a CSS `transition-property` list into React Native style keys,
- * deduplicating repeated keys while keeping the last occurrence (CSS
- * Transitions §2.1) and recording each output key's source index so parallel
+ * Expands a CSS `transition-property` list into React Native style keys, and
+ * records each output key's source index so the parallel
  * `transition-duration` / `transition-delay` / `transition-timing-function`
- * lists can stay aligned.
+ * lists of the same rule can be aligned.
+ *
+ * Each entry's first key keeps the entry's position, so a timing list the
+ * compiler cannot align (one set by another rule or a runtime variable) still
+ * lines up with every entry exactly as it did before expansion. A shorthand's
+ * other keys are appended after all entries. Repeated keys are left in place:
+ * Reanimated already keeps the last occurrence (CSS Transitions §2.1).
  */
 export function expandTransitionProperties(
   cssProperties: readonly string[],
   isSupported: (property: string) => boolean = defaultSupported,
 ): ExpandedTransitionProperties {
-  const expanded: { key: string; sourceIndex: number }[] = [];
+  const properties: string[] = [];
+  const sourceIndices: number[] = [];
+  const extraKeys: string[] = [];
+  const extraSources: number[] = [];
   const multiple = cssProperties.length > 1;
 
   for (let i = 0; i < cssProperties.length; i++) {
@@ -223,12 +231,23 @@ export function expandTransitionProperties(
     if (!isSupported(lower)) {
       continue;
     }
-    for (const key of mapTransitionProperty(cssProp)) {
-      expanded.push({ key, sourceIndex: i });
+    const keys = mapTransitionProperty(cssProp);
+    for (let k = 0; k < keys.length; k++) {
+      const key = keys[k];
+      if (key === undefined) {
+        continue;
+      }
+      if (k === 0) {
+        properties.push(key);
+        sourceIndices.push(i);
+      } else {
+        extraKeys.push(key);
+        extraSources.push(i);
+      }
     }
   }
 
-  if (expanded.length === 0) {
+  if (properties.length === 0) {
     // Reanimated treats an empty `transitionProperty: []` as unspecified and
     // defaults to `all`, so a list whose entries were all unsupported/none
     // must emit `["none"]` instead.
@@ -239,30 +258,32 @@ export function expandTransitionProperties(
     };
   }
 
-  const seen = new Set<string>();
-  const deduped: { key: string; sourceIndex: number }[] = [];
-  for (let i = expanded.length - 1; i >= 0; i--) {
-    const entry = expanded[i];
-    if (!entry || seen.has(entry.key)) {
-      continue;
+  let needsAlignment = properties.length !== cssProperties.length;
+  for (let j = 0; j < sourceIndices.length; j++) {
+    if (sourceIndices[j] !== j) {
+      needsAlignment = true;
     }
-    seen.add(entry.key);
-    deduped.push(entry);
   }
-  deduped.reverse();
 
-  const properties: string[] = [];
-  const sourceIndices: number[] = [];
-  let needsAlignment = deduped.length !== cssProperties.length;
-
-  for (let i = 0; i < deduped.length; i++) {
-    const entry = deduped[i];
-    if (!entry) {
+  // Appended keys come after every entry, so they would win over a later
+  // entry that names the same key. Skip those.
+  const entryCount = properties.length;
+  for (let e = 0; e < extraKeys.length; e++) {
+    const key = extraKeys[e];
+    const source = extraSources[e];
+    if (key === undefined || source === undefined) {
       continue;
     }
-    properties.push(entry.key);
-    sourceIndices.push(entry.sourceIndex);
-    if (entry.sourceIndex !== i) {
+    let overridden = false;
+    for (let j = 0; j < entryCount; j++) {
+      if (properties[j] === key && (sourceIndices[j] ?? -1) > source) {
+        overridden = true;
+        break;
+      }
+    }
+    if (!overridden) {
+      properties.push(key);
+      sourceIndices.push(source);
       needsAlignment = true;
     }
   }

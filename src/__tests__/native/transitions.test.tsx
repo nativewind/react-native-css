@@ -246,10 +246,10 @@ describe("transition-property mapped style keys (#532)", () => {
     );
     render(<View testID={testID} className="t" />);
     expect(style()).toStrictEqual({
-      transitionProperty: ["gap", "rowGap", "columnGap", "opacity"],
-      transitionDuration: [1000, 1000, 1000, 2000],
-      transitionDelay: [100, 100, 100, 200],
-      transitionTimingFunction: ["ease-in", "ease-in", "ease-in", "linear"],
+      transitionProperty: ["gap", "opacity", "rowGap", "columnGap"],
+      transitionDuration: [1000, 2000, 1000, 1000],
+      transitionDelay: [100, 200, 100, 100],
+      transitionTimingFunction: ["ease-in", "linear", "ease-in", "ease-in"],
     });
   });
 
@@ -260,10 +260,10 @@ describe("transition-property mapped style keys (#532)", () => {
     render(<View testID={testID} className="t" />);
     const curve = cubicBezier(0.25, 0.5, 0.75, 1);
     expect(style()).toEqual({
-      transitionProperty: ["gap", "rowGap", "columnGap", "opacity"],
-      transitionDuration: [1000, 1000, 1000, 2000],
+      transitionProperty: ["gap", "opacity", "rowGap", "columnGap"],
+      transitionDuration: [1000, 2000, 1000, 1000],
       transitionDelay: [0],
-      transitionTimingFunction: [curve, curve, curve, "linear"],
+      transitionTimingFunction: [curve, "linear", curve, curve],
     });
   });
 
@@ -278,25 +278,27 @@ describe("transition-property mapped style keys (#532)", () => {
     });
   });
 
-  test("deduplicates overlapping properties keeping the last occurrence (CSS Transitions §2.1)", () => {
+  test("keeps the last occurrence of overlapping properties last (CSS Transitions §2.1)", () => {
     registerCSS(
       `.a { transition: scale 1s ease-in, rotate 2s linear; }
        .b { transition: gap 1s ease-in, row-gap 2s linear; }`,
     );
     render(<View testID={testID} className="a" />);
+    // Reanimated keeps a repeated key's last occurrence
     expect(style()).toStrictEqual({
-      transitionProperty: ["transform"],
-      transitionDuration: [2000],
-      transitionDelay: [0],
-      transitionTimingFunction: "linear",
+      transitionProperty: ["transform", "transform"],
+      transitionDuration: [1000, 2000],
+      transitionDelay: [0, 0],
+      transitionTimingFunction: ["ease-in", "linear"],
     });
 
+    // gap's rowGap is not appended: the later row-gap entry names it
     screen.rerender(<View testID={testID} className="b" />);
     expect(style()).toStrictEqual({
-      transitionProperty: ["gap", "columnGap", "rowGap"],
-      transitionDuration: [1000, 1000, 2000],
+      transitionProperty: ["gap", "rowGap", "columnGap"],
+      transitionDuration: [1000, 2000, 1000],
       transitionDelay: [0],
-      transitionTimingFunction: ["ease-in", "ease-in", "linear"],
+      transitionTimingFunction: ["ease-in", "linear", "ease-in"],
     });
   });
 
@@ -316,17 +318,17 @@ describe("transition-property mapped style keys (#532)", () => {
     );
     render(<View testID={testID} className="a" />);
     expect(style()).toStrictEqual({
-      transitionProperty: ["gap", "rowGap", "columnGap", "opacity"],
-      transitionDuration: [1000, 1000, 1000, 2000],
-      transitionDelay: [100, 100, 100, 200],
-      transitionTimingFunction: ["ease-in", "ease-in", "ease-in", "linear"],
+      transitionProperty: ["gap", "opacity", "rowGap", "columnGap"],
+      transitionDuration: [1000, 2000, 1000, 1000],
+      transitionDelay: [100, 200, 100, 100],
+      transitionTimingFunction: ["ease-in", "linear", "ease-in", "ease-in"],
     });
 
     screen.rerender(<View testID={testID} className="b" />);
     expect(style()).toStrictEqual({
-      transitionProperty: ["gap", "rowGap", "columnGap", "opacity"],
-      transitionDuration: [1000, 1000, 1000, 2000],
-      transitionTimingFunction: ["ease-in", "ease-in", "ease-in", "linear"],
+      transitionProperty: ["gap", "opacity", "rowGap", "columnGap"],
+      transitionDuration: [1000, 2000, 1000, 1000],
+      transitionTimingFunction: ["ease-in", "linear", "ease-in", "ease-in"],
     });
   });
 
@@ -343,13 +345,13 @@ describe("transition-property mapped style keys (#532)", () => {
     );
     render(<View testID={testID} className="cycled" />);
     expect(style()).toStrictEqual({
-      transitionProperty: ["width", "gap", "rowGap", "columnGap", "opacity"],
-      transitionDuration: [100, 200, 200, 200, 100],
+      transitionProperty: ["width", "gap", "opacity", "rowGap", "columnGap"],
+      transitionDuration: [100, 200, 100, 200, 200],
     });
 
     screen.rerender(<View testID={testID} className="overridden" />);
     expect(style()).toStrictEqual({
-      transitionProperty: ["gap", "rowGap", "columnGap", "opacity"],
+      transitionProperty: ["gap", "opacity", "rowGap", "columnGap"],
       transitionDuration: [500],
       transitionDelay: [0],
       transitionTimingFunction: "ease",
@@ -403,7 +405,9 @@ describe("transition-property mapped style keys (#532)", () => {
     expect(style()).toStrictEqual({ transitionProperty: ["transform"] });
 
     screen.rerender(<View testID={testID} className="dedup-var" />);
-    expect(style()).toStrictEqual({ transitionProperty: ["transform"] });
+    expect(style()).toStrictEqual({
+      transitionProperty: ["transform", "transform", "transform", "transform"],
+    });
 
     screen.rerender(<View testID={testID} className="gap-var" />);
     expect(style()).toStrictEqual({
@@ -412,5 +416,34 @@ describe("transition-property mapped style keys (#532)", () => {
 
     screen.rerender(<View testID={testID} className="kebab-var" />);
     expect(style()).toStrictEqual({ transitionProperty: ["backgroundColor"] });
+  });
+
+  test("keeps every entry at its position when the timing list comes from another rule", () => {
+    registerCSS(
+      `.p { transition-property: opacity, margin, width; }
+       .d { transition-duration: 1s, 2s, 3s; }`,
+    );
+    render(<View testID={testID} className="p d" />);
+    const { transitionProperty, transitionDuration } = style() ?? {};
+    // opacity, margin and width keep the durations they had before margin expanded
+    expect((transitionProperty as string[]).slice(0, 3)).toEqual([
+      "opacity",
+      "margin",
+      "width",
+    ]);
+    expect(transitionDuration).toEqual([1000, 2000, 3000]);
+  });
+
+  test("keeps every entry at its position when the timing list is a runtime variable", () => {
+    registerCSS(
+      `:root { --d: 1s, 2s, 3s; }
+       .p { transition-property: transform, scale, opacity; transition-duration: var(--d); }`,
+      { inlineVariables: false },
+    );
+    render(<View testID={testID} className="p" />);
+    expect(style()).toMatchObject({
+      transitionProperty: ["transform", "transform", "opacity"],
+      transitionDuration: [1000, 2000, 3000],
+    });
   });
 });
