@@ -21,7 +21,7 @@ import { lineHeight } from "./line-height";
 import { scaleFactor } from "./scale-factor";
 import * as shorthands from "./shorthands";
 import { isTransformComponent } from "./transform-component";
-import { em, rem, time, TimeSymbol, vh, vw } from "./units";
+import { em, rem, TimeSymbol, vh, vw } from "./units";
 import { varResolver } from "./variables";
 
 export type SimpleResolveValue = (
@@ -51,7 +51,6 @@ const functionResolvers = {
   lineHeight,
   em,
   rem,
-  time,
   vh,
   vw,
 };
@@ -105,6 +104,21 @@ export function resolveValue(
         return value;
       }
 
+      // A <time>, [{}, "time", ms], skips the list check and the function dispatch, as Tailwind's transition utilities read one on every render
+      const head: unknown = value[0];
+      if (
+        value[1] === "time" &&
+        typeof head === "object" &&
+        head !== null &&
+        !Array.isArray(head)
+      ) {
+        const ms = value[2];
+        if (typeof ms !== "number") return;
+        options.timeResolved = true;
+        const time = options.preserveTime ? { [TimeSymbol]: ms } : ms;
+        return castToArray ? [time] : time;
+      }
+
       if (!isFunction && isStyleDescriptorArray(value)) {
         return resolveList(value, get, options);
       }
@@ -124,7 +138,7 @@ export function resolveValue(
           throw new Error(`Unknown function: ${name}`);
         }
 
-        if (options.preserveTime && name !== "time") {
+        if (options.preserveTime) {
           // A function's arguments are plain numbers to it, and a <time> among them makes its result a <time>
           const timeResolved = options.timeResolved;
           options.preserveTime = options.timeResolved = false;

@@ -76,17 +76,6 @@ export function isCssTime(value: unknown): value is CssTime {
   return typeof value === "object" && value !== null && TimeSymbol in value;
 }
 
-export const time: StyleFunctionResolver = (resolve, func, _get, options) => {
-  const ms = resolve(func[2]);
-
-  if (typeof ms !== "number" || !Number.isFinite(ms)) {
-    return;
-  }
-
-  options.timeResolved = true;
-  return options.preserveTime ? { [TimeSymbol]: ms } : ms;
-};
-
 function round(number: number) {
   return Math.round((number + Number.EPSILON) * 100) / 100;
 }
