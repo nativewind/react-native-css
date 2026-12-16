@@ -50,7 +50,7 @@ test("test compiler", () => {
           {
             a: true,
             d: [
-              [[[{}, "animationName", ["slide-in"], 1]], "animationName"],
+              [[[{}, "animationName", ["slide-in"], 1]], "animationName", 1],
               {
                 animationDelay: [0],
                 animationDirection: ["normal"],

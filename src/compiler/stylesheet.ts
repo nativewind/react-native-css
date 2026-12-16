@@ -2,7 +2,10 @@ import type { SelectorList } from "lightningcss";
 
 import { toRNProperty } from "../utilities/property-names";
 import { Specificity, specificityCompareFn } from "../utilities/specificity";
-import { isStyleDescriptorArray } from "../utilities/style-descriptor";
+import {
+  isStyleDescriptorArray,
+  isStyleFunction,
+} from "../utilities/style-descriptor";
 import type {
   AnimationKeyframes,
   AnimationRecord,
@@ -14,7 +17,6 @@ import type {
   ReactNativeCssStyleSheet,
   StyleDeclaration,
   StyleDescriptor,
-  StyleFunction,
   StyleRule,
   StyleRuleMapping,
   StyleRuleSet,
@@ -358,21 +360,26 @@ export class StylesheetBuilder {
     } else if (property.startsWith("--")) {
       rule.v ??= [];
       rule.v.push([property.slice(2), value]);
-    } else if (isStyleFunction(value)) {
-      const [delayed, usesVariables] = postProcessStyleFunction(value);
-
-      rule.d ??= [];
+    } else {
       if (
-        value[1].startsWith("animation") ||
-        value[1].startsWith("transition")
+        property === "animation" ||
+        property.startsWith("animation-") ||
+        property === "transition" ||
+        property.startsWith("transition-") ||
+        (isStyleFunction(value) &&
+          (value[1].startsWith("animation") ||
+            value[1].startsWith("transition")))
       ) {
         rule.a ??= true;
       }
+
+      const [delayed, usesVariables] = postProcessStyleFunction(value);
 
       if (usesVariables) {
         rule.dv = 1;
       }
 
+      rule.d ??= [];
       this.pushDescriptor(
         property,
         value,
@@ -380,17 +387,6 @@ export class StylesheetBuilder {
         forceTuple,
         delayed || usesVariables,
       );
-    } else {
-      if (
-        property.startsWith("animation-") ||
-        property.startsWith("transition-") ||
-        property === "transition"
-      ) {
-        rule.a ??= true;
-      }
-
-      rule.d ??= [];
-      this.pushDescriptor(property, value, rule.d);
     }
   }
 
@@ -436,14 +432,12 @@ export class StylesheetBuilder {
       propPath = [propPath];
     }
 
-    if (isStyleFunction(value) || Array.isArray(propPath)) {
+    if (Array.isArray(propPath) || holdsStyleFunction(value)) {
       if (delayed) {
         declarations.push([value, propPath, 1]);
       } else {
         declarations.push([value, propPath]);
       }
-    } else if (Array.isArray(value) && value.some(holdsStyleFunction)) {
-      declarations.push([value, propPath]);
     } else if (typeof value === "string" && keywords.has(value)) {
       declarations.push([value, propPath]);
     } else if (typeof propPath === "string") {
@@ -636,23 +630,11 @@ export class StylesheetBuilder {
   }
 }
 
-function isStyleFunction(
-  value: StyleDescriptor | StyleDescriptor[],
-): value is StyleFunction {
-  return Boolean(
-    Array.isArray(value) &&
-      value.length > 0 &&
-      value[0] &&
-      typeof value[0] === "object" &&
-      Object.keys(value[0]).length === 0,
-  );
-}
-
-/** A comma-separated list holds each item as the array of its tokens, so a function may be one of an item's tokens. */
+/** A list holds tokens, or for a comma-separated list each item's token array, so a function may sit at any depth. */
 function holdsStyleFunction(entry: StyleDescriptor): boolean {
   return (
     isStyleFunction(entry) ||
-    (Array.isArray(entry) && entry.some(isStyleFunction))
+    (Array.isArray(entry) && entry.some(holdsStyleFunction))
   );
 }
 
