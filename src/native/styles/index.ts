@@ -362,7 +362,7 @@ export function getStyledProps(
   const configs = state.configs;
   if (configs.length === 1 && !adaptProps && !styledProps?.important) {
     const config = configs[0]!;
-    if (!config.nativeStyleMapping && config.target) {
+    if ((!config.nativeStyleMapping || !styledProps?.normal) && config.target) {
       if (typeof config.target === "string") {
         return getSingleConfigStyledProps(
           state,

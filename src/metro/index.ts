@@ -9,20 +9,27 @@ import { nativeResolver, webResolver } from "./resolver";
 import { setupTypeScript } from "./typescript";
 import type { WarningLevel } from "./warnings";
 
+export type GlobalClassNamePolyfill = boolean | "no-svg";
+
 export interface WithReactNativeCSSOptions extends CompilerOptions {
   /* Specify the path to the TypeScript environment file. Defaults types-env.d.ts */
   typescriptEnvPath?: string | undefined;
   /* Disable generation of the types-env.d.ts file. Defaults false */
   disableTypeScriptGeneration?: boolean | undefined;
   /**
-   * Add className to all React Native primitives. Defaults false
+   * Add className to all React Native primitives (and third-party shims such
+   * as `react-native-safe-area-context` and `react-native-svg`). Defaults false.
+   *
+   * Pass `"no-svg"` to keep the polyfill for `react-native` and
+   * `react-native-safe-area-context` while leaving `react-native-svg` imports
+   * untouched.
    *
    * On web, `Animated.View`, `Animated.Text` and `Animated.Image` only accept
    * className when this is enabled: the babel preset leaves react-native-web's
    * own files alone. Without it, wrap the component yourself, e.g.
    * `Animated.createAnimatedComponent(View)` or `styled(Animated.View)`.
    */
-  globalClassNamePolyfill?: boolean | undefined;
+  globalClassNamePolyfill?: GlobalClassNamePolyfill | undefined;
   hexColors?: boolean | undefined;
   /** How native builds print the compiler's warnings. Defaults "summary" */
   warnings?: WarningLevel | undefined;
@@ -88,6 +95,7 @@ export function withReactNativeCSS<
           context,
           moduleName,
           platform,
+          { includeSvg: globalClassNamePolyfill !== "no-svg" },
         );
 
         return resolved;
