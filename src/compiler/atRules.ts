@@ -6,7 +6,7 @@ import type {
   TokenOrValue,
 } from "lightningcss";
 
-import { toRNProperty } from "../utilities";
+import { toRNProperty } from "../utilities/property-names";
 import type { StyleRuleMapping } from "./compiler.types";
 import { splitByDelimiter } from "./split-by-delimiter";
 import type { StylesheetBuilder } from "./stylesheet";

@@ -11,6 +11,7 @@ import {
 import type { StyleDescriptor } from "react-native-css/compiler";
 
 import type { ReducedMotionPreference } from "../runtime.types";
+import { VAR_SYMBOL } from "../utilities/var-symbol";
 
 export type Effect = {
   observers: Set<Observable<any, any>>;
@@ -346,7 +347,7 @@ export function weakFamily<Key extends WeakKey, Args = undefined, Result = Key>(
 
 /********************************* Variables **********************************/
 
-export const VAR_SYMBOL = Symbol.for("react-native-css.var");
+export { VAR_SYMBOL };
 export type VariableContextValue = Record<string, StyleDescriptor> & {
   [VAR_SYMBOL]: true;
 };

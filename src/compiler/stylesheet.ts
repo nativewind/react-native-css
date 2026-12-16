@@ -1,11 +1,8 @@
 import type { SelectorList } from "lightningcss";
 
-import {
-  isStyleDescriptorArray,
-  Specificity,
-  specificityCompareFn,
-  toRNProperty,
-} from "../utilities";
+import { toRNProperty } from "../utilities/property-names";
+import { Specificity, specificityCompareFn } from "../utilities/specificity";
+import { isStyleDescriptorArray } from "../utilities/style-descriptor";
 import type {
   AnimationKeyframes,
   AnimationRecord,

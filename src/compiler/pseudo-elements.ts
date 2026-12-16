@@ -1,4 +1,4 @@
-import { isStyleFunction } from "../utilities";
+import { isStyleFunction } from "../utilities/style-descriptor";
 import type { StyleDeclaration, StyleRule } from "./compiler.types";
 
 export function modifyRuleForSelection(rule: StyleRule): StyleRule | undefined {
