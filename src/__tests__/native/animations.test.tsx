@@ -622,6 +622,26 @@ describe("animation shorthand via CSS variables (#525, #530)", () => {
     });
   });
 
+  test("a time variable read through another variable stays a duration after transition-duration reads it", () => {
+    registerCSS(
+      `${keyframes}
+      .motion {
+        --d: 1s;
+        --e: var(--d);
+        transition-duration: var(--e);
+        animation: slide-in var(--e);
+      }`,
+      { inlineVariables: false },
+    );
+    render(<View testID={testID} className="motion" />);
+    expect(style()).toMatchObject({
+      transitionDuration: 1000,
+      animationName: horizontal,
+      animationDuration: 1000,
+      animationIterationCount: 1,
+    });
+  });
+
   test.each([
     ["unresolved var in shorthand", "animation: var(--missing) 1s linear;"],
     ["negative duration", "--a: slide-in -1s; animation: var(--a);"],

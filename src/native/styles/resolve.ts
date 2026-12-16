@@ -67,6 +67,8 @@ export type ResolveValueOptions = {
   calculateProps?: typeof calculateProps;
   /** Keep CSS <time> tokens distinct from unitless <number> tokens while parsing shorthands */
   preserveTime?: boolean;
+  /** A <time> token was resolved while resolving this value */
+  timeResolved?: boolean;
 };
 
 export function resolveValue(

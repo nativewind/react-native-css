@@ -55,11 +55,10 @@ export function varResolver(
   variableHistory.add(name);
 
   try {
-    const ownInline = inlineVariables?.[name] as StyleDescriptor;
-    let value = resolve(ownInline);
+    let value = resolve(inlineVariables?.[name] as StyleDescriptor);
     if (variableCycles.has(name)) return resolve(fallback);
     if (value !== undefined) {
-      cacheInlineVariable(options, name, ownInline, value);
+      cacheInlineVariable(options, name, value);
 
       return value;
     }
@@ -85,11 +84,10 @@ export function varResolver(
     // A universal selector declares the variable on this element. It has lower
     // specificity than the element's class declarations, but beats inheritance.
     if (!inheritsExplicitly) {
-      const universalValue = get(universalVariables(name));
-      value = resolve(universalValue);
+      value = resolve(get(universalVariables(name)));
       if (variableCycles.has(name)) return resolve(fallback);
       if (value !== undefined) {
-        cacheInlineVariable(options, name, universalValue, value);
+        cacheInlineVariable(options, name, value);
         return value;
       }
     }
@@ -140,18 +138,17 @@ export function varResolver(
         );
         if (variableCycles.has(name)) return resolve(fallback);
         if (value !== undefined) {
-          cacheInlineVariable(options, name, rootValue, value);
+          cacheInlineVariable(options, name, value);
           return value;
         }
       }
     }
 
     // A registered initial value applies only where no declaration reaches the element
-    const initialValue = get(registeredInitialValues(name));
-    value = resolve(initialValue);
+    value = resolve(get(registeredInitialValues(name)));
     if (variableCycles.has(name)) return resolve(fallback);
     if (value !== undefined) {
-      cacheInlineVariable(options, name, initialValue, value);
+      cacheInlineVariable(options, name, value);
       return value;
     }
 
@@ -161,16 +158,13 @@ export function varResolver(
   }
 }
 
+// A value resolved from a <time> is a bare number outside the animation shorthand, which reads a bare number as an iteration count, so neither form is cached
 function cacheInlineVariable(
   options: ResolveValueOptions,
   name: string,
-  raw: unknown,
   value: unknown,
 ) {
-  if (
-    options.preserveTime ||
-    (Array.isArray(raw) && raw[1] === "time" && isStyleFunction(raw))
-  ) {
+  if (options.preserveTime || options.timeResolved) {
     return;
   }
   options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };

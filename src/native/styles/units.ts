@@ -83,6 +83,7 @@ export const time: StyleFunctionResolver = (resolve, func, _get, options) => {
     return;
   }
 
+  options.timeResolved = true;
   return options.preserveTime ? { [TimeSymbol]: ms } : ms;
 };
 
