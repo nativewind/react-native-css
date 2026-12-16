@@ -16,6 +16,7 @@ import { type Getter, type VariableContextValue } from "../reactivity";
 import type { calculateProps } from "./calculate-props";
 import { transformKeys } from "./defaults";
 import * as functions from "./functions";
+import { gradient } from "./functions/gradient";
 import { lineHeight } from "./line-height";
 import { scaleFactor } from "./scale-factor";
 import * as shorthands from "./shorthands";
@@ -45,6 +46,8 @@ export type StyleResolver = (
 const functionResolvers = {
   ...shorthands,
   ...functions,
+  "linear-gradient": gradient,
+  "radial-gradient": gradient,
   lineHeight,
   em,
   rem,
@@ -143,14 +146,9 @@ export function resolveValue(
         if (args === undefined) {
           return;
         } else if (Array.isArray(args)) {
-          let joinedArgs = isCommaList(args)
+          const joinedArgs = isCommaList(args)
             ? args.map((item: readonly unknown[]) => item.join(" ")).join(", ")
             : args.join(" ");
-
-          if (name === "radial-gradient") {
-            // Nativewind / Tailwind CSS hack which can force the 'in oklab' color space
-            joinedArgs = joinedArgs.replace("in oklab, ", "");
-          }
 
           value = `${name}(${joinedArgs})`;
         } else {

@@ -1,5 +1,10 @@
 import { renderCurrentTest, renderSimple } from "./_tailwind";
 
+const processBackgroundImage =
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require("react-native/Libraries/StyleSheet/processBackgroundImage")
+    .default as (value: unknown) => unknown[];
+
 describe("Backgrounds - Background Attachment", () => {
   test("bg-fixed", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
@@ -206,7 +211,7 @@ describe("Backgrounds - Background Image", () => {
       props: {
         style: {
           experimental_backgroundImage:
-            "linear-gradient(to top in oklab, #fb2c36 0%, #2b7fff 100%)",
+            "linear-gradient(to top, #fb2c36 0%, #2b7fff 100%)",
         },
       },
     });
@@ -220,7 +225,7 @@ describe("Backgrounds - Background Image", () => {
       props: {
         style: {
           experimental_backgroundImage:
-            "linear-gradient(to top right in oklab, #fb2c36 0%, #2b7fff 100%)",
+            "linear-gradient(to top right, #fb2c36 0%, #2b7fff 100%)",
         },
       },
     });
@@ -234,7 +239,7 @@ describe("Backgrounds - Background Image", () => {
       props: {
         style: {
           experimental_backgroundImage:
-            "linear-gradient(to right in oklab, #fb2c36 0%, #2b7fff 100%)",
+            "linear-gradient(to right, #fb2c36 0%, #2b7fff 100%)",
         },
       },
     });
@@ -248,7 +253,7 @@ describe("Backgrounds - Background Image", () => {
       props: {
         style: {
           experimental_backgroundImage:
-            "linear-gradient(to bottom right in oklab, #fb2c36 0%, #2b7fff 100%)",
+            "linear-gradient(to bottom right, #fb2c36 0%, #2b7fff 100%)",
         },
       },
     });
@@ -262,7 +267,7 @@ describe("Backgrounds - Background Image", () => {
       props: {
         style: {
           experimental_backgroundImage:
-            "linear-gradient(to bottom in oklab, #fb2c36 0%, #2b7fff 100%)",
+            "linear-gradient(to bottom, #fb2c36 0%, #2b7fff 100%)",
         },
       },
     });
@@ -276,7 +281,7 @@ describe("Backgrounds - Background Image", () => {
       props: {
         style: {
           experimental_backgroundImage:
-            "linear-gradient(to bottom left in oklab, #fb2c36 0%, #2b7fff 100%)",
+            "linear-gradient(to bottom left, #fb2c36 0%, #2b7fff 100%)",
         },
       },
     });
@@ -290,7 +295,7 @@ describe("Backgrounds - Background Image", () => {
       props: {
         style: {
           experimental_backgroundImage:
-            "linear-gradient(to left in oklab, #fb2c36 0%, #2b7fff 100%)",
+            "linear-gradient(to left, #fb2c36 0%, #2b7fff 100%)",
         },
       },
     });
@@ -304,10 +309,81 @@ describe("Backgrounds - Background Image", () => {
       props: {
         style: {
           experimental_backgroundImage:
-            "linear-gradient(to top left in oklab, #fb2c36 0%, #2b7fff 100%)",
+            "linear-gradient(to top left, #fb2c36 0%, #2b7fff 100%)",
         },
       },
     });
+  });
+  test.each([
+    [
+      "bg-linear-to-r from-red-500 to-blue-500",
+      "linear-gradient(to right, #fb2c36 0%, #2b7fff 100%)",
+    ],
+    [
+      "bg-linear-to-r/oklch from-red-500 to-blue-500",
+      "linear-gradient(to right, #fb2c36 0%, #2b7fff 100%)",
+    ],
+    [
+      "bg-linear-to-r/srgb from-red-500 to-blue-500",
+      "linear-gradient(to right, #fb2c36 0%, #2b7fff 100%)",
+    ],
+    [
+      "bg-linear-to-r/hsl from-red-500 to-blue-500",
+      "linear-gradient(to right, #fb2c36 0%, #2b7fff 100%)",
+    ],
+    [
+      "bg-linear-to-r/longer from-red-500 to-blue-500",
+      "linear-gradient(to right, #fb2c36 0%, #2b7fff 100%)",
+    ],
+    [
+      "bg-linear-45 from-red-500 to-blue-500",
+      "linear-gradient(45deg, #fb2c36 0%, #2b7fff 100%)",
+    ],
+    [
+      "bg-radial from-red-500 to-blue-500",
+      "radial-gradient(#fb2c36 0%, #2b7fff 100%)",
+    ],
+    [
+      "bg-radial/oklch from-red-500 to-blue-500",
+      "radial-gradient(#fb2c36 0%, #2b7fff 100%)",
+    ],
+    [
+      "bg-radial/srgb from-red-500 to-blue-500",
+      "radial-gradient(#fb2c36 0%, #2b7fff 100%)",
+    ],
+    [
+      "bg-radial/hsl from-red-500 to-blue-500",
+      "radial-gradient(#fb2c36 0%, #2b7fff 100%)",
+    ],
+    [
+      "bg-radial/longer from-red-500 to-blue-500",
+      "radial-gradient(#fb2c36 0%, #2b7fff 100%)",
+    ],
+    [
+      "bg-radial-[at_25%_25%] from-red-500 to-blue-500",
+      "radial-gradient(at 25% 25%, #fb2c36 0%, #2b7fff 100%)",
+    ],
+    [
+      "bg-radial-[circle_at_center] from-red-500 to-blue-500",
+      "radial-gradient(circle at center, #fb2c36 0%, #2b7fff 100%)",
+    ],
+  ])("%s", async (className, expected) => {
+    const result = await renderSimple({
+      className,
+    });
+    expect(result).toStrictEqual({
+      props: {
+        style: {
+          experimental_backgroundImage: expected,
+        },
+      },
+    });
+    expect(
+      processBackgroundImage(
+        (result.props.style as { experimental_backgroundImage: string })
+          .experimental_backgroundImage,
+      ),
+    ).toHaveLength(1);
   });
 });
 
