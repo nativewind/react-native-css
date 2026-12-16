@@ -101,9 +101,12 @@ function wrapSvgComponent<T extends ReactComponent>(
   return copyComponentProperties(
     BaseComponent,
     (props: ComponentPropsWithRef<T> & { className?: string | undefined }) => {
+      // Bypass only when `className` is absent, not merely undefined: JSX such as
+      // `className={active ? "x" : undefined}` always passes the key, so the
+      // element type stays the same and toggling never remounts the subtree.
       const style = (props as Props)?.style as unknown;
       if (
-        props.className === undefined &&
+        !("className" in props) &&
         (style === undefined || !hasSymbolStyle(style))
       ) {
         return createElement(BaseComponent, props);

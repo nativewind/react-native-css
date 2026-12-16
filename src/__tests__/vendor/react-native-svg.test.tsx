@@ -1,7 +1,7 @@
 import React from "react";
 import { Animated, processColor, StyleSheet } from "react-native";
 
-import { render, screen } from "@testing-library/react-native";
+import { act, render, screen } from "@testing-library/react-native";
 import { styled, vars } from "react-native-css";
 import { copyComponentProperties } from "react-native-css/components/copyComponentProperties";
 import DefaultSvg, {
@@ -495,6 +495,66 @@ describe("react-native-svg shim", () => {
         solidBrush(expectedColor),
       );
     }
+  });
+
+  test("toggling className between a class and undefined keeps the element and its children mounted", () => {
+    registerCSS(`.faded { opacity: 0.5; }`);
+    let mounts = 0;
+    let setCount: ((n: number) => void) | undefined;
+    function Counter() {
+      const [count, set] = React.useState(0);
+      setCount = set;
+      React.useEffect(() => {
+        mounts++;
+      }, []);
+      return <Circle testID={`count-${count}`} r={count} />;
+    }
+    const svgRef = React.createRef<OriginalSvg>();
+
+    render(
+      <Svg ref={svgRef} className={undefined}>
+        <Counter />
+      </Svg>,
+    );
+    const firstInstance = svgRef.current;
+    act(() => {
+      setCount?.(5);
+    });
+
+    for (const className of ["faded", undefined]) {
+      screen.rerender(
+        <Svg ref={svgRef} className={className}>
+          <Counter />
+        </Svg>,
+      );
+      expect(screen.getByTestId("count-5")).toBeTruthy();
+      expect(svgRef.current).toBe(firstInstance);
+    }
+    expect(mounts).toBe(1);
+  });
+
+  test("skips the styled wrapper only when the className key is absent", () => {
+    registerCSS(`.faded { opacity: 0.5; }`);
+    const styledWrappers = () =>
+      screen.UNSAFE_root.findAll(
+        (node) =>
+          typeof node.type === "function" &&
+          node.type.name === "StyledSvgComponent",
+      ).length;
+
+    render(
+      <Svg>
+        <Circle r={1} />
+      </Svg>,
+    );
+    expect(styledWrappers()).toBe(0);
+
+    screen.rerender(
+      <Svg className={undefined}>
+        <Circle r={1} className={undefined} />
+      </Svg>,
+    );
+    expect(styledWrappers()).toBe(2);
   });
 
   test("still enters styled path when vars() is passed in style without className", () => {
