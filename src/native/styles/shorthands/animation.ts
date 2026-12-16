@@ -77,7 +77,8 @@ export const animation: StyleFunctionResolver = (
       continue;
     }
 
-    if (isEasingObject(token)) {
+    // A Reanimated easing from cubic-bezier() or steps()
+    if (typeof token === "object" && token !== null) {
       if (timingFunction !== undefined) {
         return undefined;
       }
@@ -197,14 +198,6 @@ function resolveTokens(
   }
 
   return tokens.length > 0 ? tokens : undefined;
-}
-
-function isEasingObject(token: unknown): boolean {
-  return (
-    typeof token === "object" &&
-    token !== null &&
-    typeof (token as { normalize?: unknown }).normalize === "function"
-  );
 }
 
 function resolveKeyframes(
