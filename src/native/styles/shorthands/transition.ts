@@ -1,9 +1,9 @@
 import type { StyleDescriptor } from "react-native-css/compiler";
 import {
+  expandTransitionProperties,
   isStyleDescriptorArray,
   isStyleFunction,
   timingFunctionValue,
-  transitionStyleKey,
 } from "react-native-css/utilities";
 
 import { ShortHandSymbol } from "../constants";
@@ -15,7 +15,6 @@ import {
   keywordListResolver,
   readEasing,
   readItems,
-  readListItems,
   readTime,
   timeListResolver,
 } from "./_lists";
@@ -251,11 +250,15 @@ export const transition: StyleFunctionResolver = (
     return;
   }
 
-  const timingFunctions = transitions.map((single) => single.timingFunction);
+  // The keys the compiler writes for the same names, each timing taken from its entry
+  const { properties: keys, sourceIndices } = expandTransitionProperties(
+    properties.map((property) => property.toLowerCase()),
+  );
+  const aligned = sourceIndices.map((index) => transitions[index]);
   const behaviors = transitions.some((single) => single.behavior)
     ? {
-        transitionBehavior: transitions.map(
-          (single) => single.behavior ?? "normal",
+        transitionBehavior: aligned.map(
+          (single) => single?.behavior ?? "normal",
         ),
       }
     : {};
@@ -263,27 +266,13 @@ export const transition: StyleFunctionResolver = (
   return {
     [ShortHandSymbol]: true,
     ...behaviors,
-    transitionProperty: properties.map((property) =>
-      transitionStyleKey(property),
+    transitionProperty: keys,
+    transitionDuration: aligned.map((single) => single?.duration ?? 0),
+    transitionDelay: aligned.map((single) => single?.delay ?? 0),
+    transitionTimingFunction: timingFunctionValue(
+      aligned.map((single) => single?.timingFunction ?? "ease"),
     ),
-    transitionDuration: transitions.map((single) => single.duration),
-    transitionDelay: transitions.map((single) => single.delay),
-    transitionTimingFunction: timingFunctionValue(timingFunctions),
   };
-};
-
-/** `transition-property` held in a variable, naming the style keys a written one names. */
-export const transitionProperty: StyleFunctionResolver = (
-  resolveValue,
-  styleFunction,
-) => {
-  const names = readListItems(styleFunction[2], resolveValue);
-
-  if (names === undefined || !isTransitionPropertyList(names)) {
-    return;
-  }
-
-  return names.map((name) => transitionStyleKey(name));
 };
 
 export const transitionDuration = timeListResolver(false);

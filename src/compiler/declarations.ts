@@ -39,7 +39,7 @@ import type {
 } from "lightningcss";
 
 import { round } from "../utilities/numbers";
-import { propertyRename, toRNProperty } from "../utilities/property-names";
+import { toRNProperty } from "../utilities/property-names";
 import { isStyleFunction } from "../utilities/style-descriptor";
 import { NO_TEXT_SHADOW } from "../utilities/text-shadow";
 import {
@@ -72,6 +72,24 @@ type Parser<T extends Declaration["property"] = Declaration["property"]> = (
   propertyName: string,
   // eslint-disable-next-line @typescript-eslint/no-invalid-void-type
 ) => StyleDescriptor | void;
+
+const propertyRename: Record<string, string> = {
+  "background-image": "experimental_backgroundImage",
+  // React Native has no border-inline-* props, but ships the equivalent
+  // RTL-aware border-start-* / border-end-* props
+  "border-inline-end-color": "border-end-color",
+  "border-inline-end-width": "border-end-width",
+  "border-inline-start-color": "border-start-color",
+  "border-inline-start-width": "border-start-width",
+  "border-block-start-width": "border-top-width",
+  "border-block-end-width": "border-bottom-width",
+  "font-variant-caps": "font-variant",
+  // React Native maps paddingBlock/paddingInline to the same Yoga edges as
+  // paddingVertical/paddingHorizontal, but Android's TextInput only sees the
+  // latter and otherwise keeps its theme padding
+  "padding-block": "padding-vertical",
+  "padding-inline": "padding-horizontal",
+};
 
 // React Native only supports a uniform borderStyle, so per-side border
 // styles have no native equivalent and are dropped. "solid" is dropped

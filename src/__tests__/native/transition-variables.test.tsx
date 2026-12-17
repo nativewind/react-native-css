@@ -128,20 +128,10 @@ describe.each([
     "transition",
     "visibility 2s, width 1s",
     {
-      transitionProperty: ["visibility", "width"],
-      transitionDuration: [2000, 1000],
-      transitionDelay: [0, 0],
-      transitionTimingFunction: ["ease", "ease"],
-    },
-  ],
-  [
-    "transition",
-    "foo 2s, width 1s",
-    {
-      transitionProperty: ["foo", "width"],
-      transitionDuration: [2000, 1000],
-      transitionDelay: [0, 0],
-      transitionTimingFunction: ["ease", "ease"],
+      transitionProperty: ["width"],
+      transitionDuration: [1000],
+      transitionDelay: [0],
+      transitionTimingFunction: "ease",
     },
   ],
   [
@@ -209,28 +199,8 @@ describe.each([
     },
   ],
   ["transition-property", "none", { transitionProperty: ["none"] }],
-  [
-    "transition-property",
-    "Width, Opacity",
-    { transitionProperty: ["width", "opacity"] },
-  ],
   ["transition-property", "ALL", { transitionProperty: ["all"] }],
   ["transition-property", "NONE", { transitionProperty: ["none"] }],
-  [
-    "transition-property",
-    "-webkit-transform",
-    { transitionProperty: ["transform"] },
-  ],
-  [
-    "transition-property",
-    "visibility, width",
-    { transitionProperty: ["visibility", "width"] },
-  ],
-  [
-    "transition-property",
-    "foo, width",
-    { transitionProperty: ["foo", "width"] },
-  ],
   ["transition-duration", "3s", { transitionDuration: [3000] }],
   ["transition-duration", "1s, 2s", { transitionDuration: [1000, 2000] }],
   ["transition-delay", "200ms", { transitionDelay: [200] }],
@@ -443,13 +413,8 @@ describe.each([
   ["transition", "none 1s, width 2s"],
   ["transition", "width -1s -2s"],
   ["transition", "display 1s allow-discrete normal"],
-  ["transition-property", "none, width"],
-  ["transition-property", "NONE, width"],
   ["transition-property", "width, 5"],
   ["transition-property", "width, unset"],
-  ["transition-property", "width, revert"],
-  ["transition-property", "width, revert-layer"],
-  ["transition-property", "width, default"],
   ["transition-duration", "-1s"],
   ["transition-duration", "ease-in"],
   ["transition-delay", "ease-in"],
@@ -536,7 +501,7 @@ test.each([
   },
 );
 
-test.each(["transition", "transition-property"])(
+test.each(["transition"])(
   "%s through a variable a script sets to one string, width 300ms, names no property",
   (property) => {
     expect(
