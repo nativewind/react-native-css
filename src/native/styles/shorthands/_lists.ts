@@ -2,7 +2,6 @@ import type { StyleDescriptor } from "react-native-css/compiler";
 import {
   commaListItems,
   isCommaList,
-  isStyleDescriptorArray,
   round,
   timingFunctionValue,
 } from "react-native-css/utilities";
@@ -19,7 +18,7 @@ const EASING_KEYWORDS: ReadonlySet<string> = new Set([
   "step-end",
 ]);
 
-export function isEasingKeyword(token: string): boolean {
+function isEasingKeyword(token: string): boolean {
   return EASING_KEYWORDS.has(token.toLowerCase());
 }
 
@@ -34,28 +33,6 @@ export function readEasing(token: unknown): unknown {
     typeof (token as { readonly normalize?: unknown }).normalize === "function"
     ? token
     : undefined;
-}
-
-/**
- * A comma list a variable holds, item by item: one item arrives bare, and a list
- * that also holds a list variable, `var(--a), 2s`, arrives with that list nested.
- */
-export function readItems(value: unknown): readonly unknown[] {
-  return Array.isArray(value) ? value.flat(Infinity) : [value];
-}
-
-/**
- * Whether a declaration's arguments keep their comma groups: the compiler writes a
- * group of several tokens as a list and a group of one bare, so a list holding a
- * list is a list of groups.
- */
-export function isGroupList(
-  descriptor: StyleDescriptor,
-): descriptor is StyleDescriptor[] {
-  return (
-    isStyleDescriptorArray(descriptor) &&
-    descriptor.some((group) => isStyleDescriptorArray(group))
-  );
 }
 
 /** A `#` list longhand's items, or nothing when one of its comma groups holds several tokens. */
