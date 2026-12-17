@@ -807,7 +807,7 @@ function parseFont(
 
 type TransformFunction = Extract<
   StyleFunction,
-  [Record<never, never>, string, StyleDescriptor]
+  [unknown, string, StyleDescriptor]
 >;
 
 // An argument React Native has no equivalent for leaves the declaration invalid there, and an invalid declaration is ignored (CSS 2.2 §4.2)
@@ -2939,7 +2939,7 @@ export function parseEnv(
             value.name.value,
           );
 
-          return fallback
+          return fallback !== undefined
             ? [{}, "var", [`react-native-css-${value.name.value}`, fallback], 1]
             : [{}, "var", [`react-native-css-${value.name.value}`], 1];
         }

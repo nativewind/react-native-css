@@ -20,6 +20,10 @@ const tests = [
   ["background-color: hsl(120 100% 50% / var(--a));", [{ d: [[[{}, "rgba", [[0], [255], [0], [[{}, "var", "a", 1]]]], "backgroundColor", 1]], dv: 1, s: [1, 1] }]],
   ["background-color: hsl(-600 100% 50% / var(--a));", [{ d: [[[{}, "rgba", [[0], [255], [0], [[{}, "var", "a", 1]]]], "backgroundColor", 1]], dv: 1, s: [1, 1] }]],
   ["background-color: hsl(1e7 100% 50% / var(--a));", [{ d: [[[{}, "rgba", [[170], [0], [255], [[{}, "var", "a", 1]]]], "backgroundColor", 1]], dv: 1, s: [1, 1] }]],
+  ["padding-top: env(safe-area-inset-top, 10px);", [{ d: [[[{}, "var", ["react-native-css-safe-area-inset-top", 10], 1], "paddingTop", 1]], dv: 1, s: [1, 1] }]],
+  ["padding-top: env(safe-area-inset-top, 0px);", [{ d: [[[{}, "var", ["react-native-css-safe-area-inset-top", 0], 1], "paddingTop", 1]], dv: 1, s: [1, 1] }]],
+  ["padding-top: env(safe-area-inset-top, 0);", [{ d: [[[{}, "var", ["react-native-css-safe-area-inset-top", 0], 1], "paddingTop", 1]], dv: 1, s: [1, 1] }]],
+  ["padding-top: calc(env(safe-area-inset-top, 0px) + 16px);", [{ d: [[[{}, "calc", [[{}, "var", ["react-native-css-safe-area-inset-top", 0], 1], "+", 16]], "paddingTop", 1]], dv: 1, s: [1, 1] }]],
 ] as const;
 
 test.each(tests)("declarations for %s", (declarations, expected) => {

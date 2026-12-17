@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-deprecated */
 import { renderHook } from "@testing-library/react-native";
 
 import {

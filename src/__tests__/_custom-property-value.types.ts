@@ -41,10 +41,7 @@ export type Rejected = [
   // An object has no custom-property serialisation.
   Expect<Equal<Accepts<{ red: 1 }, CustomPropertyValue>, false>>,
   Expect<
-    Equal<
-      Accepts<[Record<never, never>, "var", ["other"]], CustomPropertyValue>,
-      false
-    >
+    Equal<Accepts<[object, "var", ["other"]], CustomPropertyValue>, false>
   >,
   Expect<
     Equal<
