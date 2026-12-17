@@ -1127,13 +1127,8 @@ export function parseUnparsedDeclaration(
         NO_TEXT_SHADOW.offsetY,
       );
       builder.addDescriptor("textShadowRadius", NO_TEXT_SHADOW.blurRadius);
-    } else if (
-      property === "animation" ||
-      property === "transition" ||
-      property === "transition-property"
-    ) {
-      // Read where the cascade puts it, so a later rule's longhand still wins
-      builder.addDescriptor(property, [{}, toRNProperty(property), args]);
+    } else if (property === "animation") {
+      builder.addDescriptor("animation", [{}, property, args]);
     } else {
       builder.addDescriptor(property, [
         {},

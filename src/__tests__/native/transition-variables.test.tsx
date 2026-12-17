@@ -381,3 +381,31 @@ test("a later written transition overrides the timing of an earlier one the runt
     transitionTimingFunction: "ease",
   });
 });
+
+// A held transition and a longhand from another rule, written or held, in either order: the later rule wins
+test.each([
+  [
+    ".a { --t: width 1s; transition: var(--t); } .b { transition-duration: 3s; }",
+    [3000],
+  ],
+  [
+    ".a { transition-duration: 3s; } .b { --t: width 1s; transition: var(--t); }",
+    [1000],
+  ],
+  [
+    ".a { --t: width 1s; transition: var(--t); } .b { --d: 3s; transition-duration: var(--d); }",
+    3000,
+  ],
+  [
+    ".a { --d: 3s; transition-duration: var(--d); } .b { --t: width 1s; transition: var(--t); }",
+    [1000],
+  ],
+])("%s", (css, transitionDuration) => {
+  registerCSS(css, { inlineVariables: false });
+  render(<View testID={testID} className="a b" />);
+
+  expect(renderedStyle()).toMatchObject({
+    transitionProperty: ["width"],
+    transitionDuration,
+  });
+});
