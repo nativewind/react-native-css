@@ -21,7 +21,7 @@ import { lineHeight } from "./line-height";
 import { scaleFactor } from "./scale-factor";
 import * as shorthands from "./shorthands";
 import { isTransformComponent } from "./transform-component";
-import { em, rem, vh, vw } from "./units";
+import { em, isCssTime, rem, TimeSymbol, vh, vw } from "./units";
 import { varResolver } from "./variables";
 
 export type SimpleResolveValue = (
@@ -43,8 +43,37 @@ export type StyleResolver = (
   options: ResolveValueOptions,
 ) => unknown;
 
+// 0 = normal (common path), 1 = preserveTime (animation shorthand), 2 = trackOnly (nested non-calc function inside animation)
+let timeMode = 0;
+let nestedTimeResolved = false;
+
+const resolveAnimation: StyleFunctionResolver = (
+  _resolve,
+  value,
+  get,
+  options,
+) => {
+  const prevInline = options.inlineVariables;
+  const animOptions: ResolveValueOptions = {
+    ...options,
+    inlineVariables: prevInline ? { ...prevInline } : undefined,
+  };
+  const resolveWithTime: SimpleResolveValue = (descriptor) => {
+    const prevTimeMode = timeMode;
+    timeMode = 1;
+    try {
+      return resolveValue(descriptor, get, animOptions);
+    } finally {
+      timeMode = prevTimeMode;
+    }
+  };
+
+  return shorthands.animation(resolveWithTime, value, get, options);
+};
+
 const functionResolvers = {
   ...shorthands,
+  "animation": resolveAnimation,
   ...functions,
   "linear-gradient": gradient,
   "radial-gradient": gradient,
@@ -97,7 +126,29 @@ export function resolveValue(
     }
     case "object": {
       if (!Array.isArray(value)) {
+        if (timeMode === 2 && isCssTime(value)) {
+          nestedTimeResolved = true;
+          return value[TimeSymbol];
+        }
         return value;
+      }
+
+      // A <time>, [{}, "time", ms], skips the list check and the function dispatch, as Tailwind's transition utilities read one on every render
+      if (value[1] === "time") {
+        const head: unknown = value[0];
+        if (typeof head === "object" && head !== null && !Array.isArray(head)) {
+          const ms = value[2];
+          if (typeof ms !== "number") return;
+          if (timeMode === 0) {
+            return castToArray ? [ms] : ms;
+          }
+          if (timeMode === 2) {
+            nestedTimeResolved = true;
+            return castToArray ? [ms] : ms;
+          }
+          const time = { [TimeSymbol]: ms };
+          return castToArray ? [time] : time;
+        }
       }
 
       if (!isFunction && isStyleDescriptorArray(value)) {
@@ -119,12 +170,41 @@ export function resolveValue(
           throw new Error(`Unknown function: ${name}`);
         }
 
-        value = fn(
-          simpleResolve,
-          value as StyleFunction,
-          get,
-          options,
-        ) as StyleDescriptor;
+        if (timeMode === 1 && name !== "calc") {
+          // A function's arguments are plain numbers to it, and a <time> among them makes its result a <time>. calc() types its own operands
+          const prevNestedTimeResolved = nestedTimeResolved;
+          const prevInline = options.inlineVariables;
+          const nestedOptions: ResolveValueOptions = {
+            ...options,
+            inlineVariables: prevInline ? { ...prevInline } : undefined,
+          };
+          const nestedResolve: SimpleResolveValue = (descriptor) => {
+            return resolveValue(descriptor, get, nestedOptions);
+          };
+          timeMode = 2;
+          nestedTimeResolved = false;
+          try {
+            value = fn(
+              nestedResolve,
+              value as StyleFunction,
+              get,
+              nestedOptions,
+            ) as StyleDescriptor;
+            if (nestedTimeResolved && typeof value === "number") {
+              value = { [TimeSymbol]: value } as unknown as StyleDescriptor;
+            }
+          } finally {
+            timeMode = 1;
+            nestedTimeResolved = prevNestedTimeResolved;
+          }
+        } else {
+          value = fn(
+            simpleResolve,
+            value as StyleFunction,
+            get,
+            options,
+          ) as StyleDescriptor;
+        }
       } else if (transformKeys.has(name)) {
         // translate, rotate, scale, etc.
         const resolved = simpleResolve(value[2], castToArray);
@@ -202,7 +282,12 @@ function resolveList(
 
   if (!isCommaSeparated && list.length === 1) {
     // Fast path for a lone token: its list, if it resolves to one, is the value
-    const resolved: unknown = resolveValue(first, get, options, firstIsFunction);
+    const resolved: unknown = resolveValue(
+      first,
+      get,
+      options,
+      firstIsFunction,
+    );
     return Array.isArray(resolved)
       ? resolved
       : resolved === undefined

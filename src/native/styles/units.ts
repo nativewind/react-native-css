@@ -66,6 +66,16 @@ export const rem: StyleFunctionResolver = (resolve, func) => {
   return;
 };
 
+export const TimeSymbol = Symbol("react-native-css.time");
+
+export interface CssTime {
+  readonly [TimeSymbol]: number;
+}
+
+export function isCssTime(value: unknown): value is CssTime {
+  return typeof value === "object" && value !== null && TimeSymbol in value;
+}
+
 function round(number: number) {
   return Math.round((number + Number.EPSILON) * 100) / 100;
 }

@@ -1578,7 +1578,7 @@ export function parseUnparsed(
     case "env":
       return parseEnv(tokenOrValue.value, builder);
     case "time":
-      return parseTime(tokenOrValue.value);
+      return [{}, "time", parseTime(tokenOrValue.value)] as const;
     case "url":
     case "resolution":
     case "dashed-ident":
