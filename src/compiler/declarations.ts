@@ -133,6 +133,7 @@ const unparsedRuntimeParsing = new Set([
   "scale",
   "text-shadow",
   "transform",
+  "transition",
   "transition-property",
   "translate",
 ]);
