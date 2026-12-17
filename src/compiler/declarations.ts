@@ -232,7 +232,7 @@ const parsers: {
   "fill": parseSVGPaint,
   "filter": parseFilter,
   "flex": parseFlex,
-  "flex-basis": parseLengthPercentageDeclaration,
+  "flex-basis": parseLengthPercentageOrAutoDeclaration,
   "flex-direction": ({ value }) => value,
   "flex-flow": parseFlexFlow,
   "flex-grow": ({ value }) => value,
@@ -700,7 +700,7 @@ function parseFlex(
   builder.addDescriptor("flex-shrink", value.shrink);
   builder.addDescriptor(
     "flex-basis",
-    parseLengthPercentageOrAuto(value.basis, builder),
+    parseLengthPercentageOrAuto(value.basis, builder, { allowAuto: true }),
   );
 }
 
