@@ -1,7 +1,6 @@
 import {
   expandTransitionProperties,
   isCommaList,
-  timingFunctionValue,
 } from "react-native-css/utilities";
 
 import { ShortHandSymbol } from "../constants";
@@ -120,13 +119,17 @@ export const transition: StyleFunctionResolver = (
     expandTransitionProperties(properties);
   const aligned = sourceIndices.map((index) => transitions[index]);
 
+  const timingFunctions = aligned.map(
+    (single) => single?.timingFunction ?? "ease",
+  );
+
   return {
     [ShortHandSymbol]: true,
     transitionProperty: keys,
     transitionDuration: aligned.map((single) => single?.duration ?? 0),
     transitionDelay: aligned.map((single) => single?.delay ?? 0),
-    transitionTimingFunction: timingFunctionValue(
-      aligned.map((single) => single?.timingFunction ?? "ease"),
-    ),
+    // One easing alone, as the compiler writes a written one
+    transitionTimingFunction:
+      timingFunctions.length === 1 ? timingFunctions[0] : timingFunctions,
   };
 };
