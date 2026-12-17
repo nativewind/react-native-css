@@ -1,5 +1,7 @@
 import type { StyleDescriptor } from "react-native-css/compiler";
 import {
+  commaListItems,
+  isCommaList,
   isStyleDescriptorArray,
   round,
   timingFunctionValue,
@@ -61,9 +63,11 @@ export function readListItems(
   descriptor: StyleDescriptor,
   resolveValue: SimpleResolveValue,
 ): readonly unknown[] | undefined {
-  return isGroupList(descriptor)
-    ? undefined
-    : readItems(resolveValue(descriptor));
+  const resolved = resolveValue(descriptor);
+  const items = isCommaList(resolved) ? commaListItems(resolved) : [resolved];
+  return Array.isArray(items) && !items.some((item) => Array.isArray(item))
+    ? items
+    : undefined;
 }
 
 /** Every item read as the list's grammar reads it, or nothing when one is not an item, which makes the declaration invalid. */
