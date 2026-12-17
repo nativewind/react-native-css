@@ -1,10 +1,12 @@
+import type { StyleDescriptor } from "react-native-css/compiler";
 import {
   expandTransitionProperties,
   isCommaList,
+  isStyleDescriptorArray,
 } from "react-native-css/utilities";
 
 import { ShortHandSymbol } from "../constants";
-import type { StyleFunctionResolver } from "../resolve";
+import type { SimpleResolveValue, StyleFunctionResolver } from "../resolve";
 
 const EASING_KEYWORDS: ReadonlySet<string> = new Set([
   "linear",
@@ -94,11 +96,8 @@ export const transition: StyleFunctionResolver = (
   resolveValue,
   styleFunction,
 ) => {
-  // The resolver splices a variable's list into the declaration's comma groups
-  const resolved = resolveValue(styleFunction[2]);
-  const groups = isCommaList(resolved)
-    ? resolved
-    : [Array.isArray(resolved) ? resolved : [resolved]];
+  const groups = resolveGroups(styleFunction[2], resolveValue);
+  if (!groups) return;
 
   const transitions: SingleTransition[] = [];
   for (const group of groups) {
@@ -133,3 +132,47 @@ export const transition: StyleFunctionResolver = (
       timingFunctions.length === 1 ? timingFunctions[0] : timingFunctions,
   };
 };
+
+/**
+ * The declaration's comma groups, each token resolved on its own so that one
+ * resolving to nothing, such as an undefined variable, invalidates the whole
+ * declaration (resolving the list at once would drop it). A variable's comma
+ * list is spliced into the groups.
+ */
+function resolveGroups(
+  descriptor: StyleDescriptor,
+  resolveValue: SimpleResolveValue,
+): unknown[][] | undefined {
+  const entries = isStyleDescriptorArray(descriptor)
+    ? descriptor
+    : [descriptor];
+  const commaSeparated = isStyleDescriptorArray(entries[0]);
+  const groups: unknown[][] = [];
+  let group: unknown[] = [];
+
+  for (const entry of entries) {
+    for (const token of commaSeparated && isStyleDescriptorArray(entry)
+      ? entry
+      : [entry]) {
+      const resolved: unknown = resolveValue(token);
+      if (resolved === undefined) return;
+      const items = isCommaList(resolved)
+        ? resolved
+        : [Array.isArray(resolved) ? resolved : [resolved]];
+      for (let i = 0; i < items.length; i++) {
+        if (i > 0) {
+          groups.push(group);
+          group = [];
+        }
+        group.push(...(items[i] as unknown[]));
+      }
+    }
+    if (commaSeparated) {
+      groups.push(group);
+      group = [];
+    }
+  }
+  if (!commaSeparated) groups.push(group);
+
+  return groups.every((tokens) => tokens.length > 0) ? groups : undefined;
+}

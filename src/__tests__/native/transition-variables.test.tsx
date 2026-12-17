@@ -330,6 +330,21 @@ describe.each([
   });
 });
 
+describe.each([
+  "var(--missing) 1s",
+  "width var(--missing)",
+  "opacity 1s, var(--missing) 2s",
+])(
+  "transition over %s, reading a variable never declared, is invalid",
+  (value) => {
+    test.each(runtimeRoutes)("and writes no transition %s", (route) => {
+      expect(
+        renderOnRoute(route, "transition", value, value).style,
+      ).toStrictEqual({});
+    });
+  },
+);
+
 describe.each([["transition-property", "width foo, height"]])(
   "%s over %s, a comma group of several tokens, is invalid",
   (property, value) => {
