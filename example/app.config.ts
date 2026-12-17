@@ -12,12 +12,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ios: {
       bundleIdentifier: "dev.reactnativecss",
     },
+    buildCacheProvider:
+      process.env.CI || process.env.EAS_BUILD_CACHE_PROVIDER
+        ? "eas"
+        : undefined,
     experiments: {
       reactCompiler: false,
-      buildCacheProvider:
-        process.env.CI || process.env.EAS_BUILD_CACHE_PROVIDER
-          ? "eas"
-          : undefined,
     },
   };
 };

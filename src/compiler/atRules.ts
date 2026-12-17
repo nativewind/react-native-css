@@ -163,12 +163,12 @@ function nativeMappingAtRuleBlock(
   }
 
   // We can only map from a single property
-  if (!from || from.length !== 1 || !to) {
+  if (from?.length !== 1 || !to) {
     return mapping;
   }
 
   const fromToken = from[0];
-  if (!fromToken || fromToken.value.type !== "ident") {
+  if (fromToken?.value.type !== "ident") {
     return mapping;
   }
 

@@ -8,8 +8,6 @@ import type { JsTransformOptions } from "metro-transform-worker";
 
 import { transform } from "../../metro/metro-transformer";
 
-type TransformerConfig = Parameters<typeof transform>[0];
-
 jest.mock("@expo/metro-config", () => ({
   ...jest.requireActual<object>("@expo/metro-config"),
   unstable_transformerPath: require.resolve("./_expo-js-worker"),
@@ -22,7 +20,7 @@ test("a stylesheet is a wrapped module when Expo tree shaking is on", async () =
   const { transformer } = getDefaultConfig(PROJECT_ROOT);
 
   const result = await transform(
-    transformer as TransformerConfig,
+    transformer,
     PROJECT_ROOT,
     join(PROJECT_ROOT, "src", "tree-shaking.css"),
     Buffer.from(`.a { color: red; }`),

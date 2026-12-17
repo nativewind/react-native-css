@@ -71,11 +71,13 @@ export const colorScheme: ColorScheme = {
   get() {
     return Appearance.getColorScheme();
   },
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- the implementation of the deprecated member, which stays supported
   set(name) {
     Appearance.setColorScheme(
       name === "light" || name === "dark"
         ? name
-        : ("unspecified" as Parameters<typeof Appearance.setColorScheme>[0]),
+        : // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- react-native 0.81's default types have no "unspecified"
+          ("unspecified" as Parameters<typeof Appearance.setColorScheme>[0]),
     );
   },
 };
