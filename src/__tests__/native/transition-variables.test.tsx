@@ -356,28 +356,6 @@ function renderWithScriptVariables(
   return renderedStyle();
 }
 
-test.each([
-  [
-    "width var(--v)",
-    "300ms",
-    {
-      transitionProperty: ["width"],
-      transitionDuration: [300],
-      transitionDelay: [0],
-      transitionTimingFunction: "ease",
-    },
-  ],
-])(
-  "transition: %s through a variable a script sets to %s",
-  (reference, value, style) => {
-    expect(
-      renderWithScriptVariables(`.a { transition: ${reference}; }`, {
-        "--v": value,
-      }),
-    ).toStrictEqual(style);
-  },
-);
-
 test.each(["transition"])(
   "%s through a variable a script sets to one string, width 300ms, names no property",
   (property) => {

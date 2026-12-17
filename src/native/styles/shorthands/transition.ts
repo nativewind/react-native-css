@@ -1,7 +1,6 @@
 import {
   expandTransitionProperties,
   isCommaList,
-  round,
   timingFunctionValue,
 } from "react-native-css/utilities";
 
@@ -35,26 +34,6 @@ function readEasing(token: unknown): unknown {
     : undefined;
 }
 
-/** A time a script sets on a variable, `"300ms"` or `"0.3s"`, in milliseconds at the compiler's precision. */
-function readTimeText(text: string): number | undefined {
-  const time = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(ms|s)$/i.exec(
-    text.trim(),
-  );
-  const [, amount, unit] = time ?? [];
-  return amount === undefined
-    ? undefined
-    : round(Number(amount) * (unit?.toLowerCase() === "s" ? 1000 : 1));
-}
-
-/** A time in milliseconds, as the compiler writes one or a script sets one. */
-function readTime(token: unknown): number | undefined {
-  return typeof token === "string"
-    ? readTimeText(token)
-    : typeof token === "number"
-      ? token
-      : undefined;
-}
-
 /** An ident sequence (css-syntax-3), the shape a property name must have. */
 const IDENTIFIER = /^(?:--|-?[a-z_\u0080-\uffff])[\w\u0080-\uffff-]*$/i;
 
@@ -79,12 +58,11 @@ function readSingleTransition(
   let timingFunction: unknown;
 
   for (const token of tokens) {
-    const time = readTime(token);
-    if (time !== undefined) {
-      if (duration === undefined && time >= 0) {
-        duration = time;
+    if (typeof token === "number") {
+      if (duration === undefined && token >= 0) {
+        duration = token;
       } else if (delay === undefined) {
-        delay = time;
+        delay = token;
       } else {
         return;
       }

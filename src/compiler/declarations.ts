@@ -38,7 +38,6 @@ import type {
   UnresolvedColor,
 } from "lightningcss";
 
-import { round } from "../utilities/numbers";
 import { toRNProperty } from "../utilities/property-names";
 import { isStyleFunction } from "../utilities/style-descriptor";
 import { NO_TEXT_SHADOW } from "../utilities/text-shadow";
@@ -2907,6 +2906,10 @@ export function parseSVGPaint(
   }
 
   builder.addDescriptor(property, parsedValue);
+}
+
+export function round(number: number) {
+  return Math.round((number + Number.EPSILON) * 10000) / 10000;
 }
 
 export function parseDimensionPercentageFor_LengthValue(

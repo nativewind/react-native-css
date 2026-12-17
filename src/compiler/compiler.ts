@@ -13,7 +13,6 @@ import {
   type Warning,
 } from "lightningcss";
 
-import { round } from "../utilities/numbers";
 import {
   maybeMutateReactNativeOptions,
   parsePropAtRule,
@@ -33,6 +32,7 @@ import {
   parseDeclaration,
   parseLength,
   reduceParseUnparsed,
+  round,
 } from "./declarations";
 import { unparseIndividualTransform } from "./individual-transforms";
 import {
