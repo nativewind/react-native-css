@@ -112,11 +112,7 @@ test("a runtime write reaches a rule that reads the variable", () => {
   registerCSS(`.parent { --write-a: red; } .child { color: var(--write-a); }`);
 
   render(
-    <View
-      className="parent"
-      // eslint-disable-next-line @typescript-eslint/no-deprecated -- `vars` is the inline-style write this test is ABOUT: it is the only API that puts a variable on the element itself, which is what outranks a class declaration. `VariableContextProvider`, its replacement, supplies an ancestor scope and cannot express the case.
-      style={vars({ "--write-a": "blue" })}
-    >
+    <View className="parent" style={vars({ "--write-a": "blue" })}>
       <View testID={testID} className="child" />
     </View>,
   );
@@ -141,7 +137,6 @@ test.each<[string, string, CompilerOptions]>([
       <View
         testID={testID}
         className="a"
-        // eslint-disable-next-line @typescript-eslint/no-deprecated -- as above: the inline write is the subject.
         style={vars({ "--write-b": "blue" })}
       />,
     );

@@ -24,6 +24,7 @@ beforeEach(() => {
   resetVariableRegistries();
   dimensions.set(Dimensions.get("window"));
   Appearance.setColorScheme(
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- react-native 0.81's default types have no "unspecified"
     "unspecified" as Parameters<typeof Appearance.setColorScheme>[0],
   );
   colorScheme.set(null);

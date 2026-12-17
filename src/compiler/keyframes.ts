@@ -36,7 +36,7 @@ export function parseEasingFunctionList(
       case "steps":
         return [{}, "steps", [value.count, value.position?.type]] as const;
     }
-  }) as StyleDescriptor[];
+  });
 }
 
 export function parseEasingFunction(

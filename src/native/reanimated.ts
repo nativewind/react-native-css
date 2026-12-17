@@ -29,9 +29,6 @@ export const animatedComponentFamily = weakFamily(
       return component;
     }
 
-    // This public constructor remains supported for arbitrary components; only
-    // its FlatList-specific overload is deprecated by Reanimated.
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
     const createAnimatedComponent = reanimated.createAnimatedComponent as (
       component: ComponentType,
     ) => ComponentType;

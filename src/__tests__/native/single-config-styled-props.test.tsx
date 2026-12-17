@@ -34,7 +34,6 @@ test("single-config fast path strips className and preserves class styles over e
   });
 
   tree.rerender(
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
     <View testID="card" className="card" style={vars({ "--bg": "blue" })} />,
   );
   expect(screen.getByTestId("card").props.style).toStrictEqual({

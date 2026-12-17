@@ -65,7 +65,6 @@ test("vars() entering, changing, and leaving inline style triggers updateRules",
 
   // Plain -> vars()
   tree.rerender(
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
     <View testID="themed" className="themed" style={vars({ "--bg": "red" })} />,
   );
   expect(screen.getByTestId("themed").props.style).toStrictEqual({
@@ -77,7 +76,6 @@ test("vars() entering, changing, and leaving inline style triggers updateRules",
     <View
       testID="themed"
       className="themed"
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
       style={[{ marginTop: 4 }, vars({ "--bg": "blue" })]}
     />,
   );

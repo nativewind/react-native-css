@@ -218,7 +218,6 @@ test("inline vars() bypasses static plan without affecting sibling components sh
     <>
       <View testID="s0" className="box" />
       <View testID="s1" className="box" />
-      {/* eslint-disable-next-line @typescript-eslint/no-deprecated */}
       <View testID="override" className="box" style={vars({ "--bg": "red" })} />
       <View testID="s2" className="box" />
     </>,

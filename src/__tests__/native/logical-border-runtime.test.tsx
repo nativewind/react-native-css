@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-deprecated -- Exercise the existing vars input contract. */
 import { StyleSheet } from "react-native";
 
 import { render, screen } from "@testing-library/react-native";

@@ -392,11 +392,7 @@ function parseIsWhereComponents(
       const previous = selector[index - 1];
 
       // If the previous component is not a descendant combinator,
-      if (
-        !previous ||
-        previous.type !== "combinator" ||
-        previous.value !== "descendant"
-      ) {
+      if (previous?.type !== "combinator" || previous.value !== "descendant") {
         return null;
       }
 
@@ -614,7 +610,7 @@ function isRootVariableSelector([first, ...rest]: Selector) {
 }
 
 export function isUniversalSelector([first, second]: Selector) {
-  return first && first.type === "universal" && !second;
+  return first?.type === "universal" && !second;
 }
 
 const operatorMap: Record<AttrOperation["operator"], AttrSelectorOperator> = {
