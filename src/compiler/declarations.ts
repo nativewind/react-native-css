@@ -115,41 +115,28 @@ const inlineColorEdges = [
   "border-end-color",
 ] as const satisfies readonly [string, string];
 
-/** Where the runtime reads a value the compiler leaves unparsed: where the cascade puts it, or once every rule has applied. */
-type RuntimeReading = "in place" | "after every rule";
-
-const unparsedRuntimeParsing = new Map<string, RuntimeReading>([
-  ["animation", "in place"],
-  ["animation-delay", "in place"],
-  ["animation-direction", "in place"],
-  ["animation-duration", "in place"],
-  ["animation-fill-mode", "in place"],
-  ["animation-iteration-count", "in place"],
-  ["animation-name", "after every rule"],
-  ["animation-play-state", "in place"],
-  ["animation-timing-function", "in place"],
-  ["border", "after every rule"],
-  ["border-block", "after every rule"],
-  ["border-block-end", "after every rule"],
-  ["border-block-start", "after every rule"],
-  ["border-block-width", "after every rule"],
-  ["border-inline", "after every rule"],
-  ["border-inline-end", "after every rule"],
-  ["border-inline-start", "after every rule"],
-  ["border-inline-width", "after every rule"],
-  ["box-shadow", "after every rule"],
-  ["filter", "after every rule"],
-  ["line-height", "after every rule"],
-  ["rotate", "after every rule"],
-  ["scale", "after every rule"],
-  ["text-shadow", "after every rule"],
-  ["transform", "after every rule"],
-  ["transition", "in place"],
-  ["transition-delay", "in place"],
-  ["transition-duration", "in place"],
-  ["transition-property", "in place"],
-  ["transition-timing-function", "in place"],
-  ["translate", "after every rule"],
+const unparsedRuntimeParsing = new Set([
+  "animation",
+  "animation-name",
+  "border",
+  "border-block",
+  "border-block-end",
+  "border-block-start",
+  "border-block-width",
+  "border-inline",
+  "border-inline-end",
+  "border-inline-start",
+  "border-inline-width",
+  "box-shadow",
+  "filter",
+  "line-height",
+  "rotate",
+  "scale",
+  "text-shadow",
+  "transform",
+  "transition",
+  "transition-property",
+  "translate",
 ]);
 
 // css-transforms-2 §3: the translate and scale properties take an optional z, which the functions of the same name do not
@@ -1058,38 +1045,6 @@ function parseContainer(
   return;
 }
 
-/** A value the runtime reads, as the style function its resolver takes; one the compiler cannot read adds nothing. */
-function addRuntimeReading(
-  builder: StylesheetBuilder,
-  property: string,
-  value: StyleDescriptor,
-  reading: RuntimeReading,
-) {
-  if (value !== undefined) {
-    builder.addDescriptor(
-      property,
-      runtimeStyleFunction(
-        INDIVIDUAL_TRANSFORM_RESOLVERS.get(property) ?? toRNProperty(property),
-        value,
-        reading,
-      ),
-    );
-  }
-}
-
-function runtimeStyleFunction(
-  name: string,
-  value: StyleDescriptor,
-  reading: RuntimeReading,
-): StyleFunction {
-  switch (reading) {
-    case "in place":
-      return [{}, name, value];
-    case "after every rule":
-      return [{}, name, value, 1];
-  }
-}
-
 export function parseUnparsedDeclaration(
   declaration: Extract<Declaration, { property: "unparsed" }>,
   builder: StylesheetBuilder,
@@ -1161,9 +1116,7 @@ export function parseUnparsedDeclaration(
    */
   builder.descriptorProperties = [property];
 
-  const reading = unparsedRuntimeParsing.get(property);
-
-  if (reading !== undefined) {
+  if (unparsedRuntimeParsing.has(property)) {
     const args = parseUnparsed(declaration.value.value, builder, property);
 
     if (property === "text-shadow" && args === "none") {
@@ -1175,8 +1128,20 @@ export function parseUnparsedDeclaration(
         NO_TEXT_SHADOW.offsetY,
       );
       builder.addDescriptor("textShadowRadius", NO_TEXT_SHADOW.blurRadius);
+    } else if (
+      property === "animation" ||
+      property === "transition" ||
+      property === "transition-property"
+    ) {
+      // Read where the cascade puts it, so a later rule's longhand still wins
+      builder.addDescriptor(property, [{}, toRNProperty(property), args]);
     } else {
-      addRuntimeReading(builder, property, args, reading);
+      builder.addDescriptor(property, [
+        {},
+        INDIVIDUAL_TRANSFORM_RESOLVERS.get(property) ?? toRNProperty(property),
+        args,
+        1,
+      ]);
     }
   } else {
     const value = parseUnparsed(declaration.value.value, builder, property);

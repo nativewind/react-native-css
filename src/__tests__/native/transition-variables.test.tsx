@@ -18,7 +18,7 @@ jest.mock("../../native/reanimated", () => ({
   animatedComponentFamily: jest.fn((component: unknown) => component),
 }));
 
-const { cubicBezier, steps } = jest.requireActual<
+const { cubicBezier } = jest.requireActual<
   typeof import("react-native-reanimated")
 >("react-native-reanimated");
 const easeQuarter = cubicBezier(0.25, 0.5, 0.75, 1);
@@ -169,35 +169,6 @@ describe.each([
   ["transition-property", "none", { transitionProperty: ["none"] }],
   ["transition-property", "ALL", { transitionProperty: ["all"] }],
   ["transition-property", "NONE", { transitionProperty: ["none"] }],
-  ["transition-duration", "3s", { transitionDuration: [3000] }],
-  ["transition-duration", "1s, 2s", { transitionDuration: [1000, 2000] }],
-  ["transition-delay", "200ms", { transitionDelay: [200] }],
-  ["transition-delay", "-1s", { transitionDelay: [-1000] }],
-  [
-    "transition-timing-function",
-    "ease-in",
-    { transitionTimingFunction: "ease-in" },
-  ],
-  [
-    "transition-timing-function",
-    "EASE-IN",
-    { transitionTimingFunction: "ease-in" },
-  ],
-  [
-    "transition-timing-function",
-    "ease-in, linear",
-    { transitionTimingFunction: ["ease-in", "linear"] },
-  ],
-  [
-    "transition-timing-function",
-    "cubic-bezier(0.25, 0.5, 0.75, 1)",
-    { transitionTimingFunction: easeQuarter },
-  ],
-  [
-    "transition-timing-function",
-    "steps(4, end)",
-    { transitionTimingFunction: steps(4, "end") },
-  ],
 ])("%s: %s", (property, value, style) => {
   test.each(routes)(
     "%s reaches Reanimated with the written transition",
@@ -272,18 +243,6 @@ describe.each([
     "var(--v), height",
     { transitionProperty: ["width", "opacity", "height"] },
   ],
-  [
-    "transition-duration",
-    "1s, 3s",
-    "var(--v), 2s",
-    { transitionDuration: [1000, 3000, 2000] },
-  ],
-  [
-    "transition-timing-function",
-    "EASE-IN, linear",
-    "var(--v), ease-out",
-    { transitionTimingFunction: ["ease-in", "linear", "ease-out"] },
-  ],
 ])("%s: %s held in %s", (property, value, reference, style) => {
   test.each(variableRoutes)("%s reads as one list", (route) => {
     expect(renderOnRoute(route, property, value, reference)).toStrictEqual({
@@ -292,24 +251,6 @@ describe.each([
     });
   });
 });
-
-test.each(variableRoutes)(
-  "a list two variables deep reads as one list %s",
-  (route) => {
-    expect(
-      renderOnRoute(
-        route,
-        "transition-duration",
-        "var(--w), 3s",
-        "var(--v), 4s",
-        "--w: 1s, 2s;",
-      ),
-    ).toStrictEqual({
-      animated: true,
-      style: { transitionDuration: [1000, 2000, 3000, 4000] },
-    });
-  },
-);
 
 test.each(variableRoutes)(
   "a transition list holding a list variable keeps that list's transitions %s",
@@ -382,12 +323,6 @@ describe.each([
   ["transition", "width -1s -2s"],
   ["transition-property", "width, 5"],
   ["transition-property", "width, unset"],
-  ["transition-duration", "-1s"],
-  ["transition-duration", "ease-in"],
-  ["transition-delay", "ease-in"],
-  ["transition-timing-function", "1s"],
-  ["transition-timing-function", "ease-in, sideways"],
-  ["transition-timing-function", "rotate(45deg)"],
   ["transition", "width 1s rotate(45deg)"],
 ])("%s held in a variable over %s is invalid", (property, value) => {
   test.each(runtimeRoutes)("and writes no transition %s", (route) => {
@@ -395,11 +330,7 @@ describe.each([
   });
 });
 
-describe.each([
-  ["transition-property", "width foo, height"],
-  ["transition-duration", "1s 2s, 3s"],
-  ["transition-timing-function", "ease ease-in, linear"],
-])(
+describe.each([["transition-property", "width foo, height"]])(
   "%s over %s, a comma group of several tokens, is invalid",
   (property, value) => {
     test.each(declarationRoutes)("and writes no transition %s", (route) => {
@@ -424,25 +355,6 @@ function renderWithScriptVariables(
   );
   return renderedStyle();
 }
-
-test.each([
-  ["transition-duration", "300ms", { transitionDuration: [300] }],
-  ["transition-duration", "0.3s", { transitionDuration: [300] }],
-  ["transition-delay", "-150MS", { transitionDelay: [-150] }],
-  ["transition-duration", "2.01s", { transitionDuration: [2010] }],
-  ["animation-duration", "1s", { animationDuration: [1000] }],
-  ["transition-duration", "fast", {}],
-  ["transition-duration", "10.", {}],
-  ["transition-duration", "1ems", {}],
-  ["transition-duration", "3 s", {}],
-  ["transition-duration", "300", {}],
-])("%s through a variable a script sets to %s", (property, value, style) => {
-  expect(
-    renderWithScriptVariables(`.a { ${property}: var(--v); }`, {
-      "--v": value,
-    }),
-  ).toStrictEqual(style);
-});
 
 test.each([
   [
@@ -474,40 +386,6 @@ test.each(["transition"])(
         "--v": "width 300ms",
       }),
     ).toStrictEqual({});
-  },
-);
-
-test.each([
-  [
-    "transition-timing-function",
-    "ease-out",
-    "auto",
-    { transitionTimingFunction: "ease-out" },
-  ],
-  ["animation-delay", "1s", "auto", { animationDelay: [1000] }],
-  ["transition-duration", "1s", "1s 2s, 3s", { transitionDuration: [1000] }],
-])(
-  "a later %s that cannot be read leaves the earlier %s",
-  (property, earlier, later, style) => {
-    registerCSS(
-      `.base { ${property}: ${earlier}; } .x { ${property}: ${later}; }`,
-    );
-    render(<View testID={testID} className="base x" />);
-
-    expect(renderedStyle()).toStrictEqual(style);
-  },
-);
-
-test.each([
-  ["transition-timing-function", "auto"],
-  ["animation-delay", "auto"],
-])(
-  "%s: %s, which the compiler cannot read, writes nothing",
-  (property, value) => {
-    expect(renderOnRoute("written", property, value)).toStrictEqual({
-      animated: false,
-      style: {},
-    });
   },
 );
 

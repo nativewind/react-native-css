@@ -1,17 +1,59 @@
 import {
   expandTransitionProperties,
   isCommaList,
+  round,
   timingFunctionValue,
 } from "react-native-css/utilities";
 
 import { ShortHandSymbol } from "../constants";
 import type { StyleFunctionResolver } from "../resolve";
-import {
-  easingListResolver,
-  readEasing,
-  readTime,
-  timeListResolver,
-} from "./_lists";
+
+const EASING_KEYWORDS: ReadonlySet<string> = new Set([
+  "linear",
+  "ease",
+  "ease-in",
+  "ease-out",
+  "ease-in-out",
+  "step-start",
+  "step-end",
+]);
+
+function isEasingKeyword(token: string): boolean {
+  return EASING_KEYWORDS.has(token.toLowerCase());
+}
+
+/** An easing keyword in the case React Native reads, or a `cubic-bezier()` or `steps()` already resolved to Reanimated's easing object, which Reanimated knows by its `normalize`. */
+function readEasing(token: unknown): unknown {
+  if (typeof token === "string") {
+    return isEasingKeyword(token) ? token.toLowerCase() : undefined;
+  }
+
+  return typeof token === "object" &&
+    token !== null &&
+    typeof (token as { readonly normalize?: unknown }).normalize === "function"
+    ? token
+    : undefined;
+}
+
+/** A time a script sets on a variable, `"300ms"` or `"0.3s"`, in milliseconds at the compiler's precision. */
+function readTimeText(text: string): number | undefined {
+  const time = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(ms|s)$/i.exec(
+    text.trim(),
+  );
+  const [, amount, unit] = time ?? [];
+  return amount === undefined
+    ? undefined
+    : round(Number(amount) * (unit?.toLowerCase() === "s" ? 1000 : 1));
+}
+
+/** A time in milliseconds, as the compiler writes one or a script sets one. */
+function readTime(token: unknown): number | undefined {
+  return typeof token === "string"
+    ? readTimeText(token)
+    : typeof token === "number"
+      ? token
+      : undefined;
+}
 
 /** An ident sequence (css-syntax-3), the shape a property name must have. */
 const IDENTIFIER = /^(?:--|-?[a-z_\u0080-\uffff])[\w\u0080-\uffff-]*$/i;
@@ -110,9 +152,3 @@ export const transition: StyleFunctionResolver = (
     ),
   };
 };
-
-export const transitionDuration = timeListResolver(false);
-
-export const transitionDelay = timeListResolver(true);
-
-export const transitionTimingFunction = easingListResolver;

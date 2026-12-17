@@ -1,5 +1,4 @@
 export * from "./animation";
-export * from "./animation-longhands";
 export * from "./border";
 export * from "./logical-border-color";
 export * from "./logical-border-width";
