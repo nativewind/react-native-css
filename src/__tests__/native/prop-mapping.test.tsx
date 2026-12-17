@@ -54,6 +54,51 @@ describe.each([false, true])("prop mapping (optimized: %s)", (minify) => {
     });
     expect(screen.getByTestId("subject").props.style).toEqual({ opacity: 0.5 });
   });
+
+  // Tailwind leaves variants nested (`.ios\:x { @media ios { … } }`) until it optimizes
+  test.each([
+    ["@media (min-width: 0px)", "-rn-native-mapping: test"],
+    ["@media (min-width: 0px)", "-rn-native-mapping-width: test"],
+    [
+      "@supports (color: color-mix(in lab, red, red))",
+      "-rn-native-mapping: test",
+    ],
+  ])("%s { %s } nested in the rule", (condition, mapping) => {
+    const code = `.subject { opacity: 0.5; ${condition} { ${mapping}; width: 37px; } } .control { width: 29px; }`;
+    registerCSS(
+      transform({
+        filename: "test.css",
+        code: Buffer.from(code),
+        minify,
+      }).code.toString(),
+    );
+    render(
+      <>
+        <View testID="subject" className="subject" />
+        <View testID="control" className="control" />
+      </>,
+    );
+    expect(screen.getByTestId("subject").props).toMatchObject({ test: 37 });
+    expect(screen.getByTestId("subject").props.style).toEqual({ opacity: 0.5 });
+    expect(screen.getByTestId("control").props.style).toEqual({ width: 29 });
+  });
+
+  test("a nested block's mapping does not reach its sibling blocks", () => {
+    const code = `.subject {
+      @media (min-width: 0px) { -rn-native-mapping-width: test; width: 37px; }
+      @media all { height: 41px; }
+    }`;
+    registerCSS(
+      transform({
+        filename: "test.css",
+        code: Buffer.from(code),
+        minify,
+      }).code.toString(),
+    );
+    render(<View testID="subject" className="subject" />);
+    expect(screen.getByTestId("subject").props).toMatchObject({ test: 37 });
+    expect(screen.getByTestId("subject").props.style).toEqual({ height: 41 });
+  });
 });
 
 test("authored nativeMapping at rules remain supported", () => {
