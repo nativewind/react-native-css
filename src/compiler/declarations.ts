@@ -1256,14 +1256,6 @@ export function parseCustomDeclaration(
       property,
       parseUnparsed(declaration.value.value, builder, property),
     );
-  } else if (property === "transition-behavior") {
-    // lightningcss parses no transition-behavior (CSS Transitions 2 §2.5), so the runtime reads it
-    addRuntimeReading(
-      builder,
-      property,
-      parseUnparsed(declaration.value.value, builder, property),
-      "in place",
-    );
   } else if (property === "corner-shape") {
     parseCornerShape(declaration.value, builder);
   } else if (property === "mix-blend-mode") {

@@ -8,28 +8,20 @@ import { ShortHandSymbol } from "../constants";
 import type { StyleFunctionResolver } from "../resolve";
 import {
   easingListResolver,
-  keywordListResolver,
   readEasing,
   readTime,
   timeListResolver,
 } from "./_lists";
 
-/** `transition-behavior`'s keywords (CSS Transitions 2 §2.5), which `<single-transition>` takes beside the others. */
-const BEHAVIOR_KEYWORDS: ReadonlySet<string> = new Set([
-  "normal",
-  "allow-discrete",
-]);
-
 /** An ident sequence (css-syntax-3), the shape a property name must have. */
 const IDENTIFIER = /^(?:--|-?[a-z_\u0080-\uffff])[\w\u0080-\uffff-]*$/i;
 
-/** One `<single-transition>` (CSS Transitions 2 §2.6). */
+/** One `<single-transition>` (CSS Transitions 1 §2.5). */
 interface SingleTransition {
   readonly property: string;
   readonly duration: number;
   readonly delay: number;
   readonly timingFunction: unknown;
-  readonly behavior: string | undefined;
 }
 
 /**
@@ -43,7 +35,6 @@ function readSingleTransition(
   let duration: number | undefined;
   let delay: number | undefined;
   let timingFunction: unknown;
-  let behavior: string | undefined;
 
   for (const token of tokens) {
     const time = readTime(token);
@@ -67,14 +58,8 @@ function readSingleTransition(
 
     if (typeof token !== "string" || !IDENTIFIER.test(token)) return;
 
-    const keyword = token.toLowerCase();
-    if (BEHAVIOR_KEYWORDS.has(keyword)) {
-      if (behavior !== undefined) return;
-      behavior = keyword;
-    } else {
-      if (property !== undefined) return;
-      property = keyword;
-    }
+    if (property !== undefined) return;
+    property = token.toLowerCase();
   }
 
   return {
@@ -82,7 +67,6 @@ function readSingleTransition(
     duration: duration ?? 0,
     delay: delay ?? 0,
     timingFunction: timingFunction ?? "ease",
-    behavior,
   };
 }
 
@@ -115,17 +99,9 @@ export const transition: StyleFunctionResolver = (
   const { properties: keys, sourceIndices } =
     expandTransitionProperties(properties);
   const aligned = sourceIndices.map((index) => transitions[index]);
-  const behaviors = transitions.some((single) => single.behavior)
-    ? {
-        transitionBehavior: aligned.map(
-          (single) => single?.behavior ?? "normal",
-        ),
-      }
-    : {};
 
   return {
     [ShortHandSymbol]: true,
-    ...behaviors,
     transitionProperty: keys,
     transitionDuration: aligned.map((single) => single?.duration ?? 0),
     transitionDelay: aligned.map((single) => single?.delay ?? 0),
@@ -140,5 +116,3 @@ export const transitionDuration = timeListResolver(false);
 export const transitionDelay = timeListResolver(true);
 
 export const transitionTimingFunction = easingListResolver;
-
-export const transitionBehavior = keywordListResolver(BEHAVIOR_KEYWORDS);

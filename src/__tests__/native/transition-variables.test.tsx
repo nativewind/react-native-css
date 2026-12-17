@@ -136,28 +136,6 @@ describe.each([
   ],
   [
     "transition",
-    "display 1s allow-discrete",
-    {
-      transitionBehavior: ["allow-discrete"],
-      transitionProperty: ["display"],
-      transitionDuration: [1000],
-      transitionDelay: [0],
-      transitionTimingFunction: "ease",
-    },
-  ],
-  [
-    "transition",
-    "display 1s allow-discrete, width 2s",
-    {
-      transitionBehavior: ["allow-discrete", "normal"],
-      transitionProperty: ["display", "width"],
-      transitionDuration: [1000, 2000],
-      transitionDelay: [0, 0],
-      transitionTimingFunction: ["ease", "ease"],
-    },
-  ],
-  [
-    "transition",
     "1s, width 2s",
     {
       transitionProperty: ["all", "width"],
@@ -175,16 +153,6 @@ describe.each([
       transitionDelay: [0, 0],
       transitionTimingFunction: ["ease", "ease"],
     },
-  ],
-  [
-    "transition-behavior",
-    "allow-discrete",
-    { transitionBehavior: ["allow-discrete"] },
-  ],
-  [
-    "transition-behavior",
-    "normal, ALLOW-DISCRETE",
-    { transitionBehavior: ["normal", "allow-discrete"] },
   ],
   ["transition-property", "width", { transitionProperty: ["width"] }],
   [
@@ -412,7 +380,6 @@ describe.each([
   ["transition", "width 1s ease-in linear"],
   ["transition", "none 1s, width 2s"],
   ["transition", "width -1s -2s"],
-  ["transition", "display 1s allow-discrete normal"],
   ["transition-property", "width, 5"],
   ["transition-property", "width, unset"],
   ["transition-duration", "-1s"],
@@ -422,7 +389,6 @@ describe.each([
   ["transition-timing-function", "ease-in, sideways"],
   ["transition-timing-function", "rotate(45deg)"],
   ["transition", "width 1s rotate(45deg)"],
-  ["transition-behavior", "sideways"],
 ])("%s held in a variable over %s is invalid", (property, value) => {
   test.each(runtimeRoutes)("and writes no transition %s", (route) => {
     expect(renderOnRoute(route, property, value).style).toStrictEqual({});
@@ -433,7 +399,6 @@ describe.each([
   ["transition-property", "width foo, height"],
   ["transition-duration", "1s 2s, 3s"],
   ["transition-timing-function", "ease ease-in, linear"],
-  ["transition-behavior", "normal allow-discrete, normal"],
 ])(
   "%s over %s, a comma group of several tokens, is invalid",
   (property, value) => {
@@ -521,18 +486,6 @@ test.each([
   ],
   ["animation-delay", "1s", "auto", { animationDelay: [1000] }],
   ["transition-duration", "1s", "1s 2s, 3s", { transitionDuration: [1000] }],
-  [
-    "transition-behavior",
-    "allow-discrete",
-    "sideways",
-    { transitionBehavior: ["allow-discrete"] },
-  ],
-  [
-    "transition-behavior",
-    "allow-discrete",
-    "auto",
-    { transitionBehavior: ["allow-discrete"] },
-  ],
 ])(
   "a later %s that cannot be read leaves the earlier %s",
   (property, earlier, later, style) => {
@@ -548,7 +501,6 @@ test.each([
 test.each([
   ["transition-timing-function", "auto"],
   ["animation-delay", "auto"],
-  ["transition-behavior", "auto"],
 ])(
   "%s: %s, which the compiler cannot read, writes nothing",
   (property, value) => {
@@ -561,7 +513,8 @@ test.each([
 
 test("a later written transition overrides the timing of an earlier one the runtime reads", () => {
   registerCSS(
-    `.a { transition: display 1s allow-discrete; } .b { transition: display 2s; }`,
+    `.a { --t: display 1s; transition: var(--t); } .b { transition: display 2s; }`,
+    { inlineVariables: false },
   );
   render(<View testID={testID} className="a b" />);
 
@@ -572,18 +525,3 @@ test("a later written transition overrides the timing of an earlier one the runt
     transitionTimingFunction: "ease",
   });
 });
-
-test.each(["allow-discrete", "var(--b)"])(
-  "transition-behavior: %s after a transition in its rule holds",
-  (behavior) => {
-    registerCSS(
-      `.a { --b: allow-discrete; transition: width 1s; transition-behavior: ${behavior}; }`,
-      { inlineVariables: false },
-    );
-    render(<View testID={testID} className="a" />);
-
-    expect(renderedStyle().transitionBehavior).toStrictEqual([
-      "allow-discrete",
-    ]);
-  },
-);
