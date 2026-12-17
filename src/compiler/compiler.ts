@@ -290,6 +290,8 @@ export function compile(
     visitor: firstPassVisitor,
     filename: options.filename ?? "style.css",
     projectRoot: options.projectRoot ?? process.cwd(),
+    // A rule or declaration that fails to parse is dropped and its siblings survive (css-syntax-3 §5)
+    errorRecovery: true,
   });
 
   if (isLoggerEnabled) {
@@ -340,6 +342,7 @@ export function compile(
     visitor,
     filename: options.filename ?? "style.css",
     projectRoot: options.projectRoot ?? process.cwd(),
+    errorRecovery: true,
   });
 
   reportSyntaxWarnings(builder, firstPassWarnings);
