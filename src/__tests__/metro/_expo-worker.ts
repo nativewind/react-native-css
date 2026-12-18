@@ -7,8 +7,10 @@
  * one browser without `:dir()` support, so the lowering that pass performs for real (a `:dir()`
  * becomes a `:lang()` list) happens here for real too. Every other file is echoed back as a bare
  * JS module, and the stylesheet the transformer injects in a stylesheet's place is read back from
- * the module it hands over.
+ * the module it hands over. A CSS module gets lightningcss's `cssModules` instead of that pass, as
+ * Expo's CSS-module transform does, so its class names come back scoped.
  */
+import { matchCssModule } from "@expo/metro-config/build/transform-worker/css-modules";
 import { transformPostCssModule } from "@expo/metro-config/build/transform-worker/postcss";
 import {
   compileSass,
@@ -111,13 +113,19 @@ export async function transform(
     const css = syntax
       ? compileSass(projectRoot, { filename: filePath, src }, { syntax }).src
       : src;
-    const { code } = transformStylesheet({
-      filename: filePath,
-      code: Buffer.from(css),
-      targets: { chrome: CHROME_100 },
-      include: Features.Nesting,
-      errorRecovery: true,
-    });
+    const { code } = matchCssModule(filePath)
+      ? transformStylesheet({
+          filename: filePath,
+          code: Buffer.from(css),
+          cssModules: true,
+        })
+      : transformStylesheet({
+          filename: filePath,
+          code: Buffer.from(css),
+          targets: { chrome: CHROME_100 },
+          include: Features.Nesting,
+          errorRecovery: true,
+        });
     const browserBuild: BrowserBuildOutput = {
       type: "js/module",
       data: {

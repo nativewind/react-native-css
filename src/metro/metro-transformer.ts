@@ -1,4 +1,5 @@
 import { unstable_transformerPath } from "@expo/metro-config";
+import { matchCssModule } from "@expo/metro-config/build/transform-worker/css-modules";
 import { transformPostCssModule } from "@expo/metro-config/build/transform-worker/postcss";
 import {
   compileSass,
@@ -57,11 +58,27 @@ export async function transform(
     return worker.transform(config, projectRoot, filePath, data, options);
   }
 
-  const css = await preprocessStylesheet(
-    projectRoot,
-    filePath,
-    data.toString("utf8"),
-  );
+  let css: string;
+  if (matchCssModule(filePath)) {
+    // CSS modules aren't supported on native. Expo's web build scopes their class names, so their
+    // rules can't match a native className, rather than becoming global classes.
+    const cssFile = (await worker.transform(
+      config,
+      projectRoot,
+      filePath,
+      data,
+      { ...options, platform: "web" },
+    )) as TransformResponse & {
+      output: [{ data: { css: { code: Buffer } } }];
+    };
+    css = cssFile.output[0].data.css.code.toString();
+  } else {
+    css = await preprocessStylesheet(
+      projectRoot,
+      filePath,
+      data.toString("utf8"),
+    );
+  }
 
   const { warnings: warningLevel, ...compilerOptions } =
     config.reactNativeCSS ?? {};
