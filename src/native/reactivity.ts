@@ -18,20 +18,36 @@ export type Effect = {
   run(): void;
 };
 
+/**
+ * Lightweight internal effect used by useNativeCss to avoid allocating a Set
+ * per mounted component when an effect tracks 0, 1, or flat RenderReads
+ * dependencies directly.
+ */
+export type FastEffect = {
+  observers?: Set<Observable<any, any>> | undefined;
+  _singleObs?: Observable<any, any> | undefined;
+  _reads?: RenderReads | undefined;
+  run(): void;
+};
+
+export type AnyEffect = Effect | FastEffect;
+
 export type Observable<Value, Arg = Value> = {
   observers: Set<Effect>;
+  /** Exact number of live subscribers without allocating a Set for 0 or 1 */
+  _count?: number;
   /** Advances each time the value changes, so a read can be checked later without subscribing */
   readonly version: number;
-  get: (effect?: Effect) => Value;
+  get: (effect?: AnyEffect) => Value;
   set: (arg: Arg) => void;
   run: () => void;
-  unsubscribe: (effect: Effect) => void;
+  unsubscribe: (effect: AnyEffect) => void;
 };
-type Read<Value, Arg> = (get: Getter, arg?: Arg) => Value;
+export type Read<Value, Arg> = (get: Getter, arg?: Arg) => Value;
 export type Getter = <Value>(observable: Observable<Value, any>) => Value;
 
 export type ObservableBatch = {
-  current?: Set<Effect>;
+  current?: Set<AnyEffect>;
 };
 
 declare global {
@@ -39,161 +55,503 @@ declare global {
 }
 
 /** Advances whenever any observable's value changes, so an unobserved value checked since then skips re-walking its sources. Pinned like the reactivity state for dual-package splits. */
-const changes = (globalThis.__react_native_css_changes ??= { count: 0 });
+export const changes = (globalThis.__react_native_css_changes ??= { count: 0 });
+
+interface ObservableInternal<Value, Arg = Value> extends Observable<Value, Arg> {
+  version: number;
+  _single: AnyEffect | undefined;
+  _set: Set<AnyEffect> | undefined;
+  _count: number;
+  _isStaticObs?: boolean;
+  _addObserver(sub: AnyEffect): void;
+  _removeObserver(sub: AnyEffect): boolean;
+  _notify(): void;
+}
+
+/**
+ * Set-compatible view returned when `.observers` is accessed on an observable
+ * that currently has 0 or 1 subscribers, avoiding Set allocation in the common
+ * single-observer case.
+ */
+function ObserverView(
+  this: { _obs: ObservableInternal<any, any> },
+  obs: ObservableInternal<any, any>,
+) {
+  this._obs = obs;
+}
+
+Object.defineProperty(ObserverView.prototype, "size", {
+  get(this: { _obs: ObservableInternal<any, any> }): number {
+    return this._obs._count;
+  },
+});
+
+ObserverView.prototype.has = function has(
+  this: { _obs: ObservableInternal<any, any> },
+  item: AnyEffect,
+): boolean {
+  const obs = this._obs;
+  return obs._set !== undefined ? obs._set.has(item) : obs._single === item;
+};
+
+ObserverView.prototype.add = function add(
+  this: { _obs: ObservableInternal<any, any> },
+  item: AnyEffect,
+) {
+  this._obs._addObserver(item);
+  return this;
+};
+
+ObserverView.prototype.delete = function del(
+  this: { _obs: ObservableInternal<any, any> },
+  item: AnyEffect,
+): boolean {
+  return this._obs._removeObserver(item);
+};
+
+ObserverView.prototype.clear = function clear(this: {
+  _obs: ObservableInternal<any, any>;
+}): void {
+  const obs = this._obs;
+  obs._single = undefined;
+  obs._set?.clear();
+  obs._count = 0;
+};
+
+ObserverView.prototype.forEach = function forEach(
+  this: { _obs: ObservableInternal<any, any> },
+  cb: (value: AnyEffect, value2: AnyEffect, set: any) => void,
+): void {
+  const obs = this._obs;
+  if (obs._set !== undefined) {
+    obs._set.forEach((v) => cb(v, v, this));
+  } else if (obs._single !== undefined) {
+    cb(obs._single, obs._single, this);
+  }
+};
+
+ObserverView.prototype[Symbol.iterator] = function iterator(this: {
+  _obs: ObservableInternal<any, any>;
+}): IterableIterator<AnyEffect> {
+  const obs = this._obs;
+  if (obs._set !== undefined) {
+    return obs._set[Symbol.iterator]();
+  }
+  const single = obs._single;
+  return (single !== undefined ? [single] : [])[Symbol.iterator]();
+};
+
+function addObserver(
+  this: ObservableInternal<any, any>,
+  sub: AnyEffect,
+): void {
+  const set = this._set;
+  if (set !== undefined) {
+    set.add(sub);
+    this._count = set.size;
+    return;
+  }
+  const single = this._single;
+  if (single === undefined) {
+    this._single = sub;
+    this._count = 1;
+    return;
+  }
+  if (single === sub) {
+    return;
+  }
+  const next = new Set<AnyEffect>();
+  next.add(single);
+  next.add(sub);
+  this._set = next;
+  this._single = undefined;
+  this._count = 2;
+}
+
+function removeObserver(
+  this: ObservableInternal<any, any>,
+  sub: AnyEffect,
+): boolean {
+  const set = this._set;
+  if (set !== undefined) {
+    if (set.delete(sub)) {
+      this._count = set.size;
+      return true;
+    }
+    return false;
+  }
+  if (this._single === sub) {
+    this._single = undefined;
+    this._count = 0;
+    return true;
+  }
+  return false;
+}
+
+function notifyObservers(this: ObservableInternal<any, any>): void {
+  if (this._count === 0) return;
+
+  const batchSet = observableBatch.current;
+  if (batchSet !== undefined) {
+    const set = this._set;
+    if (set !== undefined) {
+      for (const observer of set) {
+        batchSet.add(observer);
+      }
+    } else if (this._single !== undefined) {
+      batchSet.add(this._single);
+    }
+    return;
+  }
+
+  const set = this._set;
+  if (set !== undefined) {
+    const snapshot = Array.from(set);
+    for (let i = 0; i < snapshot.length; i++) {
+      snapshot[i]!.run();
+    }
+  } else if (this._single !== undefined) {
+    this._single.run();
+  }
+}
+
+function getObserversView(this: ObservableInternal<any, any>): Set<Effect> {
+  if (this._set !== undefined) {
+    return this._set as unknown as Set<Effect>;
+  }
+  return new (ObserverView as any)(this) as Set<Effect>;
+}
+
+export interface StaticObservableInternal<Value, Arg = Value>
+  extends ObservableInternal<Value, Arg> {
+  _isStaticObs: true;
+  _value: Value;
+  _equality: (value1: Value, value2: Value) => boolean;
+  _onSet: (() => void) | undefined;
+}
+
+export function StaticObservable<Value, Arg = Value>(
+  this: StaticObservableInternal<Value, Arg>,
+  init: Value,
+  equality: (value1: Value, value2: Value) => boolean = Object.is,
+  onSet?: () => void,
+) {
+  this._single = undefined;
+  this._set = undefined;
+  this._count = 0;
+  this.version = 0;
+  this._value = init;
+  this._equality = equality;
+  this._onSet = onSet;
+}
+
+StaticObservable.prototype._isStaticObs = true;
+StaticObservable.prototype._addObserver = addObserver;
+StaticObservable.prototype._removeObserver = removeObserver;
+StaticObservable.prototype._notify = notifyObservers;
+Object.defineProperty(StaticObservable.prototype, "observers", {
+  get: getObserversView,
+});
+
+StaticObservable.prototype.get = function get<Value, Arg>(
+  this: StaticObservableInternal<Value, Arg>,
+  subscriber?: AnyEffect,
+): Value {
+  if (subscriber !== undefined) {
+    this._addObserver(subscriber);
+    if (subscriber.observers !== undefined) {
+      subscriber.observers.add(this);
+    }
+  }
+  return this._value;
+};
+
+StaticObservable.prototype.set = function set<Value, Arg>(
+  this: StaticObservableInternal<Value, Arg>,
+  arg: Arg,
+): any {
+  if (this._onSet !== undefined) {
+    this._onSet();
+  }
+  const next = arg as unknown as Value;
+  if (this._equality(this._value, next)) {
+    return;
+  }
+  this._value = next;
+  this.version++;
+  changes.count++;
+  this._notify();
+  return this;
+};
+
+StaticObservable.prototype.run = function run<Value, Arg>(
+  this: StaticObservableInternal<Value, Arg>,
+): void {
+  this._notify();
+};
+
+StaticObservable.prototype.unsubscribe = function unsubscribe<Value, Arg>(
+  this: StaticObservableInternal<Value, Arg>,
+  subscriber: AnyEffect,
+): void {
+  this._removeObserver(subscriber);
+  if (subscriber.observers !== undefined) {
+    subscriber.observers.delete(this);
+  }
+};
+
+export function createStaticObservable<Value, Arg = Value>(
+  init: Value,
+  equality: (value1: Value, value2: Value) => boolean = Object.is,
+  onSet?: () => void,
+): Observable<Value, Arg> & { version: number; _count: number; _value: Value } {
+  return new (StaticObservable as any)(init, equality, onSet);
+}
+
+interface ComputedEffectInternal extends Effect {
+  _owner: ComputedObservableInternal<any, any>;
+}
+
+function ComputedEffect(
+  this: ComputedEffectInternal,
+  owner: ComputedObservableInternal<any, any>,
+) {
+  this.observers = new Set();
+  this._owner = owner;
+}
+
+ComputedEffect.prototype.run = function run(this: ComputedEffectInternal) {
+  const owner = this._owner;
+  if (owner._compute(owner._lastArg)) {
+    owner._notify();
+  }
+};
+
+export interface ComputedObservableInternal<Value, Arg = Value>
+  extends ObservableInternal<Value, Arg> {
+  _init: Read<Value, Arg>;
+  _equality: (value1: Value, value2: Value) => boolean;
+  _value: Value;
+  _lastArg: Arg | undefined;
+  _hasComputed: boolean;
+  _sources: Map<Observable<any, any>, number> | undefined;
+  _checkedAt: number;
+  _effect: ComputedEffectInternal | undefined;
+  _getter: Getter | undefined;
+  _getEffect(): ComputedEffectInternal;
+  _getGetter(): Getter;
+  _compute(arg: Arg | undefined): boolean;
+}
+
+export function ComputedObservable<Value, Arg = Value>(
+  this: ComputedObservableInternal<Value, Arg>,
+  init: Read<Value, Arg>,
+  equality: (value1: Value, value2: Value) => boolean = Object.is,
+) {
+  this._single = undefined;
+  this._set = undefined;
+  this._count = 0;
+  this.version = 0;
+  this._init = init;
+  this._equality = equality;
+  this._value = undefined as Value;
+  this._lastArg = undefined;
+  this._hasComputed = false;
+  this._sources = undefined;
+  this._checkedAt = -1;
+  this._effect = undefined;
+  this._getter = undefined;
+}
+
+ComputedObservable.prototype._addObserver = addObserver;
+ComputedObservable.prototype._removeObserver = removeObserver;
+ComputedObservable.prototype._notify = notifyObservers;
+Object.defineProperty(ComputedObservable.prototype, "observers", {
+  get: getObserversView,
+});
+
+ComputedObservable.prototype._getEffect = function _getEffect<Value, Arg>(
+  this: ComputedObservableInternal<Value, Arg>,
+): ComputedEffectInternal {
+  let effect = this._effect;
+  if (effect === undefined) {
+    effect = new (ComputedEffect as any)(this) as ComputedEffectInternal;
+    this._effect = effect;
+  }
+  return effect;
+};
+
+ComputedObservable.prototype._getGetter = function _getGetter<Value, Arg>(
+  this: ComputedObservableInternal<Value, Arg>,
+): Getter {
+  let getter = this._getter;
+  if (getter === undefined) {
+    getter = (source) => {
+      const sourceValue = source.get(
+        this._count > 0 ? this._getEffect() : undefined,
+      );
+      (this._sources ??= new Map()).set(source, source.version);
+      return sourceValue;
+    };
+    this._getter = getter;
+  }
+  return getter;
+};
+
+ComputedObservable.prototype._compute = function _compute<Value, Arg>(
+  this: ComputedObservableInternal<Value, Arg>,
+  arg: Arg | undefined,
+): boolean {
+  if (this._effect !== undefined) {
+    cleanupEffect(this._effect);
+  }
+  const isFirstComputation = !this._hasComputed;
+  this._sources = undefined;
+  let nextValue: Value;
+  try {
+    nextValue = this._init(this._getGetter(), arg);
+  } catch (error) {
+    // A computation that threw produced no value, so the next read computes again rather than trusting a partial read
+    this._hasComputed = false;
+    this._sources = undefined;
+    this._checkedAt = -1;
+    throw error;
+  }
+  this._hasComputed = true;
+  if (!isFirstComputation && this._equality(this._value, nextValue)) {
+    this._checkedAt = changes.count;
+    return false;
+  }
+  this._value = nextValue;
+  this.version++;
+  changes.count++;
+  this._checkedAt = changes.count;
+  return true;
+};
+
+ComputedObservable.prototype.get = function get<Value, Arg>(
+  this: ComputedObservableInternal<Value, Arg>,
+  subscriber?: AnyEffect,
+): Value {
+  // While observed, a computed value is kept current by its sources
+  const isObserved = this._count > 0;
+  if (subscriber !== undefined) {
+    this._addObserver(subscriber);
+    if (subscriber.observers !== undefined) {
+      subscriber.observers.add(this);
+    }
+  }
+  if (isObserved) {
+    return this._value;
+  }
+
+  let current = this._hasComputed;
+  const sources = this._sources;
+  if (current && sources !== undefined && this._checkedAt !== changes.count) {
+    // Bring each source up to date first, and compute again if any moved
+    for (const [source, seenVersion] of sources) {
+      source.get();
+      if (source.version !== seenVersion) {
+        current = false;
+        break;
+      }
+    }
+    if (current) this._checkedAt = changes.count;
+  }
+
+  if (!current) {
+    this._compute(this._lastArg);
+  } else if (subscriber !== undefined && sources !== undefined) {
+    const effect = this._getEffect();
+    for (const source of sources.keys()) {
+      source.get(effect);
+    }
+  }
+
+  return this._value;
+};
+
+ComputedObservable.prototype.set = function set<Value, Arg>(
+  this: ComputedObservableInternal<Value, Arg>,
+  arg: Arg,
+): any {
+  this._lastArg = arg;
+  if (!this._compute(arg)) {
+    return;
+  }
+  this._notify();
+  return this;
+};
+
+ComputedObservable.prototype.run = function run<Value, Arg>(
+  this: ComputedObservableInternal<Value, Arg>,
+): void {
+  if (this._compute(this._lastArg)) {
+    this._notify();
+  }
+};
+
+ComputedObservable.prototype.unsubscribe = function unsubscribe<Value, Arg>(
+  this: ComputedObservableInternal<Value, Arg>,
+  subscriber: AnyEffect,
+): void {
+  const removed = this._removeObserver(subscriber);
+  if (removed && this._count === 0 && this._effect !== undefined) {
+    cleanupEffect(this._effect);
+  }
+  if (subscriber.observers !== undefined) {
+    subscriber.observers.delete(this);
+  }
+};
 
 export function observable<Value, Arg = Value>(
   init: Value | Read<Value, Arg>,
   equality: (value1: Value, value2: Value) => boolean = Object.is,
-) {
-  const isStatic = typeof init !== "function";
-  let value = (isStatic ? init : undefined) as Value;
-  let lastArg: Arg | undefined;
-  let hasComputed = false;
-  /** Lazily allocated only when a computed observable reads at least one source */
-  let sources: Map<Observable<any, any>, number> | undefined;
-  /** The value of `changes.count` when `sources` were last confirmed current */
-  let checkedAt = -1;
-
-  const observers = new Set<Effect>();
-  const effect: Effect = {
-    observers: new Set(),
-    run: () => {
-      if (isStatic || compute(lastArg)) {
-        notify();
-      }
-    },
-  };
-
-  const getter: Getter = (source) => {
-    const sourceValue = source.get(observers.size > 0 ? effect : undefined);
-    (sources ??= new Map()).set(source, source.version);
-    return sourceValue;
-  };
-
-  /** Computes the value, answering whether it changed. Subscribes to the sources only while observed. */
-  function compute(arg: Arg | undefined) {
-    cleanupEffect(effect);
-    const isFirstComputation = !hasComputed;
-    sources = undefined;
-    let nextValue: Value;
-    try {
-      nextValue = (init as Read<Value, Arg>)(getter, arg);
-    } catch (error) {
-      // A computation that threw produced no value, so the next read computes again rather than trusting a partial read
-      hasComputed = false;
-      sources = undefined;
-      checkedAt = -1;
-      throw error;
-    }
-    hasComputed = true;
-    if (!isFirstComputation && equality(value, nextValue)) {
-      checkedAt = changes.count;
-      return false;
-    }
-    value = nextValue;
-    obs.version++;
-    changes.count++;
-    checkedAt = changes.count;
-    return true;
+): Observable<Value, Arg> & { version: number; _count: number } {
+  if (typeof init === "function") {
+    return new (ComputedObservable as any)(init, equality);
   }
-
-  function get(subscriber?: Effect) {
-    // While observed, a computed value is kept current by its sources
-    const isObserved = observers.size > 0;
-    if (subscriber) {
-      observers.add(subscriber);
-      subscriber.observers.add(obs);
-    }
-    if (isStatic || isObserved) {
-      return value;
-    }
-
-    let current = hasComputed;
-    if (current && sources !== undefined && checkedAt !== changes.count) {
-      // Bring each source up to date first, and compute again if any moved
-      for (const [source, seenVersion] of sources) {
-        source.get();
-        if (source.version !== seenVersion) {
-          current = false;
-          break;
-        }
-      }
-      if (current) checkedAt = changes.count;
-    }
-
-    if (!current) {
-      compute(lastArg);
-    } else if (subscriber && sources !== undefined) {
-      for (const source of sources.keys()) {
-        source.get(effect);
-      }
-    }
-
-    return value;
-  }
-
-  function set(arg: Arg) {
-    if (isStatic) {
-      if (equality(value, arg as unknown as Value)) {
-        return;
-      }
-      value = arg as unknown as Value;
-      obs.version++;
-      changes.count++;
-    } else {
-      lastArg = arg;
-      if (!compute(arg)) {
-        return;
-      }
-    }
-
-    notify();
-
-    return obs;
-  }
-
-  function notify() {
-    if (observers.size === 0) return;
-    if (observableBatch.current) {
-      const batchSet = observableBatch.current;
-      for (const observer of observers) {
-        batchSet.add(observer);
-      }
-      return;
-    }
-    const snapshot = Array.from(observers);
-    for (let i = 0; i < snapshot.length; i++) {
-      snapshot[i]!.run();
-    }
-  }
-
-  const obs: Observable<Value, Arg> & { version: number } = {
-    observers,
-    version: 0,
-    get,
-    set,
-    run: effect.run,
-    unsubscribe(subscriber) {
-      if (observers.delete(subscriber) && observers.size === 0 && !isStatic) {
-        cleanupEffect(effect);
-      }
-      subscriber.observers.delete(obs);
-    },
-  };
-
-  return obs;
+  return new (StaticObservable as any)(init, equality);
 }
 
-export function cleanupEffect(effect: Effect) {
-  if (!effect || effect.observers.size === 0) return;
-  for (const dep of effect.observers) {
-    dep.unsubscribe(effect);
+export function cleanupEffect(effect: AnyEffect) {
+  if (!effect) return;
+  const observers = effect.observers;
+  if (observers !== undefined) {
+    if (observers.size === 0) return;
+    for (const dep of observers) {
+      dep.unsubscribe(effect);
+    }
+    observers.clear();
+    return;
   }
-  effect.observers.clear();
+  const fast = effect as FastEffect;
+  const single = fast._singleObs;
+  if (single !== undefined) {
+    fast._singleObs = undefined;
+    if ((single as ObservableInternal<any, any>)._isStaticObs) {
+      (single as ObservableInternal<any, any>)._removeObserver(fast);
+    } else {
+      single.unsubscribe(fast);
+    }
+    return;
+  }
+  const reads = fast._reads;
+  if (reads !== undefined) {
+    fast._reads = undefined;
+    for (let i = 0; i < reads.length; i += 2) {
+      const obs = reads[i] as ObservableInternal<any, any>;
+      if (obs._isStaticObs) {
+        obs._removeObserver(fast);
+      } else {
+        obs.unsubscribe(fast);
+      }
+    }
+  }
 }
 
 export function batch(update: () => void) {
-  const notified = new Set<Effect>();
+  const notified = new Set<AnyEffect>();
   observableBatch.current = notified;
   update();
 
@@ -249,12 +607,91 @@ export function readSameObservables(left: RenderReads, right: RenderReads) {
   return true;
 }
 
+function readsContains(reads: RenderReads, target: unknown): boolean {
+  for (let i = 0; i < reads.length; i += 2) {
+    if (reads[i] === target) return true;
+  }
+  return false;
+}
+
 /** Make `effect` observe exactly what a committed render read, answering whether any of it moved since */
 export function observeReads(
-  effect: Effect,
+  effect: AnyEffect,
   reads: RenderReads,
 ): "moved" | "unmoved" {
-  // An effect that observes nothing yet has nothing to release
+  // FastEffect path (no Set on effect — tracks _singleObs or _reads directly)
+  if (effect.observers === undefined) {
+    const fast = effect as FastEffect;
+    const len = reads.length;
+
+    if (len === 0) {
+      cleanupEffect(fast);
+      return "unmoved";
+    }
+
+    if (len === 2) {
+      const obs = reads[0] as ObservableInternal<any, any>;
+      const prevSingle = fast._singleObs;
+      const prevReads = fast._reads;
+
+      // Subscribe before unsubscribing so shared obs never drop to 0 observers
+      if (prevSingle !== obs) {
+        if (obs._isStaticObs) {
+          obs._addObserver(fast);
+        } else {
+          obs.get(fast);
+        }
+        fast._singleObs = obs;
+      }
+      if (prevSingle !== undefined && prevSingle !== obs) {
+        prevSingle.unsubscribe(fast);
+      }
+      if (prevReads !== undefined) {
+        fast._reads = undefined;
+        for (let i = 0; i < prevReads.length; i += 2) {
+          const oldObs = prevReads[i] as Observable<any, any>;
+          if (oldObs !== obs) {
+            oldObs.unsubscribe(fast);
+          }
+        }
+      }
+      return obs.version !== reads[1] ? "moved" : "unmoved";
+    }
+
+    const prevSingle = fast._singleObs;
+    const prevReads = fast._reads;
+    let moved = false;
+
+    for (let i = 0; i < len; i += 2) {
+      const obs = reads[i] as ObservableInternal<any, any>;
+      if (obs._isStaticObs) {
+        obs._addObserver(fast);
+      } else {
+        obs.get(fast);
+      }
+      if (obs.version !== reads[i + 1]) {
+        moved = true;
+      }
+    }
+
+    fast._singleObs = undefined;
+    fast._reads = reads;
+
+    if (prevSingle !== undefined && !readsContains(reads, prevSingle)) {
+      prevSingle.unsubscribe(fast);
+    }
+    if (prevReads !== undefined && prevReads !== reads) {
+      for (let i = 0; i < prevReads.length; i += 2) {
+        const oldObs = prevReads[i] as Observable<any, any>;
+        if (!readsContains(reads, oldObs)) {
+          oldObs.unsubscribe(fast);
+        }
+      }
+    }
+    return moved ? "moved" : "unmoved";
+  }
+
+  // Standard Effect path (effect.observers is a Set)
   const read =
     effect.observers.size > 0 ? new Set<Observable<any, any>>() : undefined;
   let moved = false;
@@ -284,7 +721,8 @@ export function family<Key, Result = Key, Args extends any = void>(
   const map = new Map<Key, Result>();
   return Object.assign(
     (key: Key, args: Args) => {
-      if (map.has(key)) return map.get(key)!;
+      const existing = map.get(key);
+      if (existing !== undefined || map.has(key)) return existing!;
       const value = fn(key, args);
       map.set(key, value);
       return value;
@@ -292,6 +730,10 @@ export function family<Key, Result = Key, Args extends any = void>(
     {
       get(key: Key) {
         return map.get(key);
+      },
+      set(key: Key, value: Result) {
+        map.set(key, value);
+        return value;
       },
       delete(key: Key) {
         return map.delete(key);
@@ -334,7 +776,8 @@ export function weakFamily<Key extends WeakKey, Args = undefined, Result = Key>(
   const map = new WeakMap<Key, Result>();
   return Object.assign(
     (key: Key, args: Args) => {
-      if (map.has(key)) return map.get(key)!;
+      const existing = map.get(key);
+      if (existing !== undefined || map.has(key)) return existing!;
       const value = fn(key, args);
       map.set(key, value);
       return value;

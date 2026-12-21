@@ -6,6 +6,8 @@ import {
   useLayoutEffect,
   useState,
   type ComponentType,
+  type Dispatch,
+  type SetStateAction,
 } from "react";
 import { Image, Pressable, StyleSheet, View } from "react-native";
 
@@ -16,11 +18,14 @@ import { testGuards, type RenderGuard } from "../conditions/guards";
 import {
   cleanupEffect,
   ContainerContext,
+  EMPTY_READS,
   observeReads,
   weakFamily,
   type ContainerContextValue,
   type Effect,
+  type FastEffect,
   type Getter,
+  type Observable,
   type RenderReads,
   type VariableContextValue,
 } from "../reactivity";
@@ -44,11 +49,12 @@ export type ComponentState = {
   configs: Config[];
 
   /** Reactive tracking */
-  ruleEffect: Effect;
-  ruleEffectGetter: Getter;
+  ruleEffect: Effect | FastEffect;
+  /** Kept optional for internal/test callers; interaction families key on ruleEffect */
+  ruleEffectGetter?: Getter | undefined;
   /** What the rule pass that produced this state read, for the commit to observe */
   ruleReads: RenderReads;
-  styleEffect: Effect;
+  styleEffect: Effect | FastEffect;
 
   /** The components props */
   currentProps?: Record<string, any> | undefined | null;
@@ -75,7 +81,48 @@ export type ComponentState = {
   isPlanState?: boolean | undefined;
 };
 
-type RuleEffect = Effect & { committed: ComponentState };
+function shallowCopyState(state: ComponentState): ComponentState {
+  return { ...state };
+}
+
+interface RuleEffectImpl extends FastEffect {
+  observers?: Set<Observable<any, any>> | undefined;
+  _singleObs?: Observable<any, any> | undefined;
+  _reads?: RenderReads | undefined;
+  committed: ComponentState;
+  setState: Dispatch<SetStateAction<ComponentState>>;
+}
+
+function RuleEffectImpl(this: RuleEffectImpl) {
+  this.observers = undefined;
+  this._singleObs = undefined;
+  this._reads = undefined;
+  this.committed = undefined!;
+  this.setState = undefined!;
+}
+
+RuleEffectImpl.prototype.run = function run(this: RuleEffectImpl) {
+  // Not an updater: React computes one eagerly from its last rendered state, which a render it discards still writes
+  const committed = this.committed;
+  const next = updateRules(committed);
+  if (next !== committed) {
+    this.setState(next);
+  }
+};
+
+interface StyleEffectImpl extends FastEffect {
+  setState: Dispatch<SetStateAction<ComponentState>>;
+}
+
+function StyleEffectImpl(this: StyleEffectImpl) {
+  this.setState = undefined!;
+}
+
+StyleEffectImpl.prototype.run = function run(this: StyleEffectImpl) {
+  this.setState(shallowCopyState);
+};
+
+const defaultConfigs: Config[] = [{ source: "className", target: "style" }];
 
 /**
  * useNativeCss is the native implementation of the useCssElement hook.
@@ -83,49 +130,21 @@ type RuleEffect = Effect & { committed: ComponentState };
 export function useNativeCss(
   type: ComponentType<any>,
   originalProps: Record<string, any> | undefined | null,
-  configs: Config[] = [{ source: "className", target: "style" }],
+  configs: Config[] = defaultConfigs,
 ) {
   const inheritedVariables = useContext(VariableContext);
   const inheritedContainers = useContext(ContainerContext);
 
   let isInitialRender = false;
-  const [state, setState] = useState((): ComponentState => {
+  const stateTuple = useState((): ComponentState => {
     isInitialRender = true;
-    /**
-     * When fired, this effect will force the rules to be re-evaluated.
-     * This will cause a re-render if there are different rules
-     *
-     * Use this when a rule condition changes, e.g FastRefresh or media queries
-     */
-    const ruleEffect: RuleEffect = {
-      observers: new Set(),
-      committed: undefined!,
-      run: () => {
-        // Not an updater: React computes one eagerly from its last rendered state, which a render it discards still writes
-        const committed = ruleEffect.committed;
-        const next = updateRules(committed);
-        if (next !== committed) {
-          setState(next);
-        }
-      },
-    };
-
-    /**
-     * When fired, this effect will force a re-render of the component.
-     * This will cause a re-fetch of the styles.
-     *
-     * Use this when a value changes, e.g vm units or light / dark mode
-     */
-    const styleEffect: Effect = {
-      observers: new Set(),
-      run: () => setState((state) => ({ ...state })),
-    };
+    const ruleEffect: RuleEffectImpl = new (RuleEffectImpl as any)();
+    const styleEffect: StyleEffectImpl = new (StyleEffectImpl as any)();
 
     const initialState = updateRules(
       {
         ruleEffect,
-        ruleEffectGetter: (observable) => observable.get(ruleEffect),
-        ruleReads: [],
+        ruleReads: EMPTY_READS,
         styleEffect,
         configs,
         inheritedContainers,
@@ -141,6 +160,13 @@ export function useNativeCss(
     ruleEffect.committed = initialState;
     return initialState;
   });
+  const state = stateTuple[0];
+  const setState = stateTuple[1];
+
+  if (isInitialRender) {
+    (state.ruleEffect as RuleEffectImpl).setState = setState;
+    (state.styleEffect as StyleEffectImpl).setState = setState;
+  }
 
   // React may discard a render, so a render subscribes nothing and one layout effect
   // subscribes both ruleEffect and styleEffect when a render commits.
@@ -148,8 +174,11 @@ export function useNativeCss(
   const { ruleEffect, ruleReads, styleEffect, stylesObs } = state;
 
   useLayoutEffect(() => {
-    (ruleEffect as RuleEffect).committed = state;
-    if (observeReads(ruleEffect, ruleReads) === "moved") {
+    (ruleEffect as RuleEffectImpl).committed = state;
+    if (
+      ruleReads.length > 0 &&
+      observeReads(ruleEffect, ruleReads) === "moved"
+    ) {
       ruleEffect.run();
     }
     if (stylesObs) {
@@ -158,6 +187,9 @@ export function useNativeCss(
       if (stylesObs.version !== readVersion) {
         styleEffect.run();
       }
+    }
+    if (ruleReads.length === 0 && !stylesObs) {
+      return;
     }
     return () => {
       cleanupEffect(ruleEffect);
@@ -172,7 +204,7 @@ export function useNativeCss(
   const canSkipGuards =
     isInitialRender ||
     (state.stylesObs !== undefined &&
-      state.stylesObs.observers.size === 0 &&
+      state.stylesObs._count === 0 &&
       originalProps === state.currentProps &&
       inheritedVariables === state.inheritedVariables &&
       inheritedContainers === state.inheritedContainers);
@@ -225,10 +257,11 @@ export function useNativeCss(
   if (state.containers) {
     // Publish a new props snapshot even when this component's own rules did not
     // change. Descendants can depend on an ancestor attribute through a group.
+    const weakKey = state.ruleEffectGetter ?? state.ruleEffect;
     const containers = Object.fromEntries(
       Object.entries(state.containers).map(([name, container]) => [
         name,
-        container.key === state.ruleEffectGetter
+        container.key === weakKey
           ? { key: container.key, props: originalProps }
           : (inheritedContainers[name] ?? container),
       ]),

@@ -218,7 +218,7 @@ export function getStaticClassPlan(
     // An unobserved plan does not receive pushes while unmounted (e.g. after navigating away
     // and flipping colorScheme or orientation). Re-check lazily; if any dependency moved,
     // notifier evicts the stale entry and we rebuild fresh in place to avoid a double render.
-    if (cached.notifier.observers.size === 0) {
+    if ((cached.notifier._count ?? cached.notifier.observers.size) === 0) {
       cached.notifier.get();
       if (staticPlanCache.get(key) === cached) {
         return cached;
