@@ -83,6 +83,13 @@ export type ComponentState = {
 
 interface ControllerHolder {
   _c: CssController | null;
+  /**
+   * What a rule change derived, for the render that processes this update to show. React holds it
+   * rather than the controller, so an urgent render can't show what a suspended transition queued
+   */
+  pending?: ComponentState | undefined;
+  /** The controller's `commits` when `pending` was derived. It is out of date once that has moved */
+  pendingAt?: number | undefined;
 }
 
 const UNSTYLED_HOLDER: ControllerHolder = { _c: null };
@@ -92,8 +99,10 @@ interface CssController extends ControllerHolder, Effect {
   dispatch: Dispatch<SetStateAction<ControllerHolder>>;
   styleEffect: Effect;
   committed: ComponentState | undefined;
-  /** What a rule change derived from `committed`, for the next render to show */
-  pending: ComponentState | undefined;
+  /** How many times `committed` has changed */
+  commits: number;
+  /** The state React was last given, which is newer than `committed` while an update is queued */
+  latest: ComponentState | undefined;
   /** What the last render derived. A hidden <Activity> never runs layout effects, so it never becomes `committed` there */
   rendered: ComponentState | undefined;
   /** The stylesObs.version that render read, and the effect and deps made for it */
@@ -109,7 +118,8 @@ function CssController(this: CssController) {
   this.dispatch = undefined!;
   this.styleEffect = new (StyleEffect as any)(this);
   this.committed = undefined;
-  this.pending = undefined;
+  this.commits = 0;
+  this.latest = undefined;
   this.rendered = undefined;
   this.renderedVersion = undefined;
   this.commitEffect = undefined;
@@ -121,9 +131,10 @@ CssController.prototype.run = function run(this: CssController) {
   const committed = this.committed;
   if (committed === undefined) return;
   const next = updateRules(committed);
-  if (next !== committed) {
-    this.pending = next;
-    this.dispatch({ _c: this });
+  // Going back to the committed state still has to replace an update that is queued
+  if (next !== this.latest) {
+    this.latest = next;
+    this.dispatch({ _c: this, pending: next, pendingAt: this.commits });
   }
 };
 
@@ -131,13 +142,21 @@ interface StyleEffect extends Effect {
   _controller: CssController;
 }
 
+/** Rerenders, keeping what a queued rule change derived */
+function copyHolder(holder: ControllerHolder): ControllerHolder {
+  return {
+    _c: holder._c,
+    pending: holder.pending,
+    pendingAt: holder.pendingAt,
+  };
+}
+
 function StyleEffect(this: StyleEffect, controller: CssController) {
   this._controller = controller;
 }
 
 StyleEffect.prototype.run = function run(this: StyleEffect) {
-  const controller = this._controller;
-  controller.dispatch({ _c: controller });
+  this._controller.dispatch(copyHolder);
 };
 
 function createController(): CssController {
@@ -161,8 +180,9 @@ function createCommitEffect(
     const { ruleEffect, styleEffect, stylesObs } = state;
     if (controller.committed !== state) {
       controller.committed = state;
-      controller.pending = undefined;
+      controller.commits++;
     }
+    controller.latest = state;
     if (observeReads(ruleEffect, state.ruleReads) === "moved") {
       ruleEffect.run();
     }
@@ -298,8 +318,11 @@ export function useNativeCss(
       wasUnstyled,
     );
   } else {
-    // Start from the pending state if an external observable already computed it for this committed state
-    const baseState = controller.pending ?? committed;
+    // Start from the pending state if a rule change already computed it for this committed state
+    const baseState =
+      holder.pending !== undefined && holder.pendingAt === controller.commits
+        ? holder.pending
+        : committed;
 
     if (
       // A hidden element observes nothing, so a rule change can't have reached its state
