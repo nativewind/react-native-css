@@ -2859,7 +2859,8 @@ export function parseAspectRatio({
   value,
 }: DeclarationType<"aspect-ratio">): StyleDescriptor {
   if (!value.ratio) {
-    return;
+    // Plain `auto`. Yoga reads 0 as no ratio, and Reanimated throws on "auto"
+    return 0;
   } else if (value.auto) {
     return "auto";
   } else {

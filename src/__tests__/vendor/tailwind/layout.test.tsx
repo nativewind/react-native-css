@@ -1,4 +1,8 @@
-import { renderCurrentTest } from "./_tailwind";
+import { act, screen } from "@testing-library/react-native";
+import { View } from "react-native-css/components";
+
+import { dimensions } from "../../../native/reactivity";
+import { render, renderCurrentTest } from "./_tailwind";
 
 describe("Layout - Aspect Ratio", () => {
   test("aspect-square", async () => {
@@ -15,6 +19,21 @@ describe("Layout - Aspect Ratio", () => {
     expect(await renderCurrentTest()).toStrictEqual({
       props: { style: { aspectRatio: "4/3" } },
     });
+  });
+  test("md:aspect-auto removes the ratio of aspect-square", async () => {
+    act(() => {
+      dimensions.set({ ...dimensions.get(), width: 671 });
+    });
+    await render(
+      <View testID="view" className="aspect-square md:aspect-auto" />,
+    );
+    const view = screen.getByTestId("view");
+    expect(view.props.style).toStrictEqual({ aspectRatio: 1 });
+
+    act(() => {
+      dimensions.set({ ...dimensions.get(), width: 672 });
+    });
+    expect(view.props.style).toStrictEqual({ aspectRatio: 0 });
   });
 });
 
