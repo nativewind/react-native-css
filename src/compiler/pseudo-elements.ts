@@ -7,11 +7,10 @@ import type {
 
 /**
  * The one declaration each pseudo-element can express on the host component, and the React
- * Native prop it becomes. `::selection { color }` is the selected text, while selectionColor
- * is the band behind it, so ::selection maps background-color
+ * Native prop it becomes. ::selection maps color, as Nativewind v4 and earlier v5 releases do
  */
 const pseudoElementProp = {
-  selection: ["backgroundColor", "selectionColor"],
+  selection: ["color", "selectionColor"],
   placeholder: ["color", "placeholderTextColor"],
 } as const satisfies Record<PseudoElement, readonly [string, string]>;
 

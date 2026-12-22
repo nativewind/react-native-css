@@ -20,7 +20,7 @@ test("the policy classifies at least one field of each kind", () => {
 test("a carried field is kept, a rebuilt one is the pseudo-element's and a dropped one is gone", () => {
   const populated: StyleRule = {
     s: [1, 1],
-    d: [["#f00", "backgroundColor"]],
+    d: [["#f00", "color"]],
     v: [["brand", "#f00"]],
     c: ["c:foo"],
     pe: "placeholder",

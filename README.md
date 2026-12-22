@@ -307,20 +307,20 @@ export default withReactNativeCSS(defaultConfig, {
 
 React Native has no pseudo-elements. A `TextInput` has one prop for each of `::selection` and `::placeholder`:
 
-| CSS                                | React Native prop      |
-| ---------------------------------- | ---------------------- |
-| `::selection { background-color }` | `selectionColor`       |
-| `::placeholder { color }`          | `placeholderTextColor` |
+| CSS                       | React Native prop      |
+| ------------------------- | ---------------------- |
+| `::selection { color }`   | `selectionColor`       |
+| `::placeholder { color }` | `placeholderTextColor` |
 
-`selectionColor` is the band behind the selected text, which CSS styles with `background-color`; `::selection { color }` is the selected text itself, which React Native cannot style. With Tailwind, use `selection:bg-*` on the input.
+With Tailwind, these are `selection:text-*` and `placeholder:text-*` on the input, as in Nativewind v4.
 
-The custom properties a pseudo-element declares are its own, and `currentcolor` inside it is its own `color`, as CSS specifies. Every other declaration is dropped rather than applied to the element, and `compile()` lists what it dropped. A Metro build does not print this list.
+The custom properties a pseudo-element declares are its own, as CSS specifies. Every other declaration is dropped rather than applied to the element, and `compile()` lists what it dropped. A Metro build does not print this list.
 
 ```js
 compile(
-  `.input::selection { background-color: red; color: white; width: 10px; }`,
+  `.input::selection { color: red; background-color: white; width: 10px; }`,
 ).warnings();
-// { values: { "::selection": ["color", "width"] } }
+// { values: { "::selection": ["backgroundColor", "width"] } }
 ```
 
 On web the stylesheet reaches the browser unchanged, so both pseudo-elements behave as CSS specifies.

@@ -72,8 +72,8 @@ describe("declarations a pseudo-element cannot express never reach the host", ()
 
   test("::selection { container-name } does not turn the host into a container", () => {
     registerCSS(`
-      .a::selection { background-color: #ff0000; container-name: foo; }
-      .control::selection { background-color: #ff0000; }
+      .a::selection { color: #ff0000; container-name: foo; }
+      .control::selection { color: #ff0000; }
     `);
 
     render(
@@ -106,8 +106,8 @@ describe("declarations a pseudo-element cannot express never reach the host", ()
 });
 
 describe("the declaration a pseudo-element can express reaches its prop", () => {
-  test("::selection { background-color } reaches selectionColor", () => {
-    registerCSS(`.a::selection { background-color: #ff0000; }`);
+  test("::selection { color } reaches selectionColor", () => {
+    registerCSS(`.a::selection { color: #ff0000; }`);
 
     render(<TextInput testID={testID} className="a" />);
 
@@ -134,7 +134,7 @@ describe("the declaration a pseudo-element can express reaches its prop", () => 
 
   test("light-dark() reaches selectionColor in either scheme, never the host", () => {
     registerCSS(
-      `:root { color-scheme: light dark; } .a::selection { background-color: light-dark(#123456, #654321); }`,
+      `:root { color-scheme: light dark; } .a::selection { color: light-dark(#123456, #654321); }`,
     );
 
     render(<TextInput testID={testID} className="a" />);
@@ -163,7 +163,7 @@ describe("the declaration a pseudo-element can express reaches its prop", () => 
 const pseudoElements = [
   {
     selector: "::selection",
-    property: "background-color",
+    property: "color",
     prop: "selectionColor",
   },
   {
@@ -307,17 +307,12 @@ describe.each(pseudoElements)(
   },
 );
 
-// CSS Color 4: currentcolor is the pseudo-element's own color, or its originating element's when it sets none
+// CSS Color 4: currentcolor in a pseudo-element's color is its originating element's color
 describe("currentcolor in a pseudo-element", () => {
   test.each([
     [
-      "is ::selection's own color",
-      `.a { color: #654321; } .a::selection { color: #123456; background-color: currentcolor; }`,
-      { selectionColor: "#123456" },
-    ],
-    [
-      "is the originating element's color when ::selection sets none",
-      `.a { color: #123456; } .a::selection { background-color: currentcolor; }`,
+      "as ::selection's color is the originating element's color",
+      `.a { color: #123456; } .a::selection { color: currentcolor; }`,
       { selectionColor: "#123456" },
     ],
     [

@@ -62,8 +62,8 @@ const readsCustomProperty = (value: unknown, name: string): boolean =>
 const pseudoElements = [
   {
     selector: "::selection",
-    property: "background-color",
-    elementProp: "backgroundColor",
+    property: "color",
+    elementProp: "color",
     prop: "selectionColor",
     pseudoElement: "selection",
   },
@@ -126,22 +126,26 @@ describe.each(pseudoElements)(
 );
 
 describe("::selection", () => {
-  test("background-color maps to selectionColor and sets nothing else", () => {
-    expect(
-      compileFor(`.a::selection { background-color: #ff0000; }`),
-    ).toStrictEqual({
-      rules: [{ pe: "selection", d: [["#f00", ["selectionColor"]]] }],
+  test("color maps to selectionColor and sets nothing else", () => {
+    expect(compileFor(`.a::selection { color: #ff0000; }`)).toStrictEqual({
+      rules: [
+        {
+          pe: "selection",
+          d: [["#f00", ["selectionColor"]]],
+          v: [["__rn-css-color", "#f00"]],
+        },
+      ],
       warnings: {},
     });
   });
 
   test.each([
-    ["color: #ff0000", "color"],
+    ["background-color: #ff0000", "backgroundColor"],
     ["font-size: 40px", "fontSize"],
   ])("`%s` writes no prop and is reported", (declaration, reported) => {
     const { rules, warnings } = compileFor(`.a::selection { ${declaration}; }`);
 
-    expect(rules.map((rule) => rule.d)).toStrictEqual([undefined]);
+    expect(rules.flatMap((rule) => rule.d ?? [])).toStrictEqual([]);
     expect(warnings).toStrictEqual({ values: { "::selection": [reported] } });
   });
 
@@ -172,9 +176,15 @@ describe("::selection", () => {
 
   test("an unmapped declaration beside a mapped one is still dropped", () => {
     expect(
-      compileFor(`.a::selection { background-color: #ff0000; width: 10px; }`),
+      compileFor(`.a::selection { color: #ff0000; width: 10px; }`),
     ).toStrictEqual({
-      rules: [{ pe: "selection", d: [["#f00", ["selectionColor"]]] }],
+      rules: [
+        {
+          pe: "selection",
+          d: [["#f00", ["selectionColor"]]],
+          v: [["__rn-css-color", "#f00"]],
+        },
+      ],
       warnings: { values: { "::selection": ["width"] } },
     });
   });
@@ -190,11 +200,15 @@ describe("::selection", () => {
 
   test("a transition beside a mapped declaration does not animate the element", () => {
     const { rules, warnings } = compileFor(
-      `.a::selection { background-color: #ff0000; transition: background-color 1s; }`,
+      `.a::selection { color: #ff0000; transition: background-color 1s; }`,
     );
 
     expect(rules).toStrictEqual([
-      { pe: "selection", d: [["#f00", ["selectionColor"]]] },
+      {
+        pe: "selection",
+        d: [["#f00", ["selectionColor"]]],
+        v: [["__rn-css-color", "#f00"]],
+      },
     ]);
     expect(warnings.values?.["::selection"]).toContain("transitionProperty");
   });
@@ -205,11 +219,15 @@ describe("::selection", () => {
     "container: foo / inline-size",
   ])("`%s` does not make the element a container", (declaration) => {
     expect(
-      compileFor(
-        `.a::selection { background-color: #ff0000; ${declaration}; }`,
-      ),
+      compileFor(`.a::selection { color: #ff0000; ${declaration}; }`),
     ).toStrictEqual({
-      rules: [{ pe: "selection", d: [["#f00", ["selectionColor"]]] }],
+      rules: [
+        {
+          pe: "selection",
+          d: [["#f00", ["selectionColor"]]],
+          v: [["__rn-css-color", "#f00"]],
+        },
+      ],
       warnings: { values: { "::selection": ["container"] } },
     });
   });
@@ -217,11 +235,15 @@ describe("::selection", () => {
   test("container-name: none registers no container and reports no drop", () => {
     // `none` empties `c` rather than leaving it absent
     expect(
-      compileFor(
-        `.a::selection { background-color: #ff0000; container-name: none; }`,
-      ),
+      compileFor(`.a::selection { color: #ff0000; container-name: none; }`),
     ).toStrictEqual({
-      rules: [{ pe: "selection", d: [["#f00", ["selectionColor"]]] }],
+      rules: [
+        {
+          pe: "selection",
+          d: [["#f00", ["selectionColor"]]],
+          v: [["__rn-css-color", "#f00"]],
+        },
+      ],
       warnings: {},
     });
   });
@@ -229,10 +251,16 @@ describe("::selection", () => {
   test("every declaration is scoped, not only the first", () => {
     expect(
       compileFor(
-        `.a::selection { background-color: #ff0000; transform: translateX(1px); }`,
+        `.a::selection { color: #ff0000; transform: translateX(1px); }`,
       ),
     ).toStrictEqual({
-      rules: [{ pe: "selection", d: [["#f00", ["selectionColor"]]] }],
+      rules: [
+        {
+          pe: "selection",
+          d: [["#f00", ["selectionColor"]]],
+          v: [["__rn-css-color", "#f00"]],
+        },
+      ],
       warnings: { values: { "::selection": ["transform"] } },
     });
   });
@@ -267,18 +295,26 @@ describe("::selection", () => {
   });
 
   test("light-dark() scopes the dark value as well", () => {
+    const dark = {
+      pe: "selection",
+      d: [["#654321", ["selectionColor"]]],
+      // The dark rule keeps the light value's currentcolor mirror, as an element's does
+      v: [["__rn-css-color", "#123456"]],
+      m: [["=", "prefers-color-scheme", "dark"]],
+    };
+
     expect(
-      compileFor(
-        `.a::selection { background-color: light-dark(#123456, #654321); }`,
-      ),
+      compileFor(`.a::selection { color: light-dark(#123456, #654321); }`),
     ).toStrictEqual({
       rules: [
-        { pe: "selection", d: [["#123456", ["selectionColor"]]] },
         {
           pe: "selection",
-          d: [["#654321", ["selectionColor"]]],
-          m: [["=", "prefers-color-scheme", "dark"]],
+          d: [["#123456", ["selectionColor"]]],
+          v: [["__rn-css-color", "#123456"]],
         },
+        // An element's color: light-dark() emits its dark rule twice as well
+        dark,
+        dark,
       ],
       warnings: {},
     });
@@ -287,13 +323,14 @@ describe("::selection", () => {
   test("the selector's own conditions survive the scoping", () => {
     expect(
       compileFor(
-        `@media (min-width: 100px) { .a:hover[data-x]::selection { background-color: #ff0000; } }`,
+        `@media (min-width: 100px) { .a:hover[data-x]::selection { color: #ff0000; } }`,
       ),
     ).toStrictEqual({
       rules: [
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
+          v: [["__rn-css-color", "#f00"]],
           m: [[">=", "width", 100]],
           p: { h: 1 },
           aq: [["d", "x"]],
@@ -306,13 +343,14 @@ describe("::selection", () => {
   test("a container query survives the scoping", () => {
     expect(
       compileFor(
-        `@container (min-width: 100px) { .a::selection { background-color: #ff0000; } }`,
+        `@container (min-width: 100px) { .a::selection { color: #ff0000; } }`,
       ),
     ).toStrictEqual({
       rules: [
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
+          v: [["__rn-css-color", "#f00"]],
           cq: [{ m: [">=", "width", 100] }],
         },
       ],
@@ -341,10 +379,12 @@ describe("::selection", () => {
   test("the README example compiles to what the README says", () => {
     expect(
       compileFor(
-        `.input::selection { background-color: red; color: white; width: 10px; }`,
+        `.input::selection { color: red; background-color: white; width: 10px; }`,
         "input",
       ).warnings,
-    ).toStrictEqual({ values: { "::selection": ["color", "width"] } });
+    ).toStrictEqual({
+      values: { "::selection": ["backgroundColor", "width"] },
+    });
   });
 });
 
@@ -373,11 +413,11 @@ describe("a pseudo-element's custom properties", () => {
   test("are not reported", () => {
     expect(
       compileFor(
-        `.a::selection { color: #ff0000; --brand: #123456; }`,
+        `.a::selection { background-color: #ff0000; --brand: #123456; }`,
         "a",
         inlineVariablesOff,
       ).warnings,
-    ).toStrictEqual({ values: { "::selection": ["color"] } });
+    ).toStrictEqual({ values: { "::selection": ["backgroundColor"] } });
   });
 
   test("keep a rule that declares nothing else", () => {
@@ -390,7 +430,7 @@ describe("a pseudo-element's custom properties", () => {
   });
 
   test("are not inlined into the pseudo-element's own declaration", () => {
-    const css = `.a::selection { --x: #123456; background-color: var(--x); }`;
+    const css = `.a::selection { --x: #123456; color: var(--x); }`;
     const { rules } = compileFor(css);
 
     expect(rules).toStrictEqual(compileFor(css, "a", inlineVariablesOff).rules);
@@ -415,13 +455,10 @@ describe("a pseudo-element's custom properties", () => {
   });
 
   test.each([
-    [
-      ":root's",
-      `:root { --x: #123456; } .a::selection { background-color: var(--x); }`,
-    ],
+    [":root's", `:root { --x: #123456; } .a::selection { color: var(--x); }`],
     [
       "the one elements and pseudo-elements share",
-      `*, ::before, ::after { --x: #123456; } .a::selection { background-color: var(--x); }`,
+      `*, ::before, ::after { --x: #123456; } .a::selection { color: var(--x); }`,
     ],
   ])("leave %s custom property to the optimization", (_name, css) => {
     expect(readWrittenValue(compileFor(css).rules[0], "selectionColor")).toBe(
@@ -433,9 +470,8 @@ describe("a pseudo-element's custom properties", () => {
 describe("rules without a pseudo-element", () => {
   test("a plain rule on the same class compiles as it does alone", () => {
     expect(
-      compileFor(
-        `.a { color: #ff0000; } .a::selection { background-color: #0000ff; }`,
-      ).rules[0],
+      compileFor(`.a { color: #ff0000; } .a::selection { color: #0000ff; }`)
+        .rules[0],
     ).toStrictEqual(compileFor(`.a { color: #ff0000; }`).rules[0]);
   });
 
@@ -453,17 +489,26 @@ describe("rules without a pseudo-element", () => {
   });
 
   test("the unscoped half of a grouped selector is untouched", () => {
-    const css = `.a::selection, .b { background-color: #ff0000; --x: #123456; }`;
+    const css = `.a::selection, .b { color: #ff0000; --x: #123456; }`;
 
     expect(compileFor(css, "a", inlineVariablesOff).rules).toStrictEqual([
       {
         pe: "selection",
         d: [["#f00", ["selectionColor"]]],
-        v: [["x", "#123456"]],
+        v: [
+          ["__rn-css-color", "#f00"],
+          ["x", "#123456"],
+        ],
       },
     ]);
     expect(compileFor(css, "b", inlineVariablesOff).rules).toStrictEqual([
-      { d: [{ backgroundColor: "#f00" }], v: [["x", "#123456"]] },
+      {
+        d: [{ color: "#f00" }],
+        v: [
+          ["__rn-css-color", "#f00"],
+          ["x", "#123456"],
+        ],
+      },
     ]);
   });
 });
