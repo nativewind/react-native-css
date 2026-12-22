@@ -165,7 +165,7 @@ test("KeyboardAvoidingView maps content classes through replacement, removal, an
   }
 });
 
-test("SectionList maps its class names and forwards its ref", () => {
+test("SectionList maps its header and footer class names, and leaves the rest to its ScrollView", () => {
   registerCSS(
     `.list { color: red; } .content { padding: 1px; } .header { padding: 2px; } .footer { padding: 3px; }`,
   );
@@ -186,8 +186,10 @@ test("SectionList maps its class names and forwards its ref", () => {
   );
   const list = result.UNSAFE_getByType(RNSectionList);
 
-  expect(list.props.style).toStrictEqual({ color: "#f00" });
-  expect(list.props.contentContainerStyle).toStrictEqual({ padding: 1 });
+  expect(list.props.className).toBe("list");
+  expect(list.props.style).toBeUndefined();
+  expect(list.props.contentContainerClassName).toBe("content");
+  expect(list.props.contentContainerStyle).toBeUndefined();
   expect(list.props.ListHeaderComponentStyle).toStrictEqual([
     { padding: 2 },
     { opacity: 0.5 },

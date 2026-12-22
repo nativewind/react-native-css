@@ -12,11 +12,11 @@ import {
 
 import { copyComponentProperties } from "./copyComponentProperties";
 
+// The ScrollView inside the list is our wrapper, and resolves className and
+// contentContainerClassName itself
 const mapping: StyledConfiguration<typeof RNSectionList> = {
-  className: "style",
   ListFooterComponentClassName: "ListFooterComponentStyle",
   ListHeaderComponentClassName: "ListHeaderComponentStyle",
-  contentContainerClassName: "contentContainerStyle",
 };
 
 // `react-native-css/components` re-exports this name over react-native's class,
