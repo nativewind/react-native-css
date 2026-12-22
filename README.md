@@ -314,7 +314,7 @@ React Native has no pseudo-elements. A `TextInput` has one prop for each of `::s
 
 With Tailwind, these are `selection:text-*` and `placeholder:text-*` on the input, as in Nativewind v4.
 
-The custom properties a pseudo-element declares are its own, as CSS specifies. Every other declaration is dropped rather than applied to the element, and `compile()` lists what it dropped. A Metro build does not print this list.
+The custom properties a pseudo-element declares are its own, as CSS specifies. Every other declaration is dropped rather than applied to the element, and reported like any other dropped declaration (see [Compiler warnings](#compiler-warnings)):
 
 ```js
 compile(
