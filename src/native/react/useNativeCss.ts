@@ -13,11 +13,7 @@ import { Image, Pressable, StyleSheet, View } from "react-native";
 import { VariableContext } from "react-native-css/native-internal";
 
 import type { StyledConfiguration } from "../../runtime.types";
-import {
-  hasSpecialStyleEntry,
-  testGuards,
-  type RenderGuard,
-} from "../conditions/guards";
+import { testGuards, type RenderGuard } from "../conditions/guards";
 import {
   cleanupEffect,
   ContainerContext,
@@ -98,7 +94,6 @@ interface CssControllerInternal extends ControllerHolder {
   styleEffect: Effect;
   pendingFromCommitted: ComponentState | undefined;
   pendingRuleState: ComponentState | undefined;
-  forceRender(): void;
 }
 
 function CssController(this: CssControllerInternal) {
@@ -132,12 +127,6 @@ function CssController(this: CssControllerInternal) {
     },
   };
 }
-
-CssController.prototype.forceRender = function forceRender(
-  this: CssControllerInternal,
-): void {
-  this.dispatch({ _c: this });
-};
 
 function createController(): CssControllerInternal {
   return new (CssController as any)();
@@ -260,37 +249,14 @@ export function useNativeCss(
         ? controller.pendingRuleState
         : committed;
 
-    // Fast inline guard check for single-config scalar-guard elements
-    let needsUpdate = false;
-    if (baseState.fastSource !== undefined) {
-      if (originalProps?.[baseState.fastSource] !== baseState.fastSourceValue) {
-        needsUpdate = true;
-      } else if (
-        baseState.fastStyleTarget !== undefined &&
-        hasSpecialStyleEntry(originalProps?.[baseState.fastStyleTarget])
-      ) {
-        needsUpdate = true;
-      } else if (
-        baseState.stylesObs !== undefined &&
-        inheritedVariables !== baseState.inheritedVariables
-      ) {
-        needsUpdate = testGuards(
-          baseState,
-          originalProps,
-          inheritedVariables,
-          inheritedContainers,
-        );
-      }
-    } else {
-      needsUpdate = testGuards(
+    if (
+      testGuards(
         baseState,
         originalProps,
         inheritedVariables,
         inheritedContainers,
-      );
-    }
-
-    if (needsUpdate) {
+      )
+    ) {
       // Single-pass pure derived state: compute nextState and render immediately
       // instead of calling setState() during render and returning <Fragment />.
       state = updateRules(
