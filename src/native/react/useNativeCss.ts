@@ -83,6 +83,8 @@ function shallowCopyState(state: ComponentState): ComponentState {
 
 interface RuleEffectImpl extends Effect {
   committed: ComponentState;
+  /** The state React was last given, which is newer than `committed` while an update is queued */
+  latest: ComponentState;
   setState: Dispatch<SetStateAction<ComponentState>>;
 }
 
@@ -90,14 +92,18 @@ function RuleEffectImpl(this: RuleEffectImpl) {
   this.observers = undefined;
   this._reads = undefined;
   this.committed = undefined!;
+  this.latest = undefined!;
   this.setState = undefined!;
 }
 
 RuleEffectImpl.prototype.run = function run(this: RuleEffectImpl) {
   // Not an updater: React computes one eagerly from its last rendered state, which a render it discards still writes
-  const committed = this.committed;
-  const next = updateRules(committed);
-  if (next !== committed) {
+  const next = updateRules(this.committed);
+  // Going back to the committed state still has to replace an update that is queued
+  if (next !== this.latest) {
+    this.latest = next;
+    // The queued state can depend on more than the committed one, so follow what it read until the commit does
+    observeReads(this, next.ruleReads);
     this.setState(next);
   }
 };
@@ -150,6 +156,7 @@ export function useNativeCss(
       false,
     );
     ruleEffect.committed = initialState;
+    ruleEffect.latest = initialState;
     return initialState;
   });
   const state = stateTuple[0];
@@ -167,6 +174,7 @@ export function useNativeCss(
 
   useLayoutEffect(() => {
     (ruleEffect as RuleEffectImpl).committed = state;
+    (ruleEffect as RuleEffectImpl).latest = state;
     if (
       ruleReads.length > 0 &&
       observeReads(ruleEffect, ruleReads) === "moved"
