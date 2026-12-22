@@ -1,5 +1,6 @@
 import type { SelectorList } from "lightningcss";
 
+import { markEdges } from "../utilities/edge-keys";
 import { toRNProperty } from "../utilities/property-names";
 import { Specificity, specificityCompareFn } from "../utilities/specificity";
 import {
@@ -330,6 +331,8 @@ export class StylesheetBuilder {
   }
 
   private addRuleToRuleSet(name: string, rule = this.rule) {
+    markEdges(rule);
+
     if (this.shared.ruleSets[name]) {
       this.shared.ruleSets[name].push(rule);
     } else {

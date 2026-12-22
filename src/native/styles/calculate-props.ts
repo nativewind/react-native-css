@@ -1,14 +1,19 @@
 /* eslint-disable */
+import { I18nManager } from "react-native";
+
 import type {
   InlineVariable,
   StyleDeclaration,
   StyleDescriptor,
   StyleRule,
 } from "react-native-css/compiler";
-import { Specificity as S } from "react-native-css/utilities";
+import {
+  removeOverriddenEdges,
+  Specificity as S,
+} from "react-native-css/utilities";
 
 import type { RenderGuard } from "../conditions/guards";
-import { applyValue } from "../objects";
+import { applyValue, getDeepPath } from "../objects";
 import {
   VAR_SYMBOL,
   type Getter,
@@ -30,6 +35,8 @@ export function calculateProps(
   let normal: Record<string, any> | undefined;
   let important: Record<string, any> | undefined;
   let normalStyleOnly = true;
+  // The kinds of edge key written so far, over every target
+  let writtenEdges = 0;
 
   const transforms: TransformRecord[] = [];
 
@@ -53,7 +60,8 @@ export function calculateProps(
       continue;
     }
 
-    const isImportant = Boolean(rule.s?.[S.Important]);
+    const specificity = rule.s;
+    const isImportant = Boolean(specificity?.[S.Important]);
     let topLevelTarget = isImportant ? (important ??= {}) : (normal ??= {});
     let target = topLevelTarget;
 
@@ -74,6 +82,20 @@ export function calculateProps(
       for (const path of ruleTarget) {
         target = target[path] ??= {};
       }
+    }
+
+    if (specificity !== undefined && specificity.length > S.EdgeWrites) {
+      if ((writtenEdges & specificity[S.EdgeOverrides]!) !== 0) {
+        removeOverriddenEdges(target, rule.d, I18nManager.isRTL);
+        if (isImportant && normal) {
+          // The !important style is layered over the normal one, so what it overrides has to go from there too
+          const normalTarget = getDeepPath(normal, ruleTarget);
+          if (normalTarget) {
+            removeOverriddenEdges(normalTarget, rule.d, I18nManager.isRTL);
+          }
+        }
+      }
+      writtenEdges |= specificity[S.EdgeWrites]!;
     }
 
     if (

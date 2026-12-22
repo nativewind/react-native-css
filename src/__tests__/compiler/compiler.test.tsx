@@ -532,7 +532,7 @@ test("simplifies rem", () => {
                 borderWidth: 142,
               },
             ],
-            s: [1, 1],
+            s: expect.arrayContaining([1, 1]) as number[],
           },
         ],
       ],

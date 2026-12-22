@@ -1,0 +1,236 @@
+import { I18nManager, StyleSheet } from "react-native";
+
+import { render, screen } from "@testing-library/react-native";
+import { View } from "react-native-css/components/View";
+import { registerCSS, testID } from "react-native-css/jest";
+
+type Style = Record<string, unknown>;
+type Value = string | number | undefined;
+type Side = "left" | "right" | "top";
+
+function first(style: Style, keys: string[]) {
+  return keys.map((key) => style[key]).find((value) => value !== undefined);
+}
+
+const capital = (value: string) =>
+  value.charAt(0).toUpperCase() + value.slice(1);
+
+/**
+ * What React Native uses for a side. The spacing order is Yoga's (Style.h, and applyAliasedProps in
+ * YogaLayoutableShadowNode.cpp); the border order is CascadedRectangleEdges::resolve in view/primitives.h.
+ */
+function readSide(family: string, style: Style, side: Side, rtl: boolean) {
+  const logical = (side === "left") !== rtl ? "Start" : "End";
+
+  if (family === "border-width" || family === "border-color") {
+    const suffix = family === "border-width" ? "Width" : "Color";
+    return first(
+      style,
+      side === "top"
+        ? [`borderBlockStart${suffix}`, `borderTop${suffix}`, `border${suffix}`]
+        : [
+            `border${capital(side)}${suffix}`,
+            `border${logical}${suffix}`,
+            `border${suffix}`,
+          ],
+    );
+  }
+
+  const key = (edge: string) =>
+    family === "inset" && ["Left", "Right", "Top"].includes(edge)
+      ? edge.toLowerCase()
+      : `${family}${edge}`;
+
+  return first(
+    style,
+    side === "top"
+      ? [key("Top"), key("BlockStart"), key("Block"), key("Vertical"), family]
+      : [
+          key(`Inline${logical}`),
+          key(capital(side)),
+          key("Inline"),
+          key("Horizontal"),
+          family,
+        ],
+  );
+}
+
+const FORMS = [
+  "all",
+  "x",
+  "y",
+  "left",
+  "right",
+  "top",
+  "start",
+  "end",
+  "block-start",
+] as const;
+type Form = (typeof FORMS)[number];
+
+function declare(family: string, form: Form, value: string) {
+  const [base, suffix] = family.startsWith("border-")
+    ? ["border", family.slice("border".length)]
+    : [family, ""];
+  const edge = {
+    "all": "",
+    "x": "-inline",
+    "y": "-block",
+    "left": "-left",
+    "right": "-right",
+    "top": "-top",
+    "start": "-inline-start",
+    "end": "-inline-end",
+    "block-start": "-block-start",
+  }[form];
+  const isInsetSide =
+    base === "inset" && ["left", "right", "top"].includes(form);
+  return `${isInsetSide ? form : `${base}${edge}`}${suffix}: ${value}`;
+}
+
+function covers(form: Form, side: Side, rtl: boolean) {
+  switch (form) {
+    case "all":
+      return true;
+    case "x":
+      return side !== "top";
+    case "y":
+    case "block-start":
+      return side === "top";
+    case "start":
+      return side === (rtl ? "right" : "left");
+    case "end":
+      return side === (rtl ? "left" : "right");
+    default:
+      return side === form;
+  }
+}
+
+const isRTL = I18nManager.isRTL;
+afterEach(() => {
+  I18nManager.isRTL = isRTL;
+});
+
+function styleOf(css: string, className = "a b") {
+  registerCSS(css, { inlineVariables: false });
+  const { unmount } = render(<View testID={testID} className={className} />);
+  const props = screen.getByTestId(testID).props as { style?: Style };
+  const style = StyleSheet.flatten(props.style) as Style | undefined;
+  unmount();
+  return style ?? {};
+}
+
+describe.each([
+  ["left-to-right", false],
+  ["right-to-left", true],
+])("%s", (_, rtl) => {
+  describe.each(["padding", "margin", "inset", "border-width", "border-color"])(
+    "%s",
+    (family) => {
+      const [one, two, oneOut, twoOut] =
+        family === "border-color"
+          ? ["#111111", "#222222", "#111", "#222"]
+          : ["3px", "7px", 3, 7];
+
+      test.each([
+        ["static", (value: string) => value, ""],
+        ["var()", () => "var(--two)", ""],
+        ["!important", (value: string) => value, " !important"],
+      ])("the later %s declaration wins", (_, write, important) => {
+        I18nManager.isRTL = rtl;
+        const wrong: string[] = [];
+
+        for (const earlier of FORMS) {
+          for (const later of FORMS) {
+            const style = styleOf(`
+              .a { ${declare(family, earlier, one)} }
+              .b { --two: ${two}; ${declare(family, later, write(two))}${important} }
+            `);
+            for (const side of ["left", "right", "top"] as const) {
+              const expected = covers(later, side, rtl)
+                ? twoOut
+                : covers(earlier, side, rtl)
+                  ? oneOut
+                  : undefined;
+              const actual = readSide(family, style, side, rtl) as Value;
+              if (actual !== expected) {
+                wrong.push(
+                  `${earlier} then ${later}: ${side} is ${String(actual)}, not ${String(expected)}`,
+                );
+              }
+            }
+          }
+        }
+
+        expect(wrong).toStrictEqual([]);
+      });
+    },
+  );
+
+  test("border-radius", () => {
+    I18nManager.isRTL = rtl;
+    const start = rtl ? "right" : "left";
+    expect(
+      styleOf(".a { border-top-left-radius: 3px } .b { border-radius: 7px }"),
+    ).toStrictEqual({ borderRadius: 7 });
+    expect(
+      styleOf(
+        `.a { border-start-start-radius: 3px } .b { border-top-${start}-radius: 7px }`,
+      ),
+    ).toStrictEqual({
+      [rtl ? "borderTopRightRadius" : "borderTopLeftRadius"]: 7,
+    });
+    expect(
+      styleOf(
+        `.a { border-top-${start}-radius: 3px } .b { border-start-start-radius: 7px }`,
+      ),
+    ).toStrictEqual({ borderStartStartRadius: 7 });
+  });
+});
+
+test("gap replaces row-gap and column-gap", () => {
+  expect(
+    styleOf(".a { column-gap: 3px; row-gap: 4px } .b { gap: 7px }"),
+  ).toStrictEqual({ gap: 7 });
+  expect(styleOf(".a { gap: 3px } .b { column-gap: 7px }")).toStrictEqual({
+    gap: 3,
+    columnGap: 7,
+  });
+});
+
+test("the border shorthands that expand at runtime replace the edges they set", () => {
+  expect(
+    styleOf(
+      ".a { border-left-width: 3px } .b { --w: 7px; border: var(--w) solid red }",
+    ),
+  ).toStrictEqual({ borderWidth: 7, borderStyle: "solid", borderColor: "red" });
+  expect(
+    styleOf(
+      ".a { border-left-width: 3px } .b { --w: 7px; border-inline-width: var(--w) }",
+    ),
+  ).toStrictEqual({ borderStartWidth: 7, borderEndWidth: 7 });
+});
+
+test("a rule leaves the edges it does not set", () => {
+  expect(
+    styleOf(
+      ".a { padding-left: 3px; padding-top: 3px; margin-left: 3px } .b { padding-inline: 7px }",
+    ),
+  ).toStrictEqual({ paddingTop: 3, marginLeft: 3, paddingHorizontal: 7 });
+});
+
+test("a rule that stops matching gives the earlier edge back", () => {
+  registerCSS(".a { padding-left: 3px } .b:disabled { padding-inline: 7px }");
+  const view = render(
+    <View testID={testID} className="a b" {...{ disabled: true }} />,
+  );
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    paddingHorizontal: 7,
+  });
+  view.rerender(
+    <View testID={testID} className="a b" {...{ disabled: false }} />,
+  );
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    paddingLeft: 3,
+  });
+});

@@ -13,6 +13,10 @@ export const Specificity = {
   Inline: 3,
   PseudoElements: 4,
   PseudoClass: 1,
+  // Not specificity: the edge keys a rule writes and overrides (see edge-keys.ts). Kept in this array because the runtime
+  // already reads it for every rule, while a property of their own made mounting distinct rule sets 2% slower on Hermes
+  EdgeWrites: 5,
+  EdgeOverrides: 6,
   // Id: 0, - We don't support ID yet
   // StyleSheet: 0, - We don't support multiple stylesheets
 };
