@@ -14,9 +14,8 @@ const compileFor = (
   options: CompilerOptions = {},
 ): CompiledClass => {
   const compiled = compile(css, options);
-  const rules = (compiled
-    .stylesheet()
-    .s?.find(([name]) => name === className)?.[1] ?? []) as StyleRule[];
+  const rules =
+    compiled.stylesheet().s?.find(([name]) => name === className)?.[1] ?? [];
 
   return {
     rules: rules.map((rule) => {
