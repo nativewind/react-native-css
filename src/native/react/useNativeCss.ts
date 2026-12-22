@@ -134,6 +134,8 @@ CssController.prototype.run = function run(this: CssController) {
   // Going back to the committed state still has to replace an update that is queued
   if (next !== this.latest) {
     this.latest = next;
+    // The queued state can depend on more than the committed one, so follow what it read until the commit does
+    observeReads(this, next.ruleReads);
     this.dispatch({ _c: this, pending: next, pendingAt: this.commits });
   }
 };

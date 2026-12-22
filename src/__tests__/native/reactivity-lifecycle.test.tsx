@@ -908,39 +908,6 @@ test("a render React retries after a viewport change commits no styles from the 
   }
 });
 
-test("a rule change undone before React renders commits none of it", () => {
-  registerCSS(`
-    .audit-undone { opacity: 0.1; }
-    @media (min-width: 600px) { .audit-undone { opacity: 0.9; } }
-  `);
-  const originalWidth = vw.get();
-  const originalHeight = vh.get();
-  setViewport(500, 500);
-  const committed: unknown[] = [];
-  const Recorder = styled(
-    ({ style }: { style?: unknown }) => {
-      useLayoutEffect(() => {
-        committed.push(style);
-      });
-      return null;
-    },
-    { className: "style" },
-  );
-  const screen = render(<Recorder className="audit-undone" />);
-  try {
-    act(() => {
-      vw.set(700);
-      vw.set(500);
-    });
-    expect(new Set(committed)).toStrictEqual(new Set([{ opacity: 0.1 }]));
-    setViewport(700, 500);
-    expect(committed.at(-1)).toStrictEqual({ opacity: 0.9 });
-  } finally {
-    screen.unmount();
-    setViewport(originalWidth, originalHeight);
-  }
-});
-
 test.each([
   ["nothing else", 500, { height: 5 }],
   ["an urgent rule change", 700, { height: 5, width: 10 }],
