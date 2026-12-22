@@ -321,10 +321,15 @@ export function useNativeCss(
     );
   } else {
     // Start from the pending state if a rule change already computed it for this committed state
-    const baseState =
-      holder.pending !== undefined && holder.pendingAt === controller.commits
-        ? holder.pending
-        : committed;
+    let baseState = committed;
+    if (holder.pending !== undefined) {
+      if (holder.pendingAt === controller.commits) {
+        baseState = holder.pending;
+      } else {
+        // `commits` only goes up, so no render can use it again and it would only keep old props alive
+        holder.pending = undefined;
+      }
+    }
 
     if (
       // A hidden element observes nothing, so a rule change can't have reached its state
