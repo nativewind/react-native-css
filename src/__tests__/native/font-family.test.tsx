@@ -131,7 +131,9 @@ describe("a family name that is not a bare ident", () => {
          .a { font-family: var(--f); }`,
       ),
     ).toStrictEqual({ fontFamily: "Helvetica" });
+  });
 
+  test("a quoted multi-word name alone in a variable stays whole", () => {
     expect(
       styleOf(
         "a",
