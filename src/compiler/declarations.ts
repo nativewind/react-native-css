@@ -2859,8 +2859,8 @@ export function parseAspectRatio({
   value,
 }: DeclarationType<"aspect-ratio">): StyleDescriptor {
   if (!value.ratio) {
-    // Plain `auto`. Yoga reads 0 as no ratio, and Reanimated throws on "auto"
-    return 0;
+    // Plain `auto` removes an earlier ratio. Reanimated throws on "auto"
+    return "unset";
   } else if (value.auto) {
     return "auto";
   } else {

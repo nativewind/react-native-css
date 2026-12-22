@@ -33,7 +33,7 @@ describe("Layout - Aspect Ratio", () => {
     act(() => {
       dimensions.set({ ...dimensions.get(), width: 672 });
     });
-    expect(view.props.style).toStrictEqual({ aspectRatio: 0 });
+    expect(view.props.style).toStrictEqual({ aspectRatio: undefined });
   });
 });
 
