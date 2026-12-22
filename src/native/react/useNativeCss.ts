@@ -433,28 +433,15 @@ const configForMapping = weakFamily(function (
   });
 });
 
-// 2-slot cache covers alternating built-in components (e.g. View + Text) without WeakMap lookups
-let lastMap0: StyledConfiguration<any> | undefined;
-let lastCfg0: Config[] | undefined;
-let lastMap1: StyledConfiguration<any> | undefined;
-let lastCfg1: Config[] | undefined;
-
 // Refused by name, since a primitive would otherwise fail inside the WeakMap with a message naming neither styled() nor the argument
 export function mappingToConfig(mapping: StyledConfiguration<any>): Config[] {
-  if (mapping === lastMap0 && lastCfg0 !== undefined) return lastCfg0;
-  if (mapping === lastMap1 && lastCfg1 !== undefined) return lastCfg1;
   if (typeof mapping !== "object" || mapping === null) {
     throw new Error(
       `styled(): mapping must be an object, received ${mapping === null ? "null" : typeof mapping}`,
     );
   }
 
-  const configs = configForMapping(mapping);
-  lastMap1 = lastMap0;
-  lastCfg1 = lastCfg0;
-  lastMap0 = mapping;
-  lastCfg0 = configs;
-  return configs;
+  return configForMapping(mapping);
 }
 
 // Apply native Image fitting before normal, inline, and important props merge.
