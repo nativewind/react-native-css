@@ -26,25 +26,22 @@ const Order = Specificity.Order;
 export const inlineSpecificity: SpecificityArray = [];
 inlineSpecificity[Specificity.Inline] = 1;
 
-/** An unset slot ranks as zero, whether it is a hole in memory or the `null` the sheet's JSON transport writes for one. */
-const rank = (spec: SpecificityArray, slot: number): number => spec[slot] || 0;
-
-/** Most significant first. */
-const slots = [Important, Inline, PseudoElements, ClassName, Order];
-
+/**
+ * Most significant slot first. An unset slot ranks as zero, whether it is a hole in memory or the `null` the sheet's
+ * JSON transport writes for one. Written out slot by slot because it runs for every pair of rules an element sorts.
+ */
 export const specificityCompareFn = (
   a: StyleRule | InlineStyleRecord,
   b: StyleRule | InlineStyleRecord,
-) => {
-  const aSpec = a.s ? a.s : inlineSpecificity;
-  const bSpec = b.s ? b.s : inlineSpecificity;
+): number => {
+  const aSpec = a.s || inlineSpecificity;
+  const bSpec = b.s || inlineSpecificity;
 
-  for (const slot of slots) {
-    const difference = rank(aSpec, slot) - rank(bSpec, slot);
-    if (difference !== 0) {
-      return difference;
-    }
-  }
-
-  return 0;
+  return (
+    (aSpec[Important] || 0) - (bSpec[Important] || 0) ||
+    (aSpec[Inline] || 0) - (bSpec[Inline] || 0) ||
+    (aSpec[PseudoElements] || 0) - (bSpec[PseudoElements] || 0) ||
+    (aSpec[ClassName] || 0) - (bSpec[ClassName] || 0) ||
+    (aSpec[Order] || 0) - (bSpec[Order] || 0)
+  );
 };
