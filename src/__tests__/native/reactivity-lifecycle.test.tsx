@@ -5,6 +5,7 @@ import {
   Suspense,
   use,
   useLayoutEffect,
+  useState,
   type ReactElement,
 } from "react";
 import { Text } from "react-native";
@@ -780,3 +781,69 @@ test.each([
     }
   },
 );
+
+test("an element Suspense hid catches up on a change that only a discarded render has read", async () => {
+  registerCSS(".audit-suspense-hidden { width: 10vw; }");
+  const original = vw.get();
+  vw.set(500);
+  let suspend!: (suspended: boolean) => void;
+  let update!: (count: number) => void;
+  let resolve!: () => void;
+  const pending = new Promise<void>((done) => {
+    resolve = done;
+  });
+  function Sample() {
+    const [count, setCount] = useState(0);
+    update = setCount;
+    return (
+      <View
+        testID="sample"
+        className="audit-suspense-hidden"
+        nativeID={String(count)}
+      />
+    );
+  }
+  function Gate() {
+    const [suspended, setSuspended] = useState(false);
+    suspend = setSuspended;
+    if (suspended) use(pending);
+    return null;
+  }
+  const screen = await renderAsync(
+    <Suspense fallback={null}>
+      <Sample />
+      <Gate />
+    </Suspense>,
+  );
+  const step = (run: () => void) =>
+    act(() => {
+      run();
+      return Promise.resolve();
+    });
+  try {
+    await step(() => {
+      suspend(true);
+    });
+    await step(() => {
+      vw.set(900);
+    });
+    // Reads the new width, then suspends again, so React discards it
+    await step(() => {
+      startTransition(() => {
+        update(1);
+      });
+    });
+    await step(() => {
+      update(0);
+    });
+    await step(resolve);
+    expect(screen.getByTestId("sample").props.style).toStrictEqual({
+      width: 90,
+    });
+  } finally {
+    await screen.unmountAsync();
+    act(() => {
+      vw.set(original);
+    });
+  }
+});

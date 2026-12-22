@@ -82,13 +82,6 @@ export type ComponentState = {
   interactions?: number;
   /** True when this state was produced from a cached StaticClassPlan */
   isPlanState?: boolean | undefined;
-
-  /** Cached layout effect callback & deps tuple owned by this exact state identity */
-  _effectOwner?: ComponentState | undefined;
-  _effectFn?: (() => (() => void) | void) | undefined;
-  _effectDeps?: [ComponentState] | undefined;
-  /** Last stylesObs.version observed while rendering this state */
-  _readVersion?: number | undefined;
 };
 
 interface ControllerHolder {
@@ -148,63 +141,6 @@ CssController.prototype.forceRender = function forceRender(
 
 function createController(): CssControllerInternal {
   return new (CssController as any)();
-}
-
-/**
- * Single toggling closure serving as both the layout effect setup and its
- * cleanup function — halves effect closure allocations per mounted view while
- * remaining safe under StrictMode double-effects and <Activity> replays.
- */
-function createStateCommitEffect(
-  controller: CssControllerInternal,
-  state: ComponentState,
-): () => (() => void) | void {
-  let mounted = false;
-
-  function effectToggle(): (() => void) | void {
-    const ruleEffect = state.ruleEffect;
-    const ruleReads = state.ruleReads;
-    const styleEffect = state.styleEffect;
-    const stylesObs = state.stylesObs;
-
-    if (!mounted) {
-      controller.committed = state;
-      if (controller.pendingRuleState === state) {
-        controller.pendingFromCommitted = undefined;
-        controller.pendingRuleState = undefined;
-      }
-
-      if (
-        ruleReads.length > 0 &&
-        observeReads(ruleEffect, ruleReads) === "moved"
-      ) {
-        ruleEffect.run();
-      } else if (ruleReads.length === 0 && ruleEffect._reads !== undefined) {
-        cleanupEffect(ruleEffect);
-      }
-
-      if (stylesObs) {
-        // React replays the latest render's effect (StrictMode, a re-shown <Activity>), so _readVersion is what it showed
-        stylesObs.get(styleEffect);
-        if (stylesObs.version !== state._readVersion) {
-          styleEffect.run();
-        }
-      }
-
-      if (ruleReads.length === 0 && !stylesObs) {
-        return;
-      }
-
-      mounted = true;
-      return effectToggle;
-    }
-
-    mounted = false;
-    cleanupEffect(ruleEffect);
-    stylesObs?.unsubscribe(styleEffect);
-  }
-
-  return effectToggle;
 }
 
 function stripSourceProp(
@@ -369,27 +305,39 @@ export function useNativeCss(
     }
   }
 
-  let effectFn: () => (() => void) | void;
-  let effectDeps: [ComponentState];
-  if (state._effectOwner === state) {
-    effectFn = state._effectFn!;
-    effectDeps = state._effectDeps!;
-  } else {
-    effectFn = createStateCommitEffect(controller, state);
-    effectDeps = [state];
-    state._effectOwner = state;
-    state._effectFn = effectFn;
-    state._effectDeps = effectDeps;
-  }
+  // React may discard a render, so a render subscribes nothing and one layout effect
+  // subscribes both ruleEffect and styleEffect when a render commits.
+  let readVersion: number | undefined;
+  const { ruleEffect, ruleReads, styleEffect, stylesObs } = state;
 
-  useLayoutEffect(effectFn, effectDeps);
+  useLayoutEffect(() => {
+    controller.committed = state;
+    if (controller.pendingRuleState === state) {
+      controller.pendingFromCommitted = undefined;
+      controller.pendingRuleState = undefined;
+    }
+    if (observeReads(ruleEffect, ruleReads) === "moved") {
+      ruleEffect.run();
+    }
+    if (stylesObs) {
+      // React replays the latest render's effect (StrictMode, a re-shown <Activity>), so readVersion is what it showed
+      stylesObs.get(styleEffect);
+      if (stylesObs.version !== readVersion) {
+        styleEffect.run();
+      }
+    }
+    return () => {
+      cleanupEffect(ruleEffect);
+      stylesObs?.unsubscribe(styleEffect);
+    };
+  }, [state]);
 
   let props = getStyledProps(
     state,
     originalProps,
     type === Image ? adaptImageProps : undefined,
   );
-  state._readVersion = state.stylesObs?.version;
+  readVersion = stylesObs?.version;
 
   if (type === View && props?.onPress) {
     type = Pressable;
