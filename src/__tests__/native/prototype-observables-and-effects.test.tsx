@@ -55,6 +55,22 @@ test("StaticObservable single-observer inline slot promotes to a Set for a secon
   expect(obs.observers.size).toBe(0);
 });
 
+test.each([1, 2])(
+  "clearing the observers copy leaves %i subscriber(s) subscribed",
+  (count) => {
+    const obs = observable(0);
+    const run = jest.fn();
+    for (let i = 0; i < count; i++) obs.get({ run });
+
+    (obs.observers as Set<Effect>).clear();
+    obs.set(1);
+
+    expect(run).toHaveBeenCalledTimes(count);
+    expect(obs.observers.size).toBe(count);
+    expect(isObserved(obs)).toBe(true);
+  },
+);
+
 test("observers lists the subscribers in order, and isObserved follows them down to none", () => {
   const obs = observable(0);
   const order: string[] = [];

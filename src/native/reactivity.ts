@@ -22,7 +22,8 @@ export type Effect = {
 };
 
 export type Observable<Value, Arg = Value> = {
-  observers: Set<Effect>;
+  /** A copy of the subscribers: `get` and `unsubscribe` change them */
+  readonly observers: ReadonlySet<Effect>;
   /** Advances each time the value changes, so a read can be checked later without subscribing */
   readonly version: number;
   get: (effect?: Effect) => Value;
@@ -120,10 +121,10 @@ function notifyObservers(this: ObservableInternal<any, any>): void {
   }
 }
 
-/** The subscribers as a Set, for reading only: `get` and `unsubscribe` change them. Nothing on the render path asks for it */
-function getObservers(this: ObservableInternal<any, any>): Set<Effect> {
-  return (
-    this._set ?? new Set(this._single === undefined ? [] : [this._single])
+/** Always a copy, so changing it can't desync `isObserved` from the subscribers. Nothing on the render path asks for it */
+function getObservers(this: ObservableInternal<any, any>): ReadonlySet<Effect> {
+  return new Set(
+    this._set ?? (this._single === undefined ? [] : [this._single]),
   );
 }
 
