@@ -339,15 +339,19 @@ export function getStaticClassPlan(
 
   let rev = 0;
   let plan: StaticClassPlan | undefined = undefined;
+  let isReplaced = false;
+  const replaced = () => {
+    isReplaced = true;
+    if (plan !== undefined && staticPlanCache.get(key) === plan) {
+      staticPlanCache.delete(key);
+    }
+    return ++rev;
+  };
   const notifier = observable<number>((read) => {
     for (let i = 0; i < classObs.length; i++) {
       const obs = classObs[i];
       if (obs !== undefined && read(obs) !== classVals[i]) {
-        rev++;
-        if (plan !== undefined && staticPlanCache.get(key) === plan) {
-          staticPlanCache.delete(key);
-        }
-        return rev;
+        return replaced();
       }
     }
     if (mediaRules && mediaResults) {
@@ -357,11 +361,7 @@ export function getStaticClassPlan(
           mediaRule !== undefined &&
           testMediaQuery(mediaRule, read) !== mediaResults[i]
         ) {
-          rev++;
-          if (plan !== undefined && staticPlanCache.get(key) === plan) {
-            staticPlanCache.delete(key);
-          }
-          return rev;
+          return replaced();
         }
       }
     }
@@ -369,13 +369,14 @@ export function getStaticClassPlan(
       for (let i = 0; i < varDepObs.length; i++) {
         const depObs = varDepObs[i];
         if (depObs !== undefined && read(depObs) !== varDepVals[i]) {
-          rev++;
-          if (plan !== undefined && staticPlanCache.get(key) === plan) {
-            staticPlanCache.delete(key);
-          }
-          return rev;
+          return replaced();
         }
       }
+    }
+    // Matches again, but an element still on this plan may have queued the one that replaced it
+    if (isReplaced) {
+      isReplaced = false;
+      return ++rev;
     }
     return rev;
   });
