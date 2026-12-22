@@ -118,7 +118,7 @@ describe("the var() path", () => {
         `:root { --x: Georgia; } .other { --x: Verdana; } .a { font-family: Inter, var(--x); }`,
         "a",
       ),
-    ).toStrictEqual([[["Inter", [{}, "var", "x", 1]], "fontFamily"]]);
+    ).toStrictEqual([[[["Inter"], [[{}, "var", "x", 1]]], "fontFamily", 1]]);
   });
 
   test("a var() in front of a literal is left whole", () => {
@@ -127,7 +127,9 @@ describe("the var() path", () => {
         `:root { --x: Georgia; } .other { --x: Verdana; } .a { font-family: var(--x), Helvetica; }`,
         "a",
       ),
-    ).toStrictEqual([[[[{}, "var", "x", 1], "Helvetica"], "fontFamily"]]);
+    ).toStrictEqual([
+      [[[[{}, "var", "x", 1]], ["Helvetica"]], "fontFamily", 1],
+    ]);
   });
 
   test("a fallback is emitted whole, whatever shape it has", () => {
@@ -143,7 +145,11 @@ describe("the var() path", () => {
         "a",
       ),
     ).toStrictEqual([
-      [[{}, "var", ["missing", ["Inter", "Helvetica"]], 1], "fontFamily", 1],
+      [
+        [{}, "var", ["missing", [["Inter"], ["Helvetica"]]], 1],
+        "fontFamily",
+        1,
+      ],
     ]);
 
     expect(
@@ -162,7 +168,7 @@ describe("the var() path", () => {
 });
 
 describe("what a var() cannot carry", () => {
-  test("KNOWN LIMIT: a space group and a comma group compile to the same value", () => {
+  test("a space group and a comma group compile to different values", () => {
     const spaceGroup = variablesFor(
       `.b { --f: Helvetica Neue; } .c { --f: x; }`,
       "b",
@@ -173,10 +179,7 @@ describe("what a var() cannot carry", () => {
     );
 
     expect(spaceGroup).toStrictEqual([["f", ["Helvetica", "Neue"]]]);
-    expect(commaGroup).toStrictEqual([["f", ["Inter", "Helvetica"]]]);
-    expect(spaceGroup.map(([, value]) => typeof value)).toStrictEqual(
-      commaGroup.map(([, value]) => typeof value),
-    );
+    expect(commaGroup).toStrictEqual([["f", [["Inter"], ["Helvetica"]]]]);
 
     expect(
       variablesFor(`.b { --f: "Helvetica Neue"; } .c { --f: x; }`, "b"),

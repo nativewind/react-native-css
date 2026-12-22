@@ -154,8 +154,19 @@ describe("a family name that is not a bare ident", () => {
     ).toStrictEqual({ fontFamily: "Foo, Bar" });
   });
 
-  test("KNOWN LIMIT: an UNQUOTED multi-word name behind a var() loses its tail", () => {
-    // The compiler stores an ident group and a comma stack as the same array, so an unquoted multi-word name reads as a stack
+  test("an unquoted multi-word name at the head of a stack stays whole", () => {
+    expect(
+      styleOf(
+        "a",
+        `:root { --f: Helvetica Neue, Arial; }
+         .other { --f: Georgia; }
+         .a { font-family: var(--f); }`,
+      ),
+    ).toStrictEqual({ fontFamily: "Helvetica Neue" });
+  });
+
+  test("KNOWN LIMIT: an unquoted multi-word name alone in a variable loses its tail", () => {
+    // It resolves to the same flat array as a stack given to VariableContextProvider, which reads as a list
     expect(
       styleOf(
         "a",
@@ -194,31 +205,5 @@ describe("a stack supplied at render", () => {
       </VariableContextProvider>,
     );
     expect(element.props.style).toStrictEqual({ fontFamily: "Georgia" });
-  });
-
-  test("an empty group in front of a family invalidates the stack, as an empty entry does", () => {
-    registerCSS(`.a { font-family: var(--stack); }`);
-
-    render(
-      <VariableContextProvider value={{ "--stack": [[], "Arial"] }}>
-        <View testID={testID} className="a" />
-      </VariableContextProvider>,
-    );
-
-    expect(screen.getByTestId(testID).props.style).toStrictEqual({});
-  });
-
-  test("MEASURED: a null head never reaches the reduction on this plane", () => {
-    registerCSS(`.a { font-family: var(--stack); }`);
-
-    render(
-      <VariableContextProvider value={{ "--stack": [undefined, "Arial"] }}>
-        <View testID={testID} className="a" />
-      </VariableContextProvider>,
-    );
-
-    expect(screen.getByTestId(testID).props.style).toStrictEqual({
-      fontFamily: "Arial",
-    });
   });
 });

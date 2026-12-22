@@ -23,8 +23,7 @@ describe("the reduction", () => {
     expect(typeof target.fontFamily).toBe("string");
   });
 
-  test("a nested stack is flattened, not descended into", () => {
-    expect(applyFontFamily([[...FONT_SANS_STACK]]).fontFamily).toBe("Inter");
+  test("a comma-separated stack reads its first item", () => {
     expect(applyFontFamily([["Inter"], "Arial"]).fontFamily).toBe("Inter");
   });
 

@@ -40,7 +40,13 @@ export function narrowFontFamily(value: unknown): FontFamilyNarrowing {
   let narrowing: FontFamilyNarrowing = NONE;
 
   for (const entry of value) {
-    const entryNarrowing = narrowFontFamily(entry);
+    // A comma-separated stack holds each entry as its tokens, so an unquoted multi-word name is several strings
+    const entryNarrowing: FontFamilyNarrowing =
+      Array.isArray(entry) &&
+      entry.length > 1 &&
+      entry.every((token) => typeof token === "string")
+        ? { kind: "family", family: entry.join(" ") }
+        : narrowFontFamily(entry);
 
     switch (entryNarrowing.kind) {
       case "none":
