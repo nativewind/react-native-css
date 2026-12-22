@@ -16,8 +16,8 @@ import {
   family,
   isObserved,
   VAR_SYMBOL,
-  type AnyEffect,
   type ComputedObservableInternal,
+  type Effect,
   type VariableContextValue,
 } from "../reactivity";
 import { calculateProps } from "./calculate-props";
@@ -178,7 +178,7 @@ StylesObservable.prototype.constructor = StylesObservable;
 
 StylesObservable.prototype.get = function get(
   this: StylesObservableInternal,
-  subscriber?: AnyEffect,
+  subscriber?: Effect,
 ): CalculatedProps {
   const wasObserved = isObserved(this);
   const value = ComputedObservable.prototype.get.call(this, subscriber);
@@ -191,7 +191,7 @@ StylesObservable.prototype.get = function get(
 
 StylesObservable.prototype.unsubscribe = function unsubscribe(
   this: StylesObservableInternal,
-  subscriber: AnyEffect,
+  subscriber: Effect,
 ): void {
   ComputedObservable.prototype.unsubscribe.call(this, subscriber);
   if (!isObserved(this)) {
@@ -231,7 +231,7 @@ function applyInteractions(
   const interactions = state.interactions;
   if (!interactions) return;
 
-  const weakKey = state.ruleEffectGetter ?? state.ruleEffect;
+  const weakKey = state.ruleEffect;
 
   if (interactions & INTERACTION_HOVER) {
     result.onHoverIn = getInteractionHandler(

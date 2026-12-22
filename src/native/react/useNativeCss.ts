@@ -24,9 +24,6 @@ import {
   weakFamily,
   type ContainerContextValue,
   type Effect,
-  type FastEffect,
-  type Getter,
-  type Observable,
   type RenderReads,
   type VariableContextValue,
 } from "../reactivity";
@@ -50,12 +47,10 @@ export type ComponentState = {
   configs: Config[];
 
   /** Reactive tracking */
-  ruleEffect: Effect | FastEffect;
-  /** Kept optional for internal/test callers; interaction families key on ruleEffect */
-  ruleEffectGetter?: Getter | undefined;
+  ruleEffect: Effect;
   /** What the rule pass that produced this state read, for the commit to observe */
   ruleReads: RenderReads;
-  styleEffect: Effect | FastEffect;
+  styleEffect: Effect;
 
   /** The components props */
   currentProps?: Record<string, any> | undefined | null;
@@ -86,17 +81,13 @@ function shallowCopyState(state: ComponentState): ComponentState {
   return { ...state };
 }
 
-interface RuleEffectImpl extends FastEffect {
-  observers?: Set<Observable<any, any>> | undefined;
-  _singleObs?: Observable<any, any> | undefined;
-  _reads?: RenderReads | undefined;
+interface RuleEffectImpl extends Effect {
   committed: ComponentState;
   setState: Dispatch<SetStateAction<ComponentState>>;
 }
 
 function RuleEffectImpl(this: RuleEffectImpl) {
   this.observers = undefined;
-  this._singleObs = undefined;
   this._reads = undefined;
   this.committed = undefined!;
   this.setState = undefined!;
@@ -111,7 +102,7 @@ RuleEffectImpl.prototype.run = function run(this: RuleEffectImpl) {
   }
 };
 
-interface StyleEffectImpl extends FastEffect {
+interface StyleEffectImpl extends Effect {
   setState: Dispatch<SetStateAction<ComponentState>>;
 }
 
@@ -258,7 +249,7 @@ export function useNativeCss(
   if (state.containers) {
     // Publish a new props snapshot even when this component's own rules did not
     // change. Descendants can depend on an ancestor attribute through a group.
-    const weakKey = state.ruleEffectGetter ?? state.ruleEffect;
+    const weakKey = state.ruleEffect;
     const containers = Object.fromEntries(
       Object.entries(state.containers).map(([name, container]) => [
         name,

@@ -14,38 +14,27 @@ import type { ReducedMotionPreference } from "../runtime.types";
 import { VAR_SYMBOL } from "../utilities/var-symbol";
 
 export type Effect = {
-  observers: Set<Observable<any, any>>;
-  run(): void;
-};
-
-/**
- * Lightweight internal effect used by useNativeCss to avoid allocating a Set
- * per mounted component when an effect tracks 0, 1, or flat RenderReads
- * dependencies directly.
- */
-export type FastEffect = {
+  /** What each `get(effect)` subscribed it to. A component's effects have no Set, as they release through `_reads` or by name */
   observers?: Set<Observable<any, any>> | undefined;
-  _singleObs?: Observable<any, any> | undefined;
+  /** What `observeReads` subscribed the effect to */
   _reads?: RenderReads | undefined;
   run(): void;
 };
-
-export type AnyEffect = Effect | FastEffect;
 
 export type Observable<Value, Arg = Value> = {
   observers: Set<Effect>;
   /** Advances each time the value changes, so a read can be checked later without subscribing */
   readonly version: number;
-  get: (effect?: AnyEffect) => Value;
+  get: (effect?: Effect) => Value;
   set: (arg: Arg) => void;
   run: () => void;
-  unsubscribe: (effect: AnyEffect) => void;
+  unsubscribe: (effect: Effect) => void;
 };
-export type Read<Value, Arg> = (get: Getter, arg?: Arg) => Value;
+type Read<Value, Arg> = (get: Getter, arg?: Arg) => Value;
 export type Getter = <Value>(observable: Observable<Value, any>) => Value;
 
 export type ObservableBatch = {
-  current?: Set<AnyEffect>;
+  current?: Set<Effect>;
 };
 
 declare global {
@@ -53,21 +42,20 @@ declare global {
 }
 
 /** Advances whenever any observable's value changes, so an unobserved value checked since then skips re-walking its sources. Pinned like the reactivity state for dual-package splits. */
-export const changes = (globalThis.__react_native_css_changes ??= { count: 0 });
+const changes = (globalThis.__react_native_css_changes ??= { count: 0 });
 
 interface ObservableInternal<Value, Arg = Value> extends Observable<Value, Arg> {
   version: number;
-  _single: AnyEffect | undefined;
-  _set: Set<AnyEffect> | undefined;
-  _isStaticObs?: boolean;
-  _addObserver(sub: AnyEffect): void;
-  _removeObserver(sub: AnyEffect): boolean;
+  _single: Effect | undefined;
+  _set: Set<Effect> | undefined;
+  _addObserver(sub: Effect): void;
+  _removeObserver(sub: Effect): boolean;
   _notify(): void;
 }
 
 function addObserver(
   this: ObservableInternal<any, any>,
-  sub: AnyEffect,
+  sub: Effect,
 ): void {
   const set = this._set;
   if (set !== undefined) {
@@ -82,7 +70,7 @@ function addObserver(
   if (single === sub) {
     return;
   }
-  const next = new Set<AnyEffect>();
+  const next = new Set<Effect>();
   next.add(single);
   next.add(sub);
   this._set = next;
@@ -91,7 +79,7 @@ function addObserver(
 
 function removeObserver(
   this: ObservableInternal<any, any>,
-  sub: AnyEffect,
+  sub: Effect,
 ): boolean {
   const set = this._set;
   if (set !== undefined) {
@@ -135,7 +123,7 @@ function getObservers(this: ObservableInternal<any, any>): Set<Effect> {
     this._set = new Set(this._single === undefined ? [] : [this._single]);
     this._single = undefined;
   }
-  return this._set as Set<Effect>;
+  return this._set;
 }
 
 /** Whether anything subscribes to `observable`, without allocating its `observers` */
@@ -144,15 +132,14 @@ export function isObserved(observable: Observable<any, any>): boolean {
   return _set !== undefined ? _set.size > 0 : _single !== undefined;
 }
 
-export interface StaticObservableInternal<Value, Arg = Value>
+interface StaticObservableInternal<Value, Arg = Value>
   extends ObservableInternal<Value, Arg> {
-  _isStaticObs: true;
   _value: Value;
   _equality: (value1: Value, value2: Value) => boolean;
   _onSet: (() => void) | undefined;
 }
 
-export function StaticObservable<Value, Arg = Value>(
+function StaticObservable<Value, Arg = Value>(
   this: StaticObservableInternal<Value, Arg>,
   init: Value,
   equality: (value1: Value, value2: Value) => boolean = Object.is,
@@ -166,7 +153,6 @@ export function StaticObservable<Value, Arg = Value>(
   this._onSet = onSet;
 }
 
-StaticObservable.prototype._isStaticObs = true;
 StaticObservable.prototype._addObserver = addObserver;
 StaticObservable.prototype._removeObserver = removeObserver;
 StaticObservable.prototype._notify = notifyObservers;
@@ -176,7 +162,7 @@ Object.defineProperty(StaticObservable.prototype, "observers", {
 
 StaticObservable.prototype.get = function get<Value, Arg>(
   this: StaticObservableInternal<Value, Arg>,
-  subscriber?: AnyEffect,
+  subscriber?: Effect,
 ): Value {
   if (subscriber !== undefined) {
     this._addObserver(subscriber);
@@ -213,7 +199,7 @@ StaticObservable.prototype.run = function run<Value, Arg>(
 
 StaticObservable.prototype.unsubscribe = function unsubscribe<Value, Arg>(
   this: StaticObservableInternal<Value, Arg>,
-  subscriber: AnyEffect,
+  subscriber: Effect,
 ): void {
   this._removeObserver(subscriber);
   if (subscriber.observers !== undefined) {
@@ -351,7 +337,7 @@ ComputedObservable.prototype._compute = function _compute<Value, Arg>(
 
 ComputedObservable.prototype.get = function get<Value, Arg>(
   this: ComputedObservableInternal<Value, Arg>,
-  subscriber?: AnyEffect,
+  subscriber?: Effect,
 ): Value {
   // While observed, a computed value is kept current by its sources
   const wasObserved = isObserved(this);
@@ -413,7 +399,7 @@ ComputedObservable.prototype.run = function run<Value, Arg>(
 
 ComputedObservable.prototype.unsubscribe = function unsubscribe<Value, Arg>(
   this: ComputedObservableInternal<Value, Arg>,
-  subscriber: AnyEffect,
+  subscriber: Effect,
 ): void {
   const removed = this._removeObserver(subscriber);
   if (removed && this._effect !== undefined && !isObserved(this)) {
@@ -434,44 +420,25 @@ export function observable<Value, Arg = Value>(
   return new (StaticObservable as any)(init, equality);
 }
 
-export function cleanupEffect(effect: AnyEffect) {
+export function cleanupEffect(effect: Effect) {
   if (!effect) return;
-  const observers = effect.observers;
-  if (observers !== undefined) {
-    if (observers.size === 0) return;
+  const { observers, _reads: reads } = effect;
+  if (reads !== undefined) {
+    effect._reads = undefined;
+    for (let i = 0; i < reads.length; i += 2) {
+      (reads[i] as Observable<any, any>).unsubscribe(effect);
+    }
+  }
+  if (observers !== undefined && observers.size > 0) {
     for (const dep of observers) {
       dep.unsubscribe(effect);
     }
     observers.clear();
-    return;
-  }
-  const fast = effect as FastEffect;
-  const single = fast._singleObs;
-  if (single !== undefined) {
-    fast._singleObs = undefined;
-    if ((single as ObservableInternal<any, any>)._isStaticObs) {
-      (single as ObservableInternal<any, any>)._removeObserver(fast);
-    } else {
-      single.unsubscribe(fast);
-    }
-    return;
-  }
-  const reads = fast._reads;
-  if (reads !== undefined) {
-    fast._reads = undefined;
-    for (let i = 0; i < reads.length; i += 2) {
-      const obs = reads[i] as ObservableInternal<any, any>;
-      if (obs._isStaticObs) {
-        obs._removeObserver(fast);
-      } else {
-        obs.unsubscribe(fast);
-      }
-    }
   }
 }
 
 export function batch(update: () => void) {
-  const notified = new Set<AnyEffect>();
+  const notified = new Set<Effect>();
   observableBatch.current = notified;
   update();
 
@@ -527,107 +494,21 @@ export function readSameObservables(left: RenderReads, right: RenderReads) {
   return true;
 }
 
-function readsContains(reads: RenderReads, target: unknown): boolean {
-  for (let i = 0; i < reads.length; i += 2) {
-    if (reads[i] === target) return true;
-  }
-  return false;
-}
-
 /** Make `effect` observe exactly what a committed render read, answering whether any of it moved since */
 export function observeReads(
-  effect: AnyEffect,
+  effect: Effect,
   reads: RenderReads,
 ): "moved" | "unmoved" {
-  // FastEffect path (no Set on effect — tracks _singleObs or _reads directly)
-  if (effect.observers === undefined) {
-    const fast = effect as FastEffect;
-    const len = reads.length;
-
-    if (len === 0) {
-      cleanupEffect(fast);
-      return "unmoved";
-    }
-
-    if (len === 2) {
-      const obs = reads[0] as ObservableInternal<any, any>;
-      const prevSingle = fast._singleObs;
-      const prevReads = fast._reads;
-
-      // Subscribe before unsubscribing so shared obs never drop to 0 observers
-      if (prevSingle !== obs) {
-        if (obs._isStaticObs) {
-          obs._addObserver(fast);
-        } else {
-          obs.get(fast);
-        }
-        fast._singleObs = obs;
-      }
-      if (prevSingle !== undefined && prevSingle !== obs) {
-        prevSingle.unsubscribe(fast);
-      }
-      if (prevReads !== undefined) {
-        fast._reads = undefined;
-        for (let i = 0; i < prevReads.length; i += 2) {
-          const oldObs = prevReads[i] as Observable<any, any>;
-          if (oldObs !== obs) {
-            oldObs.unsubscribe(fast);
-          }
-        }
-      }
-      return obs.version !== reads[1] ? "moved" : "unmoved";
-    }
-
-    const prevSingle = fast._singleObs;
-    const prevReads = fast._reads;
-    let moved = false;
-
-    for (let i = 0; i < len; i += 2) {
-      const obs = reads[i] as ObservableInternal<any, any>;
-      if (obs._isStaticObs) {
-        obs._addObserver(fast);
-      } else {
-        obs.get(fast);
-      }
-      if (obs.version !== reads[i + 1]) {
-        moved = true;
-      }
-    }
-
-    fast._singleObs = undefined;
-    fast._reads = reads;
-
-    if (prevSingle !== undefined && !readsContains(reads, prevSingle)) {
-      prevSingle.unsubscribe(fast);
-    }
-    if (prevReads !== undefined && prevReads !== reads) {
-      for (let i = 0; i < prevReads.length; i += 2) {
-        const oldObs = prevReads[i] as Observable<any, any>;
-        if (!readsContains(reads, oldObs)) {
-          oldObs.unsubscribe(fast);
-        }
-      }
-    }
-    return moved ? "moved" : "unmoved";
-  }
-
-  // Standard Effect path (effect.observers is a Set)
-  const read =
-    effect.observers.size > 0 ? new Set<Observable<any, any>>() : undefined;
+  // A no-op after the layout effect's own cleanup
+  cleanupEffect(effect);
+  // Recorded before subscribing, so a computation that throws part-way leaves nothing cleanupEffect cannot release
+  effect._reads = reads;
   let moved = false;
   for (let i = 0; i < reads.length; i += 2) {
     const observable = reads[i] as Observable<any, any>;
-    read?.add(observable);
     observable.get(effect);
     if (observable.version !== reads[i + 1]) {
       moved = true;
-    }
-  }
-  if (read) {
-    for (const observable of effect.observers) {
-      if (!read.has(observable)) {
-        observable.unsubscribe(effect);
-      }
     }
   }
   return moved ? "moved" : "unmoved";
@@ -650,10 +531,6 @@ export function family<Key, Result = Key, Args extends any = void>(
     {
       get(key: Key) {
         return map.get(key);
-      },
-      set(key: Key, value: Result) {
-        map.set(key, value);
-        return value;
       },
       delete(key: Key) {
         return map.delete(key);

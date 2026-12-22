@@ -176,7 +176,7 @@ export function updateRules(
     }
   }
 
-  const weakKey = state.ruleEffectGetter ?? state.ruleEffect;
+  const weakKey = state.ruleEffect;
 
   // React may discard the render this pass runs in, so it subscribes nothing and the commit observes what it read.
   // Allocate reads lazily so unstyled views share EMPTY_READS, and only create a Getter closure if needed.

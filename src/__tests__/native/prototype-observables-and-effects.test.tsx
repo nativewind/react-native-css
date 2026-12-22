@@ -2,13 +2,14 @@ import {
   batch,
   cleanupEffect,
   createStaticObservable,
+  isObserved,
   observable,
   observeReads,
-  type FastEffect,
+  type Effect,
   type Observable,
 } from "../../native/reactivity";
 
-test("StaticObservable single-observer inline slot promotes cleanly to Set and supports observers view", () => {
+test("StaticObservable single-observer inline slot promotes to a Set for a second observer", () => {
   const onSet = jest.fn();
   const obs = createStaticObservable<number>(1, Object.is, onSet);
   const calls: string[] = [];
@@ -54,39 +55,94 @@ test("StaticObservable single-observer inline slot promotes cleanly to Set and s
   expect(obs.observers.size).toBe(0);
 });
 
-test("FastEffect observeReads tracks single and multi-dep reads without allocating a Set", () => {
+test("asking for observers keeps the subscribers, in order, as a live Set", () => {
+  const obs = observable(0);
+  const order: string[] = [];
+  const first: Effect = { run: () => order.push("first") };
+  const second: Effect = { run: () => order.push("second") };
+
+  obs.get(first);
+  const { observers } = obs;
+  expect(observers).toStrictEqual(new Set([first]));
+
+  obs.get(second);
+  expect(obs.observers).toBe(observers);
+  expect(observers.size).toBe(2);
+
+  obs.set(1);
+  expect(order).toStrictEqual(["first", "second"]);
+
+  observers.delete(first);
+  obs.unsubscribe(second);
+  expect(isObserved(obs)).toBe(false);
+});
+
+test("observeReads tracks reads on an effect that has no Set of its own", () => {
   const a = observable(1);
   const b = observable(10);
   const c = observable(100);
-  const runs = jest.fn();
-  const effect: FastEffect = { run: runs };
+  const run = jest.fn();
+  const effect: Effect = { run };
 
-  // Single-dep fast path
   expect(observeReads(effect, [a, a.version])).toBe("unmoved");
   expect(effect.observers).toBeUndefined();
-  expect(effect._singleObs).toBe(a);
-  expect(a.observers.size).toBe(1);
+  expect(isObserved(a)).toBe(true);
 
   a.set(2);
-  expect(runs).toHaveBeenCalledTimes(1);
+  expect(run).toHaveBeenCalledTimes(1);
 
-  // Swap single dep: unsubscribes old, subscribes new, detects stale version
+  // Swapping the reads releases the old one and reports a version that moved
   expect(observeReads(effect, [b, b.version - 1])).toBe("moved");
-  expect(a.observers.size).toBe(0);
-  expect(b.observers.size).toBe(1);
-  expect(effect._singleObs).toBe(b);
+  expect(isObserved(a)).toBe(false);
+  expect(isObserved(b)).toBe(true);
 
-  // Multi-dep flat RenderReads path (still no Set on effect)
   expect(observeReads(effect, [b, b.version, c, c.version])).toBe("unmoved");
-  expect(effect.observers).toBeUndefined();
-  expect(effect._singleObs).toBeUndefined();
-  expect(b.observers.size).toBe(1);
-  expect(c.observers.size).toBe(1);
+  expect(isObserved(b)).toBe(true);
+  expect(isObserved(c)).toBe(true);
 
-  // Cleanup releases all dependencies
   cleanupEffect(effect);
-  expect(b.observers.size).toBe(0);
-  expect(c.observers.size).toBe(0);
+  expect(isObserved(b)).toBe(false);
+  expect(isObserved(c)).toBe(false);
+});
+
+test("cleanup releases what observeReads subscribed before a computation threw", () => {
+  const source = observable(0);
+  const broken = observable((read) => {
+    if (read(source) > 0) throw new Error("boom");
+    return 0;
+  });
+  const effect: Effect = { run: jest.fn() };
+  const reads = [source, source.version, broken, broken.version];
+
+  source.set(1);
+  expect(() => observeReads(effect, reads)).toThrow("boom");
+  cleanupEffect(effect);
+  expect(isObserved(source)).toBe(false);
+  expect(isObserved(broken)).toBe(false);
+});
+
+test("an effect that swaps its own subscription while notified leaves the others notified once", () => {
+  const source = observable(0);
+  const other = observable(0);
+  const runs: string[] = [];
+  const late: Effect = { run: () => runs.push("late") };
+  const swapping: Effect = {
+    run: () => {
+      runs.push("swapping");
+      cleanupEffect(swapping);
+      observeReads(swapping, [other, other.version]);
+      source.get(late);
+    },
+  };
+
+  observeReads(swapping, [source, source.version]);
+  source.set(1);
+  expect(runs).toStrictEqual(["swapping"]);
+
+  source.set(2);
+  expect(runs).toStrictEqual(["swapping", "late"]);
+  other.set(1);
+  expect(runs).toStrictEqual(["swapping", "late", "swapping"]);
 });
 
 test("ComputedObservable recovers cleanly after a throwing computation", () => {
