@@ -224,3 +224,33 @@ test("dynamic clamp prefers the minimum when bounds cross and follows new values
     expect(screen.getByTestId(testID).props.style.width).toBe(expected);
   }
 });
+
+test.each([
+  ["calc(var(--angle) * -1)", "-6deg"],
+  ["calc(-1 * var(--angle))", "-6deg"],
+  ["calc(var(--angle) + 4deg)", "10deg"],
+  ["calc((var(--angle) - 2deg) / 2)", "2deg"],
+  ["calc(var(--half-turn) + 90deg)", "270deg"],
+  ["calc(calc(var(--angle) * 2) * -1)", "-12deg"],
+  // Invalid: an <angle> only adds to an <angle> and only multiplies a <number>
+  ["calc(var(--angle) + 5)", undefined],
+  ["calc(var(--angle) - 5px)", undefined],
+  ["calc(var(--angle) * var(--angle))", undefined],
+  ["calc(var(--angle) * 50%)", undefined],
+  ["calc(2 / var(--angle))", undefined],
+])("angle: %s", (value, rotate) => {
+  registerCSS(
+    `.my-class {
+        --angle: 6deg;
+        --half-turn: 3.141592653589793rad;
+        transform: rotate(${value});
+      }`,
+    { inlineVariables: false },
+  );
+
+  render(<View testID={testID} className="my-class" />);
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    transform: rotate === undefined ? [] : [{ rotate }],
+  });
+});

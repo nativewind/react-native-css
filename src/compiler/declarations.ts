@@ -3100,9 +3100,15 @@ export function parseCalcArguments(
         }
         break;
       }
+      case "angle": {
+        const value = parseAngle(arg.value, builder);
+        if (value !== undefined) {
+          parsed.push(value);
+        }
+        break;
+      }
       case "color":
       case "url":
-      case "angle":
       case "time":
       case "resolution":
       case "dashed-ident":
