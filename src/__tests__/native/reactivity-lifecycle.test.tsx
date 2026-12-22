@@ -719,3 +719,64 @@ test.each([
     }
   },
 );
+
+test.each([
+  [
+    "a query other than the first to change",
+    `@media (min-height: 600px) { .audit-queued { height: 9px; } }
+     @media (min-width: 600px) { .audit-queued { width: 9px; } }`,
+    { width: 500, height: 500 },
+    () => {
+      vw.set(700);
+      vh.set(700);
+      vw.set(500);
+    },
+    { opacity: 0.1, height: 9 },
+  ],
+  [
+    "a condition only the queued update read",
+    `@media (min-width: 600px) and (min-height: 600px) { .audit-queued { opacity: 0.9; } }`,
+    { width: 500, height: 700 },
+    () => {
+      vw.set(700);
+      vh.set(500);
+    },
+    { opacity: 0.1 },
+  ],
+] as const)(
+  "several rule changes before React renders commit only the last styles, with %s",
+  (_change, media, start, change, expected) => {
+    registerCSS(`.audit-queued { opacity: 0.1; } ${media}`);
+    const originalWidth = vw.get();
+    const originalHeight = vh.get();
+    setViewport(start.width, start.height);
+    const committed: unknown[] = [];
+    const Recorder = styled(
+      ({ style }: { style?: unknown }) => {
+        useLayoutEffect(() => {
+          committed.push(style);
+        });
+        return null;
+      },
+      { className: "style" },
+    );
+    // The first use of a className is uncached and the rest share its cached plan
+    const screen = render(
+      <>
+        <Recorder className="audit-queued" />
+        <Recorder className="audit-queued" />
+        <Recorder className="audit-queued" />
+      </>,
+    );
+    committed.length = 0;
+    try {
+      act(change);
+      for (const style of committed) {
+        expect(style).toStrictEqual(expected);
+      }
+    } finally {
+      screen.unmount();
+      setViewport(originalWidth, originalHeight);
+    }
+  },
+);
