@@ -847,3 +847,63 @@ test("an element Suspense hid catches up on a change that only a discarded rende
     });
   }
 });
+
+test("a render React retries after a viewport change commits no styles from the discarded attempt", async () => {
+  registerCSS(`
+    .audit-retry-first { opacity: 0.1; }
+    .audit-retry-second { opacity: 0.3; }
+    @media (min-width: 600px) { .audit-retry-second { opacity: 0.9; } }
+  `);
+  const originalWidth = vw.get();
+  const originalHeight = vh.get();
+  setViewport(500, 500);
+  const committed: unknown[] = [];
+  const Recorder = styled(
+    ({ style }: { style?: unknown }) => {
+      useLayoutEffect(() => {
+        committed.push(style);
+      });
+      return null;
+    },
+    { className: "style" },
+  );
+  let change!: (changed: boolean) => void;
+  let resolve!: () => void;
+  const pending = new Promise<void>((done) => {
+    resolve = done;
+  });
+  function Gate({ suspended }: { suspended: boolean }) {
+    if (suspended) use(pending);
+    return null;
+  }
+  function Sample() {
+    const [changed, setChanged] = useState(false);
+    change = setChanged;
+    return (
+      <Suspense fallback={null}>
+        <Recorder
+          className={changed ? "audit-retry-second" : "audit-retry-first"}
+        />
+        <Gate suspended={changed} />
+      </Suspense>
+    );
+  }
+  const screen = await renderAsync(<Sample />);
+  try {
+    await act(() => {
+      startTransition(() => {
+        change(true);
+      });
+      return Promise.resolve();
+    });
+    setViewport(700, 500);
+    await act(() => {
+      resolve();
+      return Promise.resolve();
+    });
+    expect(committed).toStrictEqual([{ opacity: 0.1 }, { opacity: 0.9 }]);
+  } finally {
+    await screen.unmountAsync();
+    setViewport(originalWidth, originalHeight);
+  }
+});

@@ -496,6 +496,17 @@ export function readSameObservables(left: RenderReads, right: RenderReads) {
   return true;
 }
 
+/** Whether nothing in `reads` has changed since it was recorded. Subscribes to nothing */
+export function readsAreCurrent(reads: RenderReads): boolean {
+  for (let i = 0; i < reads.length; i += 2) {
+    const observable = reads[i] as Observable<any, any>;
+    // Brings an unobserved computed value, and so its version, up to date
+    observable.get();
+    if (observable.version !== reads[i + 1]) return false;
+  }
+  return true;
+}
+
 /** Make `effect` observe exactly what a committed render read, answering whether any of it moved since */
 export function observeReads(
   effect: Effect,

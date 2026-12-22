@@ -1,6 +1,7 @@
-import { Activity } from "react";
+import { Activity, useLayoutEffect } from "react";
 
 import { act, render } from "@testing-library/react-native";
+import { styled } from "react-native-css";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 import { colorScheme, vars } from "react-native-css/runtime";
@@ -214,3 +215,43 @@ test.each(["hidden", "visible"] as const)(
     screen.unmount();
   },
 );
+
+test("a class changed away and back while hidden commits only the current styles when shown", () => {
+  registerCSS(`
+.audit-activity-scheme { opacity: 0.3; }
+@media (prefers-color-scheme: dark) { .audit-activity-scheme { opacity: 0.9; } }
+.audit-activity-other { opacity: 0.1; }
+`);
+  act(() => {
+    colorScheme.set("light");
+  });
+  const committed: unknown[] = [];
+  const Recorder = styled(
+    ({ style }: { style?: unknown }) => {
+      useLayoutEffect(() => {
+        committed.push(style);
+      });
+      return null;
+    },
+    { className: "style" },
+  );
+  const tree = (mode: "hidden" | "visible", className: string) => (
+    <Activity mode={mode}>
+      <Recorder className={className} />
+    </Activity>
+  );
+  const screen = render(tree("visible", "audit-activity-scheme"));
+  try {
+    screen.rerender(tree("hidden", "audit-activity-other"));
+    act(() => {
+      colorScheme.set("dark");
+    });
+    screen.rerender(tree("visible", "audit-activity-scheme"));
+    expect(committed).toStrictEqual([{ opacity: 0.3 }, { opacity: 0.9 }]);
+  } finally {
+    screen.unmount();
+    act(() => {
+      colorScheme.set("light");
+    });
+  }
+});

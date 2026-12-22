@@ -19,6 +19,7 @@ import {
   ContainerContext,
   EMPTY_READS,
   observeReads,
+  readsAreCurrent,
   weakFamily,
   type ContainerContextValue,
   type Effect,
@@ -263,6 +264,7 @@ export function useNativeCss(
     rendered !== committed &&
     rendered.inheritedVariables === inheritedVariables &&
     rendered.inheritedContainers === inheritedContainers &&
+    readsAreCurrent(rendered.ruleReads) &&
     !testGuards(
       rendered,
       originalProps,
@@ -300,6 +302,9 @@ export function useNativeCss(
     const baseState = controller.pending ?? committed;
 
     if (
+      // A hidden element observes nothing, so a rule change can't have reached its state
+      (controller._reads === undefined &&
+        !readsAreCurrent(baseState.ruleReads)) ||
       testGuards(
         baseState,
         originalProps,
