@@ -1,5 +1,5 @@
 /* eslint-disable */
-import { commaListItems, narrowFontFamily } from "react-native-css/utilities";
+import { commaListItems } from "react-native-css/utilities";
 
 import { ShortHandSymbol } from "../native/styles/constants";
 
@@ -45,11 +45,6 @@ export function applyShorthand(value: any) {
   return target;
 }
 
-// applyDeclarations parks { [prop]: true } on the target while a delayed value resolves
-function isDelayedMarker(value: unknown): boolean {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 export function applyValue(
   target: Record<string, any>,
   prop: string,
@@ -71,22 +66,20 @@ export function applyValue(
       return;
     }
 
+    // React Native takes one font family, and unlike a written stack one behind a
+    // var() reaches here whole. An unquoted multi-word name is several tokens.
+    if (prop === "fontFamily" && Array.isArray(value)) {
+      const family: unknown = value[0];
+      target[prop] = Array.isArray(family) ? family.join(" ") : family;
+      return;
+    }
+
     // React Native's list props take a comma-separated list with one-token
     // items bare. Tested only here, for objects, so a string or number pays
     // nothing for it: applyValue runs for every dynamic declaration.
     if (Array.isArray(value[0])) {
       value = commaListItems(value);
     }
-  }
-
-  // React Native takes one family, and a var() value is the one stack the compiler could not narrow
-  if (prop === "fontFamily" && value !== undefined && !isDelayedMarker(value)) {
-    const narrowing = narrowFontFamily(value);
-
-    if (narrowing.kind === "family") {
-      target[prop] = narrowing.family;
-    }
-    return;
   }
 
   target[prop] = value;

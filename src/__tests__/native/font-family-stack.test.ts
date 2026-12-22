@@ -27,24 +27,8 @@ describe("the reduction", () => {
     expect(applyFontFamily([["Inter"], "Arial"]).fontFamily).toBe("Inter");
   });
 
-  test("an entry that cannot name a family sets nothing", () => {
-    for (const unusable of [12, null, undefined, true, [], [[]]]) {
-      expect("fontFamily" in applyFontFamily([unusable, "Arial"])).toBe(false);
-    }
-  });
-
   test("a single family passes through untouched", () => {
     expect(applyFontFamily("brand-icons").fontFamily).toBe("brand-icons");
-  });
-
-  test("a stack with nothing usable sets nothing", () => {
-    expect("fontFamily" in applyFontFamily([])).toBe(false);
-    expect("fontFamily" in applyFontFamily([12])).toBe(false);
-    expect("fontFamily" in applyFontFamily([[], [null]])).toBe(false);
-
-    const inherited: Record<string, unknown> = { fontFamily: "Inter" };
-    applyValue(inherited, "fontFamily", []);
-    expect(inherited.fontFamily).toBe("Inter");
   });
 });
 

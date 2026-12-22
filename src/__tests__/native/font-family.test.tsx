@@ -9,20 +9,6 @@ const styleOf = (className: string, css: string): unknown => {
   return screen.getByTestId(testID).props.style;
 };
 
-// Every expected value is what Chromium 153, Firefox 155 and WebKit 26.6 compute: a stack with an entry that names no family is invalid
-describe("a stack the compiler could read", () => {
-  test("a static stack with an empty entry is ignored", () => {
-    expect(
-      styleOf("a", `.a { font-family: Inter, Helvetica,; }`),
-    ).toBeUndefined();
-  });
-
-  test("a static stack with nothing usable produces no style at all", () => {
-    // The compiler drops the declaration, and it was the rule's only one.
-    expect(styleOf("a", `.a { font-family: ,; }`)).toBeUndefined();
-  });
-});
-
 describe("a stack behind a var()", () => {
   test("a var() holding a stack arrives as one family", () => {
     expect(
@@ -35,43 +21,13 @@ describe("a stack behind a var()", () => {
     ).toStrictEqual({ fontFamily: "Inter" });
   });
 
-  test("a var() holding something that cannot name a family sets no family", () => {
-    expect(
-      styleOf(
-        "a",
-        `:root { --n: 12; } .other { --n: 13; } .a { font-family: var(--n); }`,
-      ),
-    ).toStrictEqual({});
-  });
-
-  test("an entry in the resolved stack that names no family sets no family", () => {
-    expect(
-      styleOf(
-        "a",
-        `:root { --f: 12, Arial; } .other { --f: Georgia; } .a { font-family: var(--f); }`,
-      ),
-    ).toStrictEqual({});
-  });
-
-  test("a var() behind a family still waits, and a value that names no family invalidates the stack", () => {
+  test("a var() behind a family renders that family", () => {
     expect(
       styleOf(
         "a",
         `:root { --f: Georgia; } .other { --f: Verdana; } .a { font-family: Inter, var(--f); }`,
       ),
     ).toStrictEqual({ fontFamily: "Inter" });
-    expect(
-      styleOf(
-        "a",
-        `:root { --f: 12; } .other { --f: Verdana; } .a { font-family: Inter, var(--f); }`,
-      ),
-    ).toStrictEqual({});
-  });
-
-  test("a function in a stack invalidates it", () => {
-    expect(
-      styleOf("a", `.a { font-family: calc(1px), Inter; }`),
-    ).toBeUndefined();
   });
 
   test("an empty fallback substitutes nothing inside an entry", () => {

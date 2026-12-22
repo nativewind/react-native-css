@@ -38,7 +38,6 @@ import type {
   UnresolvedColor,
 } from "lightningcss";
 
-import { isReservedFamilyIdent, narrowFontFamily } from "../utilities/font-family";
 import { toRNProperty } from "../utilities/property-names";
 import { isStyleFunction } from "../utilities/style-descriptor";
 import { NO_TEXT_SHADOW } from "../utilities/text-shadow";
@@ -1139,27 +1138,7 @@ export function parseUnparsedDeclaration(
       ]);
     }
   } else {
-    let value = parseUnparsed(declaration.value.value, builder, property);
-
-    if (property === "font-family") {
-      // A stack LightningCSS could not type is still one family, so only a stack holding a var() waits for render
-      const narrowing = hasEveryFontFamilyEntry(declaration.value.value)
-        ? narrowFontFamily(value)
-        : ({ kind: "none" } as const);
-
-      switch (narrowing.kind) {
-        case "family":
-          value = narrowing.family;
-          break;
-        case "none":
-          value = undefined;
-          break;
-        case "deferred":
-          break;
-        default:
-          narrowing satisfies never;
-      }
-    }
+    const value = parseUnparsed(declaration.value.value, builder, property);
 
     if (
       property === "experimental_backgroundImage" &&
@@ -1196,38 +1175,6 @@ export function parseUnparsedDeclaration(
       }
     }
   }
-}
-
-// css-fonts-4 §4.2: an empty entry or an unquoted reserved ident invalidates a written stack, and parseUnparsed keeps neither
-function hasEveryFontFamilyEntry(tokens: readonly TokenOrValue[]): boolean {
-  let entryHoldsSomething = false;
-
-  for (const token of tokens) {
-    if (token.type === "token") {
-      switch (token.value.type) {
-        case "comma":
-          if (!entryHoldsSomething) {
-            return false;
-          }
-          entryHoldsSomething = false;
-          continue;
-        case "white-space":
-        case "comment":
-          continue;
-        case "ident":
-          if (isReservedFamilyIdent(token.value.value)) {
-            return false;
-          }
-          break;
-        default:
-          break;
-      }
-    }
-
-    entryHoldsSomething = true;
-  }
-
-  return entryHoldsSomething;
 }
 
 export function parseCustomDeclaration(
