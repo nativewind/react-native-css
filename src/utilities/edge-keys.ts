@@ -16,9 +16,9 @@ interface EdgeKey {
 }
 
 const edgeKeys: Record<string, EdgeKey> = {};
-/** The keys each key replaces. Left and start name the same edge only when left-to-right, so there is one table per direction */
-const ltrOverrides: Record<string, readonly string[]> = {};
-const rtlOverrides: Record<string, readonly string[]> = {};
+/** The keys each key replaces, with a table for each of what left can mean. See leftMeansEnd in calculate-props.ts */
+const leftIsStartOverrides: Record<string, readonly string[]> = {};
+const leftIsEndOverrides: Record<string, readonly string[]> = {};
 let nextBit = 1;
 
 function takeBit(): number {
@@ -31,29 +31,29 @@ function addKey(
   key: string,
   writes: number,
   overrides: number,
-  ltr: readonly string[],
-  rtl = ltr,
+  leftIsStart: readonly string[],
+  leftIsEnd = leftIsStart,
 ) {
   edgeKeys[key] = { writes, overrides };
-  ltrOverrides[key] = ltr;
-  rtlOverrides[key] = rtl;
+  leftIsStartOverrides[key] = leftIsStart;
+  leftIsEndOverrides[key] = leftIsEnd;
 }
 
-/** One edge's physical key, and its logical key when left-to-right and when right-to-left */
-type Pair = readonly [physical: string, ltr: string, rtl: string];
+/** A physical key, and the logical key for the same edge when left is start and when left is end */
+type Pair = readonly [physical: string, leftIsStart: string, leftIsEnd: string];
 
 /** Each key of a pair replaces the other. Returns the bits that stand for all of them */
 function addPairs(pairs: readonly Pair[]): number {
   const physicalBit = takeBit();
   const logicalBit = takeBit();
-  for (const [physical, ltr, rtl] of pairs) {
-    addKey(physical, physicalBit, logicalBit, [ltr], [rtl]);
+  for (const [physical, logical, flipped] of pairs) {
+    addKey(physical, physicalBit, logicalBit, [logical], [flipped]);
     addKey(
-      ltr,
+      logical,
       logicalBit,
       physicalBit,
       [physical],
-      pairs.filter((pair) => pair[2] === ltr).map((pair) => pair[0]),
+      pairs.filter((pair) => pair[2] === logical).map((pair) => pair[0]),
     );
   }
   return physicalBit | logicalBit;
@@ -231,9 +231,9 @@ function removeKeys(
 export function removeOverriddenEdges(
   target: Record<string, unknown>,
   declarations: readonly StyleDeclaration[],
-  isRTL: boolean,
+  leftIsEnd: boolean,
 ) {
-  const overrides = isRTL ? rtlOverrides : ltrOverrides;
+  const overrides = leftIsEnd ? leftIsEndOverrides : leftIsStartOverrides;
   for (const declaration of declarations) {
     if (!Array.isArray(declaration)) {
       for (const key in declaration) removeKeys(target, overrides[key]);

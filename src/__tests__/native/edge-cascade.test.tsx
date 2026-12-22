@@ -15,11 +15,44 @@ function first(style: Style, keys: string[]) {
 const capital = (value: string) =>
   value.charAt(0).toUpperCase() + value.slice(1);
 
+/** Which way the app reads, and whether React Native treats left as start and right as end when right-to-left, as it does by default */
+interface Direction {
+  rtl: boolean;
+  swap: boolean;
+}
+
+/** swapStyleLeftAndRight in YogaLayoutableShadowNode.cpp: left and right replace start and end before layout */
+function swapLeftAndRight(family: string, style: Style): Style {
+  const swapped = { ...style };
+  const [base, suffix] = family.startsWith("border-")
+    ? ["border", capital(family.slice("border-".length))]
+    : [family, ""];
+  for (const [physical, logical] of [
+    ["Left", "Start"],
+    ["Right", "End"],
+  ] as const) {
+    const from =
+      family === "inset" ? physical.toLowerCase() : base + physical + suffix;
+    if (swapped[from] !== undefined) {
+      const inline = base === "border" ? "" : "Inline";
+      swapped[base + inline + logical + suffix] = swapped[from];
+      swapped[from] = undefined;
+    }
+  }
+  return swapped;
+}
+
 /**
- * What React Native uses for a side. The spacing order is Yoga's (Style.h, and applyAliasedProps in
+ * What React Native uses for a physical side. The spacing order is Yoga's (Style.h, and applyAliasedProps in
  * YogaLayoutableShadowNode.cpp); the border order is CascadedRectangleEdges::resolve in view/primitives.h.
  */
-function readSide(family: string, style: Style, side: Side, rtl: boolean) {
+function readSide(
+  family: string,
+  written: Style,
+  side: Side,
+  { rtl, swap }: Direction,
+) {
+  const style = rtl && swap ? swapLeftAndRight(family, written) : written;
   const logical = (side === "left") !== rtl ? "Start" : "End";
 
   if (family === "border-width" || family === "border-color") {
@@ -88,7 +121,8 @@ function declare(family: string, form: Form, value: string) {
   return `${isInsetSide ? form : `${base}${edge}`}${suffix}: ${value}`;
 }
 
-function covers(form: Form, side: Side, rtl: boolean) {
+function covers(form: Form, side: Side, { rtl, swap }: Direction): boolean {
+  const leftIsStart = !rtl || swap;
   switch (form) {
     case "all":
       return true;
@@ -101,14 +135,26 @@ function covers(form: Form, side: Side, rtl: boolean) {
       return side === (rtl ? "right" : "left");
     case "end":
       return side === (rtl ? "left" : "right");
+    case "left":
+      return leftIsStart
+        ? covers("start", side, { rtl, swap })
+        : side === "left";
+    case "right":
+      return leftIsStart
+        ? covers("end", side, { rtl, swap })
+        : side === "right";
     default:
       return side === form;
   }
 }
 
-const isRTL = I18nManager.isRTL;
+const { isRTL, doLeftAndRightSwapInRTL } = I18nManager;
+function setDirection({ rtl, swap }: Direction) {
+  I18nManager.isRTL = rtl;
+  I18nManager.doLeftAndRightSwapInRTL = swap;
+}
 afterEach(() => {
-  I18nManager.isRTL = isRTL;
+  setDirection({ rtl: isRTL, swap: doLeftAndRightSwapInRTL });
 });
 
 function styleOf(css: string, className = "a b") {
@@ -120,10 +166,14 @@ function styleOf(css: string, className = "a b") {
   return style ?? {};
 }
 
-describe.each([
-  ["left-to-right", false],
-  ["right-to-left", true],
-])("%s", (_, rtl) => {
+describe.each<[string, Direction]>([
+  ["left-to-right", { rtl: false, swap: true }],
+  ["right-to-left", { rtl: true, swap: true }],
+  [
+    "right-to-left, with left and right kept physical",
+    { rtl: true, swap: false },
+  ],
+])("%s", (_, direction) => {
   describe.each(["padding", "margin", "inset", "border-width", "border-color"])(
     "%s",
     (family) => {
@@ -137,7 +187,7 @@ describe.each([
         ["var()", () => "var(--two)", ""],
         ["!important", (value: string) => value, " !important"],
       ])("the later %s declaration wins", (_, write, important) => {
-        I18nManager.isRTL = rtl;
+        setDirection(direction);
         const wrong: string[] = [];
 
         for (const earlier of FORMS) {
@@ -147,12 +197,12 @@ describe.each([
               .b { --two: ${two}; ${declare(family, later, write(two))}${important} }
             `);
             for (const side of ["left", "right", "top"] as const) {
-              const expected = covers(later, side, rtl)
+              const expected = covers(later, side, direction)
                 ? twoOut
-                : covers(earlier, side, rtl)
+                : covers(earlier, side, direction)
                   ? oneOut
                   : undefined;
-              const actual = readSide(family, style, side, rtl) as Value;
+              const actual = readSide(family, style, side, direction) as Value;
               if (actual !== expected) {
                 wrong.push(
                   `${earlier} then ${later}: ${side} is ${String(actual)}, not ${String(expected)}`,
@@ -168,8 +218,9 @@ describe.each([
   );
 
   test("border-radius", () => {
-    I18nManager.isRTL = rtl;
-    const start = rtl ? "right" : "left";
+    setDirection(direction);
+    const flipped = direction.rtl && !direction.swap;
+    const start = flipped ? "right" : "left";
     expect(
       styleOf(".a { border-top-left-radius: 3px } .b { border-radius: 7px }"),
     ).toStrictEqual({ borderRadius: 7 });
@@ -178,7 +229,7 @@ describe.each([
         `.a { border-start-start-radius: 3px } .b { border-top-${start}-radius: 7px }`,
       ),
     ).toStrictEqual({
-      [rtl ? "borderTopRightRadius" : "borderTopLeftRadius"]: 7,
+      [flipped ? "borderTopRightRadius" : "borderTopLeftRadius"]: 7,
     });
     expect(
       styleOf(

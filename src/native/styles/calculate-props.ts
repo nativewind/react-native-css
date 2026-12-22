@@ -21,6 +21,11 @@ import {
 } from "../reactivity";
 import { resolveValue } from "./resolve";
 
+// Right-to-left, React Native lays left out as start and right as end, unless the app turned that off with I18nManager.swapLeftAndRightInRTL(false)
+function leftMeansEnd(): boolean {
+  return I18nManager.isRTL && !I18nManager.doLeftAndRightSwapInRTL;
+}
+
 export function calculateProps(
   get: Getter,
   rules: (StyleRule | InlineVariable | VariableContextValue)[],
@@ -86,12 +91,12 @@ export function calculateProps(
 
     if (specificity !== undefined && specificity.length > S.EdgeWrites) {
       if ((writtenEdges & specificity[S.EdgeOverrides]!) !== 0) {
-        removeOverriddenEdges(target, rule.d, I18nManager.isRTL);
+        removeOverriddenEdges(target, rule.d, leftMeansEnd());
         if (isImportant && normal) {
           // The !important style is layered over the normal one, so what it overrides has to go from there too
           const normalTarget = getDeepPath(normal, ruleTarget);
           if (normalTarget) {
-            removeOverriddenEdges(normalTarget, rule.d, I18nManager.isRTL);
+            removeOverriddenEdges(normalTarget, rule.d, leftMeansEnd());
           }
         }
       }
