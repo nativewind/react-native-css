@@ -207,6 +207,32 @@ function createCommitEffect(
   };
 }
 
+/**
+ * Whether what the last render derived still holds, though it never committed. Deriving the
+ * same state again would publish new variables, which every descendant then derives from
+ */
+function canReuseRendered(
+  controller: CssController,
+  originalProps: Record<string, any> | undefined | null,
+  inheritedVariables: VariableContextValue,
+  inheritedContainers: ContainerContextValue,
+): boolean {
+  const rendered = controller.rendered;
+  return (
+    rendered !== undefined &&
+    rendered !== controller.committed &&
+    rendered.inheritedVariables === inheritedVariables &&
+    rendered.inheritedContainers === inheritedContainers &&
+    readsAreCurrent(rendered.ruleReads) &&
+    !testGuards(
+      rendered,
+      originalProps,
+      inheritedVariables,
+      inheritedContainers,
+    )
+  );
+}
+
 function stripSourceProp(
   props: Record<string, any>,
   source: string,
@@ -286,24 +312,18 @@ export function useNativeCss(
   }
 
   const committed = controller.committed;
-  const rendered = controller.rendered;
-  // Deriving the same state again would publish new variables, which every descendant then derives from
-  const canReuseRendered =
-    rendered !== undefined &&
-    rendered !== committed &&
-    rendered.inheritedVariables === inheritedVariables &&
-    rendered.inheritedContainers === inheritedContainers &&
-    readsAreCurrent(rendered.ruleReads) &&
-    !testGuards(
-      rendered,
+  let state: ComponentState;
+
+  if (
+    committed === undefined &&
+    canReuseRendered(
+      controller,
       originalProps,
       inheritedVariables,
       inheritedContainers,
-    );
-  let state: ComponentState;
-
-  if (committed === undefined && canReuseRendered) {
-    state = rendered;
+    )
+  ) {
+    state = controller.rendered!;
   } else if (committed === undefined) {
     // Initial render (or retry of a discarded initial render; in dev, preserve
     // isRerender if the component previously rendered through the unstyled fast path)
@@ -351,8 +371,13 @@ export function useNativeCss(
     ) {
       // Single-pass pure derived state: compute nextState and render immediately
       // instead of calling setState() during render and returning <Fragment />.
-      state = canReuseRendered
-        ? rendered
+      state = canReuseRendered(
+        controller,
+        originalProps,
+        inheritedVariables,
+        inheritedContainers,
+      )
+        ? controller.rendered!
         : updateRules(
             baseState,
             originalProps,
