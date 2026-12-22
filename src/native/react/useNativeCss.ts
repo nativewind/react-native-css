@@ -101,34 +101,46 @@ interface CssController extends ControllerHolder, Effect {
   commitDeps: [ComponentState] | undefined;
 }
 
+function CssController(this: CssController) {
+  this._c = this;
+  this.observers = undefined;
+  this._reads = undefined;
+  this.dispatch = undefined!;
+  this.styleEffect = new (StyleEffect as any)(this);
+  this.committed = undefined;
+  this.pending = undefined;
+  this.rendered = undefined;
+  this.renderedVersion = undefined;
+  this.commitEffect = undefined;
+  this.commitDeps = undefined;
+}
+
+CssController.prototype.run = function run(this: CssController) {
+  // Not an updater: React computes one eagerly from its last rendered state, which a render it discards still writes
+  const committed = this.committed;
+  if (committed === undefined) return;
+  const next = updateRules(committed);
+  if (next !== committed) {
+    this.pending = next;
+    this.dispatch({ _c: this });
+  }
+};
+
+interface StyleEffect extends Effect {
+  _controller: CssController;
+}
+
+function StyleEffect(this: StyleEffect, controller: CssController) {
+  this._controller = controller;
+}
+
+StyleEffect.prototype.run = function run(this: StyleEffect) {
+  const controller = this._controller;
+  controller.dispatch({ _c: controller });
+};
+
 function createController(): CssController {
-  const controller: CssController = {
-    _c: null,
-    observers: undefined,
-    _reads: undefined,
-    run: () => {
-      // Not an updater: React computes one eagerly from its last rendered state, which a render it discards still writes
-      const committed = controller.committed;
-      if (committed === undefined) return;
-      const next = updateRules(committed);
-      if (next !== committed) {
-        controller.pending = next;
-        controller.dispatch({ _c: controller });
-      }
-    },
-    dispatch: undefined!,
-    styleEffect: {
-      run: () => controller.dispatch({ _c: controller }),
-    },
-    committed: undefined,
-    pending: undefined,
-    rendered: undefined,
-    renderedVersion: undefined,
-    commitEffect: undefined,
-    commitDeps: undefined,
-  };
-  controller._c = controller;
-  return controller;
+  return new (CssController as any)();
 }
 
 /**
