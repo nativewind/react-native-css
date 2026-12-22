@@ -28,6 +28,9 @@ module.exports = {
   get ScrollView() {
     return require("./ScrollView").ScrollView;
   },
+  get SectionList() {
+    return require("./SectionList").SectionList;
+  },
   get Switch() {
     return require("./Switch").Switch;
   },
@@ -73,9 +76,6 @@ module.exports = {
   },
   get SafeAreaView() {
     return require("react-native").SafeAreaView;
-  },
-  get SectionList() {
-    return require("react-native").SectionList;
   },
   get StatusBar() {
     return require("react-native").StatusBar;

@@ -1,6 +1,8 @@
+import { createRef } from "react";
 import {
   Button as RNButton,
   KeyboardAvoidingView as RNKeyboardAvoidingView,
+  SectionList as RNSectionList,
   TextInput as RNTextInput,
   StyleSheet,
   View,
@@ -9,6 +11,7 @@ import {
 } from "react-native";
 
 import { render } from "@testing-library/react-native";
+import { SectionList } from "react-native-css/components";
 import { copyComponentProperties } from "react-native-css/components/copyComponentProperties";
 import { KeyboardAvoidingView } from "react-native-css/components/KeyboardAvoidingView";
 import { TextInput } from "react-native-css/components/TextInput";
@@ -160,4 +163,35 @@ test("KeyboardAvoidingView maps content classes through replacement, removal, an
     expect(style.opacity).toBe(0.5);
     expect(contentStyle).toEqual({ opacity: 0.5 });
   }
+});
+
+test("SectionList maps its class names and forwards its ref", () => {
+  registerCSS(
+    `.list { color: red; } .content { padding: 1px; } .header { padding: 2px; } .footer { padding: 3px; }`,
+  );
+  const ref = createRef<RNSectionList>();
+
+  const result = render(
+    <SectionList
+      ref={ref}
+      sections={[]}
+      className="list"
+      contentContainerClassName="content"
+      ListHeaderComponent={<View />}
+      ListHeaderComponentClassName="header"
+      ListHeaderComponentStyle={{ opacity: 0.5 }}
+      ListFooterComponent={<View />}
+      ListFooterComponentClassName="footer"
+    />,
+  );
+  const list = result.UNSAFE_getByType(RNSectionList);
+
+  expect(list.props.style).toStrictEqual({ color: "#f00" });
+  expect(list.props.contentContainerStyle).toStrictEqual({ padding: 1 });
+  expect(list.props.ListHeaderComponentStyle).toStrictEqual([
+    { padding: 2 },
+    { opacity: 0.5 },
+  ]);
+  expect(list.props.ListFooterComponentStyle).toStrictEqual({ padding: 3 });
+  expect(typeof ref.current?.scrollToLocation).toBe("function");
 });

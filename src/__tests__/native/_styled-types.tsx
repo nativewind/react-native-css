@@ -13,6 +13,7 @@ import { styled as rootStyled } from "react-native-css";
 import { FlatList as CssFlatList } from "react-native-css/components/FlatList";
 import { Image as CssImage } from "react-native-css/components/Image";
 import { ScrollView as CssScrollView } from "react-native-css/components/ScrollView";
+import { SectionList as CssSectionList } from "react-native-css/components/SectionList";
 import { Text as CssText } from "react-native-css/components/Text";
 // Prewrapped component declarations must expose only real props and mapped sources.
 import { View as CssView } from "react-native-css/components/View";
@@ -76,6 +77,13 @@ export const components = [
     data={[1]}
     renderItem={({ item }) => <CssText>{item.toFixed()}</CssText>}
     columnWrapperClassName="gap-4"
+  />,
+  <CssSectionList
+    sections={[{ title: "a", data: [1] }]}
+    renderItem={({ item, section }) => (
+      <CssText>{section.title + item.toFixed()}</CssText>
+    )}
+    ListHeaderComponentClassName="p-4"
   />,
 ];
 export const invalidComponents = [

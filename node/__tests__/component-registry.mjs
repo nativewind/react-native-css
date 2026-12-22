@@ -28,6 +28,7 @@ const wrappers = [
   "KeyboardAvoidingView",
   "Pressable",
   "ScrollView",
+  "SectionList",
   "Switch",
   "Text",
   "TextInput",
