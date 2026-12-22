@@ -91,6 +91,10 @@ interface CssControllerInternal extends ControllerHolder {
   committed: ComponentState | undefined;
   /** What the last render derived. A hidden <Activity> never runs layout effects, so it never becomes `committed` there */
   rendered: ComponentState | undefined;
+  /** The stylesObs.version that render read, and the effect and deps made for it */
+  renderedVersion: number | undefined;
+  commitEffect: (() => () => void) | undefined;
+  commitDeps: [ComponentState] | undefined;
   dispatch: Dispatch<SetStateAction<ControllerHolder>>;
   ruleEffect: Effect;
   styleEffect: Effect;
@@ -102,6 +106,9 @@ function CssController(this: CssControllerInternal) {
   this._c = this;
   this.committed = undefined;
   this.rendered = undefined;
+  this.renderedVersion = undefined;
+  this.commitEffect = undefined;
+  this.commitDeps = undefined;
   this.dispatch = undefined!;
   this.pendingFromCommitted = undefined;
   this.pendingRuleState = undefined;
@@ -133,6 +140,42 @@ function CssController(this: CssControllerInternal) {
 
 function createController(): CssControllerInternal {
   return new (CssController as any)();
+}
+
+/**
+ * React may discard a render, so a render subscribes nothing and one layout effect
+ * subscribes both ruleEffect and styleEffect when a render commits.
+ *
+ * readVersion is fixed per effect: a render that reads a newer version gets a new effect, so one
+ * React discards can't change what the committed effect compares when React replays it
+ * (StrictMode, a re-shown <Activity> or <Suspense>).
+ */
+function createCommitEffect(
+  controller: CssControllerInternal,
+  state: ComponentState,
+  readVersion: number | undefined,
+) {
+  return () => {
+    const { ruleEffect, styleEffect, stylesObs } = state;
+    controller.committed = state;
+    if (controller.pendingRuleState === state) {
+      controller.pendingFromCommitted = undefined;
+      controller.pendingRuleState = undefined;
+    }
+    if (observeReads(ruleEffect, state.ruleReads) === "moved") {
+      ruleEffect.run();
+    }
+    if (stylesObs) {
+      stylesObs.get(styleEffect);
+      if (stylesObs.version !== readVersion) {
+        styleEffect.run();
+      }
+    }
+    return () => {
+      cleanupEffect(ruleEffect);
+      stylesObs?.unsubscribe(styleEffect);
+    };
+  };
 }
 
 function stripSourceProp(
@@ -290,41 +333,28 @@ export function useNativeCss(
       state = baseState;
     }
   }
-  controller.rendered = state;
-
-  // React may discard a render, so a render subscribes nothing and one layout effect
-  // subscribes both ruleEffect and styleEffect when a render commits.
-  let readVersion: number | undefined;
-  const { ruleEffect, ruleReads, styleEffect, stylesObs } = state;
-
-  useLayoutEffect(() => {
-    controller.committed = state;
-    if (controller.pendingRuleState === state) {
-      controller.pendingFromCommitted = undefined;
-      controller.pendingRuleState = undefined;
-    }
-    if (observeReads(ruleEffect, ruleReads) === "moved") {
-      ruleEffect.run();
-    }
-    if (stylesObs) {
-      // React replays the latest render's effect (StrictMode, a re-shown <Activity>), so readVersion is what it showed
-      stylesObs.get(styleEffect);
-      if (stylesObs.version !== readVersion) {
-        styleEffect.run();
-      }
-    }
-    return () => {
-      cleanupEffect(ruleEffect);
-      stylesObs?.unsubscribe(styleEffect);
-    };
-  }, [state]);
-
   let props = getStyledProps(
     state,
     originalProps,
     type === Image ? adaptImageProps : undefined,
   );
-  readVersion = stylesObs?.version;
+
+  const readVersion = state.stylesObs?.version;
+  if (
+    controller.commitEffect === undefined ||
+    controller.rendered !== state ||
+    controller.renderedVersion !== readVersion
+  ) {
+    controller.rendered = state;
+    controller.renderedVersion = readVersion;
+    controller.commitEffect = createCommitEffect(
+      controller,
+      state,
+      readVersion,
+    );
+    controller.commitDeps = [state];
+  }
+  useLayoutEffect(controller.commitEffect, controller.commitDeps);
 
   if (type === View && props?.onPress) {
     type = Pressable;
