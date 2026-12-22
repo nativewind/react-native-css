@@ -89,6 +89,8 @@ const UNSTYLED_HOLDER: ControllerHolder = { _c: null };
 interface CssControllerInternal extends ControllerHolder {
   _c: CssControllerInternal;
   committed: ComponentState | undefined;
+  /** What the last render derived. A hidden <Activity> never runs layout effects, so it never becomes `committed` there */
+  rendered: ComponentState | undefined;
   dispatch: Dispatch<SetStateAction<ControllerHolder>>;
   ruleEffect: Effect;
   styleEffect: Effect;
@@ -99,6 +101,7 @@ interface CssControllerInternal extends ControllerHolder {
 function CssController(this: CssControllerInternal) {
   this._c = this;
   this.committed = undefined;
+  this.rendered = undefined;
   this.dispatch = undefined!;
   this.pendingFromCommitted = undefined;
   this.pendingRuleState = undefined;
@@ -217,9 +220,24 @@ export function useNativeCss(
   }
 
   const committed = controller.committed;
+  const rendered = controller.rendered;
+  // Deriving the same state again would publish new variables, which every descendant then derives from
+  const canReuseRendered =
+    rendered !== undefined &&
+    rendered !== committed &&
+    rendered.inheritedVariables === inheritedVariables &&
+    rendered.inheritedContainers === inheritedContainers &&
+    !testGuards(
+      rendered,
+      originalProps,
+      inheritedVariables,
+      inheritedContainers,
+    );
   let state: ComponentState;
 
-  if (committed === undefined) {
+  if (committed === undefined && canReuseRendered) {
+    state = rendered;
+  } else if (committed === undefined) {
     // Initial render (or retry of a discarded initial render; in dev, preserve
     // isRerender if the component previously rendered through the unstyled fast path)
     const wasUnstyled =
@@ -259,17 +277,20 @@ export function useNativeCss(
     ) {
       // Single-pass pure derived state: compute nextState and render immediately
       // instead of calling setState() during render and returning <Fragment />.
-      state = updateRules(
-        baseState,
-        originalProps,
-        inheritedVariables,
-        inheritedContainers,
-        true,
-      );
+      state = canReuseRendered
+        ? rendered
+        : updateRules(
+            baseState,
+            originalProps,
+            inheritedVariables,
+            inheritedContainers,
+            true,
+          );
     } else {
       state = baseState;
     }
   }
+  controller.rendered = state;
 
   // React may discard a render, so a render subscribes nothing and one layout effect
   // subscribes both ruleEffect and styleEffect when a render commits.

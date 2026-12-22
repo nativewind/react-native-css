@@ -3,7 +3,10 @@ import { Activity } from "react";
 import { act, render } from "@testing-library/react-native";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
-import { colorScheme } from "react-native-css/runtime";
+import { colorScheme, vars } from "react-native-css/runtime";
+
+import * as rulesModule from "../../native/react/rules";
+import { stylesFamily } from "../../native/styles";
 
 /**
  * <Activity mode="hidden"> renders children without mounting effects, so
@@ -164,3 +167,50 @@ test("applies condition changes made while hidden, after a visible mount (mid-li
 
   screen.unmount();
 });
+
+test.each(["hidden", "visible"] as const)(
+  "a tree first shown %s derives its styles once while hidden, however often it renders",
+  (firstMode) => {
+    registerCSS(`
+.audit-activity-before { background-color: blue; }
+.audit-activity-after { background-color: red; }
+.audit-activity-child { color: var(--audit-color); }
+`);
+    const style = [vars({ "--audit-color": "green" })];
+    const tree = (
+      mode: "hidden" | "visible",
+      className: string,
+      count: number,
+    ) => (
+      <Activity mode={mode}>
+        <View className={className} style={style} nativeID={String(count)}>
+          <View
+            testID={testID}
+            className="audit-activity-child"
+            nativeID={String(count)}
+          />
+        </View>
+      </Activity>
+    );
+
+    const screen = render(tree(firstMode, "audit-activity-before", 0));
+    screen.rerender(tree("hidden", "audit-activity-after", 0));
+    const entries = stylesFamily.size();
+    const updateRules = jest.spyOn(rulesModule, "updateRules");
+    try {
+      for (let count = 1; count <= 5; count++) {
+        screen.rerender(tree("hidden", "audit-activity-after", count));
+      }
+      expect(updateRules).not.toHaveBeenCalled();
+      expect(stylesFamily.size()).toBe(entries);
+    } finally {
+      updateRules.mockRestore();
+    }
+
+    screen.rerender(tree("visible", "audit-activity-after", 6));
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({
+      color: "green",
+    });
+    screen.unmount();
+  },
+);
