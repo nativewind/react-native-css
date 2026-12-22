@@ -259,7 +259,7 @@ function collectInlineVariables(
       if (typeof rule[VAR_SYMBOL] === "string") {
         Object.assign(vars, rule);
       }
-    } else if (rule.v) {
+    } else if (rule.v && !rule.pe) {
       for (const variable of rule.v) {
         vars[variable[0]] = variable[1];
       }

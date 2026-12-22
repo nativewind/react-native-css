@@ -278,10 +278,12 @@ export function getStaticClassPlan(
 
       if (rule.dv) usesVariables = true;
       // Preserve VariableContext.Provider even when a media-gated rule.v doesn't match
-      if (rule.v) {
+      // A pseudo-element's variables are its own, so it publishes none
+      const published = rule.pe ? undefined : rule.v;
+      if (published) {
         hasVariableContext = true;
         // A direction left to runtime is resolved for the children, which only the general path does
-        for (const v of rule.v) {
+        for (const v of published) {
           if (v[0] === DIRECTION && v[1] !== "ltr" && v[1] !== "rtl") {
             if (staticPlanCache.size >= MAX_PLAN_CACHE) {
               evictOldest(staticPlanCache);
@@ -318,7 +320,7 @@ export function getStaticClassPlan(
     usesVariables = true;
     // In cascade order, so children inherit the winning rule's variables, but never a pseudo-element's
     for (const rule of rules) {
-      if (rule.v && !rule.s[Specificity.PseudoElements]) {
+      if (rule.v && !rule.pe) {
         ruleVars ??= {};
         ruleVariableNames ??= new Set();
         for (const v of rule.v) {

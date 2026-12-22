@@ -86,6 +86,27 @@ describe("declarations a pseudo-element cannot express never reach the host", ()
     expectIndistinguishableFromControl();
   });
 
+  // A plan is cached the second time a className renders
+  test("a cached className plan does not publish a pseudo-element's variables either", () => {
+    registerCSS(`
+      .a::placeholder { color: #ff0000; --x: #ff0000; }
+      .child { border-color: currentColor; color: var(--x, #0000ff); }
+    `);
+
+    render(
+      <View>
+        <View className="a" />
+        <View className="a" />
+        <View className="a">
+          <View testID={testID} className="child" />
+        </View>
+        <View testID={controlTestID} className="child" />
+      </View>,
+    );
+
+    expectIndistinguishableFromControl();
+  });
+
   test("::placeholder { color } does not publish currentcolor to the subtree", () => {
     registerCSS(`
       .a::placeholder { color: #ff0000; }

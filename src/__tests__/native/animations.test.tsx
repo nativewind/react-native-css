@@ -30,6 +30,14 @@ test("basic animation delivers keyframes and duration to Reanimated", () => {
   });
 });
 
+test("a pseudo-element's variable does not reach the element's animation shorthand", () => {
+  registerCSS(
+    `${keyframes} .motion { --d: 1s; animation: slide-in var(--d); } .motion::placeholder { --d: 9s; }`,
+  );
+  render(<View testID={testID} className="motion" />);
+  expect(style()).toMatchObject({ animationDuration: 1000 });
+});
+
 test("updating animation replaces keyframes, then removes and restores them", () => {
   registerCSS(
     `${keyframes} .horizontal { animation: slide-in 1s linear; } .vertical { animation: slide-down 2s linear; }`,
