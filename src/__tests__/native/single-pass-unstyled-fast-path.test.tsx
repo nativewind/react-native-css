@@ -1,7 +1,7 @@
 import { createRef, StrictMode } from "react";
 import type { View as RNView } from "react-native";
 
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import { VariableContextProvider } from "react-native-css";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
@@ -98,4 +98,24 @@ test("unstyled fast path upgrades to styled while preserving host ref and Strict
     errorSpy.mockRestore();
     logSpy.mockRestore();
   }
+});
+
+test("an unstyled View with onPress still renders a Pressable, and keeps it when styled", () => {
+  registerCSS(`.bg-blue { background-color: #0000ff; }`);
+  const onPress = jest.fn();
+  const ref = createRef<RNView>();
+  // @ts-expect-error onPress is not a View prop
+  const unstyled = <View ref={ref} testID="box" onPress={onPress} />;
+  const tree = render(unstyled);
+  fireEvent.press(screen.getByTestId("box"));
+  expect(screen.getByTestId("box").props.onClick).toBeDefined();
+  expect(onPress).toHaveBeenCalledTimes(1);
+
+  const instance = ref.current;
+  tree.rerender(
+    // @ts-expect-error onPress is not a View prop
+    <View ref={ref} testID="box" onPress={onPress} className="bg-blue" />,
+  );
+  expect(ref.current).toBe(instance);
+  tree.unmount();
 });

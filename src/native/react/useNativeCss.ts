@@ -263,6 +263,9 @@ export function useNativeCss(
   // while skipping context reads, controller/state/effect allocations, and cleanup.
   if (controller === null && isUnstyled) {
     useLayoutEffect(noopLayoutEffect, UNSTYLED_DEPS);
+    if (type === View && originalProps?.onPress) {
+      type = Pressable;
+    }
     if (
       !originalProps ||
       (unstyledSource !== "style" && !(unstyledSource! in originalProps))
