@@ -176,6 +176,8 @@ export function updateRules(
     }
   }
 
+  const weakKey = state.ruleEffect;
+
   // React may discard the render this pass runs in, so it subscribes nothing and the commit observes what it read.
   // Allocate reads lazily so unstyled views share EMPTY_READS, and only create a Getter closure if needed.
   let ruleReadsArr: unknown[] | undefined;
@@ -302,7 +304,7 @@ export function updateRules(
 
       if (rule.c) {
         containers ??= inheritedContainers;
-        activeFamily(state.ruleEffectGetter);
+        activeFamily(weakKey);
         checkedInteractions = true;
       }
 
@@ -314,7 +316,7 @@ export function updateRules(
         (rule.p || rule.m || rule.aq || rule.cq) &&
         !testRule(
           rule,
-          state.ruleEffectGetter,
+          weakKey,
           getRead(),
           currentProps,
           guards ?? (ruleGuards ??= []),
@@ -343,7 +345,7 @@ export function updateRules(
             ...inheritedContainers,
             // This container becomes the default container
             [DEFAULT_CONTAINER_NAME]: {
-              key: state.ruleEffectGetter,
+              key: weakKey,
               props: currentProps,
             },
           };
@@ -352,16 +354,16 @@ export function updateRules(
         // This this component as the named container
         for (const name of rule.c) {
           containers![name] = {
-            key: state.ruleEffectGetter,
+            key: weakKey,
             props: currentProps,
           };
         }
 
         // Enable hover/active/focus/layout handlers
-        hoverFamily(state.ruleEffectGetter);
-        activeFamily(state.ruleEffectGetter);
-        focusFamily(state.ruleEffectGetter);
-        containerLayoutFamily(state.ruleEffectGetter);
+        hoverFamily(weakKey);
+        activeFamily(weakKey);
+        focusFamily(weakKey);
+        containerLayoutFamily(weakKey);
       }
 
       if (rule.a) {
@@ -409,7 +411,7 @@ export function updateRules(
 
     if (process.env.NODE_ENV !== "production") {
       if (isRerender) {
-        const pressable = activeFamily.has(state.ruleEffectGetter);
+        const pressable = activeFamily.has(weakKey);
 
         if (Boolean(variables) !== Boolean(state.variables)) {
           warnVariableChange(source);
@@ -446,27 +448,18 @@ export function updateRules(
 
   let interactions = state.interactions ?? 0;
   if (checkedInteractions) {
-    if (
-      !(interactions & INTERACTION_HOVER) &&
-      hoverFamily.has(state.ruleEffectGetter)
-    ) {
+    if (!(interactions & INTERACTION_HOVER) && hoverFamily.has(weakKey)) {
       interactions |= INTERACTION_HOVER;
     }
-    if (
-      !(interactions & INTERACTION_ACTIVE) &&
-      activeFamily.has(state.ruleEffectGetter)
-    ) {
+    if (!(interactions & INTERACTION_ACTIVE) && activeFamily.has(weakKey)) {
       interactions |= INTERACTION_ACTIVE;
     }
-    if (
-      !(interactions & INTERACTION_FOCUS) &&
-      focusFamily.has(state.ruleEffectGetter)
-    ) {
+    if (!(interactions & INTERACTION_FOCUS) && focusFamily.has(weakKey)) {
       interactions |= INTERACTION_FOCUS;
     }
     if (
       !(interactions & INTERACTION_LAYOUT) &&
-      containerLayoutFamily.has(state.ruleEffectGetter)
+      containerLayoutFamily.has(weakKey)
     ) {
       interactions |= INTERACTION_LAYOUT;
     }

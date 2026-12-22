@@ -10,8 +10,8 @@ import { isDeepEqual } from "react-native-css/utilities";
 import { DEFAULT_CONTAINER_NAME } from "../native/conditions/container-query";
 import {
   batch,
+  createStaticObservable,
   family,
-  observable,
   type Observable,
   type VariableContextValue,
 } from "../native/reactivity";
@@ -45,14 +45,12 @@ declare global {
 }
 
 function createStyleCollection(): StyleCollectionType {
+  const bumpVersion = () => {
+    collection.version++;
+  };
+
   const styles = family<string, Observable<StyleRuleSet>>(() => {
-    const obs = observable<StyleRuleSet>([], isDeepEqual);
-    const baseSet = obs.set;
-    obs.set = (arg) => {
-      collection.version++;
-      baseSet(arg);
-    };
-    return obs;
+    return createStaticObservable<StyleRuleSet>([], isDeepEqual, bumpVersion);
   });
 
   const baseDelete = styles.delete.bind(styles);
@@ -82,7 +80,7 @@ function createStyleCollection(): StyleCollectionType {
   const collection: StyleCollectionType = {
     styles,
     keyframes: family<string, Observable<Animation[1]>>(() => {
-      return observable([], isDeepEqual);
+      return createStaticObservable<Animation[1]>([], isDeepEqual);
     }),
     version: 0,
     inject: function (options: ReactNativeCssStyleSheet) {

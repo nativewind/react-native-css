@@ -268,7 +268,6 @@ test("evicting plans past MAX_PLAN_CACHE keeps mounted views reactive and releas
   const dummyBaseState: useNativeCssModule.ComponentState = {
     configs: [{ source: "className", target: ["style"] }],
     ruleEffect: dummyEffect,
-    ruleEffectGetter: (obs) => obs.get(dummyEffect),
     ruleReads: EMPTY_READS,
     styleEffect: dummyEffect,
     inheritedVariables: { [VAR_SYMBOL]: true },

@@ -6,7 +6,6 @@ import {
   containerLayoutFamily,
   focusFamily,
   hoverFamily,
-  type Getter as WeakKey,
 } from "../reactivity";
 
 const mainCache = new WeakMap<

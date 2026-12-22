@@ -12,9 +12,11 @@ import {
   type Config,
 } from "../react/useNativeCss";
 import {
+  ComputedObservable,
   family,
-  observable,
+  isObserved,
   VAR_SYMBOL,
+  type ComputedObservableInternal,
   type Effect,
   type VariableContextValue,
 } from "../reactivity";
@@ -146,6 +148,64 @@ function filterCssVariables(value: any, depth = 0): any | undefined {
   return undefined;
 }
 
+type CalculatedProps = ReturnType<typeof calculateProps>;
+
+interface StylesObservableInternal
+  extends ComputedObservableInternal<CalculatedProps, void> {
+  _hash: number;
+  _baseGet(subscriber?: Effect): CalculatedProps;
+  _baseUnsubscribe(subscriber: Effect): void;
+  _sortedRules: (StyleRule | InlineVariable | VariableContextValue)[];
+}
+
+function computeStylesProps(
+  this: StylesObservableInternal,
+  read: Parameters<typeof calculateProps>[0],
+): CalculatedProps {
+  return calculateProps(read, this._sortedRules);
+}
+
+function StylesObservable(
+  this: StylesObservableInternal,
+  hash: number,
+  sortedRules: (StyleRule | InlineVariable | VariableContextValue)[],
+) {
+  (ComputedObservable as any).call(this, computeStylesProps);
+  this._hash = hash;
+  this._sortedRules = sortedRules;
+}
+
+StylesObservable.prototype = Object.create(ComputedObservable.prototype);
+StylesObservable.prototype.constructor = StylesObservable;
+// Called as methods, since `.call` is a native call on Hermes and these run for every mounted element
+StylesObservable.prototype._baseGet = ComputedObservable.prototype.get;
+StylesObservable.prototype._baseUnsubscribe =
+  ComputedObservable.prototype.unsubscribe;
+
+StylesObservable.prototype.get = function get(
+  this: StylesObservableInternal,
+  subscriber?: Effect,
+): CalculatedProps {
+  const wasObserved = isObserved(this);
+  const value = this._baseGet(subscriber);
+  // React runs an element's effects again after cleaning them up (StrictMode, a re-shown <Activity>), so the entry it holds comes back
+  if (subscriber !== undefined && !wasObserved) {
+    stylesFamily.getOrInsert(this._hash, this);
+  }
+  return value;
+};
+
+StylesObservable.prototype.unsubscribe = function unsubscribe(
+  this: StylesObservableInternal,
+  subscriber: Effect,
+): void {
+  this._baseUnsubscribe(subscriber);
+  if (!isObserved(this)) {
+    // By identity, since a released entry's hash may already map to the entry that replaced it
+    stylesFamily.deleteIf(this._hash, this);
+  }
+};
+
 export const stylesFamily = family(
   (
     hash: number,
@@ -154,7 +214,7 @@ export const stylesFamily = family(
       | {
           sorted: (StyleRule | InlineVariable | VariableContextValue)[];
         },
-  ) => {
+  ): StylesObservableInternal => {
     let sortedRules: (StyleRule | InlineVariable | VariableContextValue)[];
     if ("sorted" in rules) {
       sortedRules = rules.sorted;
@@ -165,27 +225,7 @@ export const stylesFamily = family(
       }
     }
 
-    const obs = observable((read) => calculateProps(read, sortedRules));
-
-    const { get, unsubscribe } = obs;
-    return Object.assign(obs, {
-      get: (effect?: Effect) => {
-        const wasUnobserved = obs.observers.size === 0;
-        const value = get(effect);
-        // React runs an element's effects again after cleaning them up (StrictMode, a re-shown <Activity>), so the entry it holds comes back
-        if (effect && wasUnobserved) {
-          stylesFamily.getOrInsert(hash, obs);
-        }
-        return value;
-      },
-      unsubscribe: (effect: Effect) => {
-        unsubscribe(effect);
-        if (obs.observers.size === 0) {
-          // By identity, since a released entry's hash may already map to the entry that replaced it
-          stylesFamily.deleteIf(hash, obs);
-        }
-      },
-    });
+    return new (StylesObservable as any)(hash, sortedRules);
   },
 );
 
@@ -197,14 +237,16 @@ function applyInteractions(
   const interactions = state.interactions;
   if (!interactions) return;
 
+  const weakKey = state.ruleEffect;
+
   if (interactions & INTERACTION_HOVER) {
     result.onHoverIn = getInteractionHandler(
-      state.ruleEffectGetter,
+      weakKey,
       "onHoverIn",
       inline?.onHoverIn,
     );
     result.onHoverOut = getInteractionHandler(
-      state.ruleEffectGetter,
+      weakKey,
       "onHoverOut",
       inline?.onHoverOut,
     );
@@ -212,30 +254,26 @@ function applyInteractions(
 
   if (interactions & INTERACTION_ACTIVE) {
     result.onPress = getInteractionHandler(
-      state.ruleEffectGetter,
+      weakKey,
       "onPress",
       inline?.onPress,
     );
     result.onPressIn = getInteractionHandler(
-      state.ruleEffectGetter,
+      weakKey,
       "onPressIn",
       inline?.onPressIn,
     );
     result.onPressOut = getInteractionHandler(
-      state.ruleEffectGetter,
+      weakKey,
       "onPressOut",
       inline?.onPressOut,
     );
   }
 
   if (interactions & INTERACTION_FOCUS) {
-    result.onBlur = getInteractionHandler(
-      state.ruleEffectGetter,
-      "onBlur",
-      inline?.onBlur,
-    );
+    result.onBlur = getInteractionHandler(weakKey, "onBlur", inline?.onBlur);
     result.onFocus = getInteractionHandler(
-      state.ruleEffectGetter,
+      weakKey,
       "onFocus",
       inline?.onFocus,
     );
@@ -243,7 +281,7 @@ function applyInteractions(
 
   if (interactions & INTERACTION_LAYOUT) {
     result.onLayout = getInteractionHandler(
-      state.ruleEffectGetter,
+      weakKey,
       "onLayout",
       inline?.onLayout,
     );
