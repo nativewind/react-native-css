@@ -153,11 +153,7 @@ interface StylesObservableInternal
   extends ComputedObservableInternal<CalculatedProps, void> {
   _hash: number;
   _sortedRules: (StyleRule | InlineVariable | VariableContextValue)[];
-  _isStatic: boolean;
-  _inFamilyGen: number;
 }
-
-let stylesFamilyGen = 1;
 
 function computeStylesProps(
   this: StylesObservableInternal,
@@ -174,51 +170,19 @@ function StylesObservable(
   (ComputedObservable as any).call(this, computeStylesProps);
   this._hash = hash;
   this._sortedRules = sortedRules;
-  this._isStatic = false;
-  this._inFamilyGen = stylesFamilyGen;
 }
 
 StylesObservable.prototype = Object.create(ComputedObservable.prototype);
 StylesObservable.prototype.constructor = StylesObservable;
 
-StylesObservable.prototype._compute = function _compute(
-  this: StylesObservableInternal,
-): boolean {
-  const changed = ComputedObservable.prototype._compute.call(this, undefined);
-  if (this._hasComputed && this._sources === undefined) {
-    this._isStatic = true;
-  }
-  return changed;
-};
-
 StylesObservable.prototype.get = function get(
   this: StylesObservableInternal,
   subscriber?: AnyEffect,
 ): CalculatedProps {
-  if (this._isStatic) {
-    if (subscriber !== undefined) {
-      const wasUnobserved = this._count === 0;
-      this._addObserver(subscriber);
-      if (subscriber.observers !== undefined) {
-        subscriber.observers.add(this);
-      }
-      if (wasUnobserved && this._inFamilyGen !== stylesFamilyGen) {
-        this._inFamilyGen = stylesFamilyGen;
-        stylesFamily.getOrInsert(this._hash, this);
-      }
-    }
-    return this._value;
-  }
-
   const wasUnobserved = this._count === 0;
   const value = ComputedObservable.prototype.get.call(this, subscriber);
   // React runs an element's effects again after cleaning them up (StrictMode, a re-shown <Activity>), so the entry it holds comes back
-  if (
-    subscriber !== undefined &&
-    wasUnobserved &&
-    this._inFamilyGen !== stylesFamilyGen
-  ) {
-    this._inFamilyGen = stylesFamilyGen;
+  if (subscriber !== undefined && wasUnobserved) {
     stylesFamily.getOrInsert(this._hash, this);
   }
   return value;
@@ -230,7 +194,6 @@ StylesObservable.prototype.unsubscribe = function unsubscribe(
 ): void {
   ComputedObservable.prototype.unsubscribe.call(this, subscriber);
   if (this._count === 0) {
-    this._inFamilyGen = 0;
     // By identity, since a released entry's hash may already map to the entry that replaced it
     stylesFamily.deleteIf(this._hash, this);
   }
@@ -258,12 +221,6 @@ export const stylesFamily = family(
     return new (StylesObservable as any)(hash, sortedRules);
   },
 );
-
-const baseStylesClear = stylesFamily.clear;
-stylesFamily.clear = () => {
-  stylesFamilyGen++;
-  return baseStylesClear();
-};
 
 function applyInteractions(
   state: ComponentState,
