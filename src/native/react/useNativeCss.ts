@@ -94,7 +94,14 @@ interface ControllerHolder {
 
 const UNSTYLED_HOLDER: ControllerHolder = { _c: null };
 
-/** One element's reactive state, which is also its rule effect */
+/**
+ * One element's reactive state, which is also its rule effect.
+ *
+ * Besides `dispatch`, which never changes, a render may write only caches: `rendered`, the commit effect made for
+ * it, and clearing a `pending` that can't be used again. React can discard any render, so reusing one must first
+ * check everything it was derived from.
+ * `committed`, `commits` and `latest` say what React shows or was given, so a render must never write them
+ */
 interface CssController extends ControllerHolder, Effect {
   dispatch: Dispatch<SetStateAction<ControllerHolder>>;
   styleEffect: Effect;
@@ -209,7 +216,10 @@ function createCommitEffect(
 
 /**
  * Whether what the last render derived still holds, though it never committed. Deriving the
- * same state again would publish new variables, which every descendant then derives from
+ * same state again would publish new variables, which every descendant then derives from.
+ *
+ * When you make a state depend on something new, always compare it here too, or a render can show stale styles.
+ * `configs` is left out on purpose, as a mapping written inline is a new object on every render
  */
 function canReuseRendered(
   controller: CssController,
