@@ -317,19 +317,21 @@ export function useNativeCss(
   );
 
   const readVersion = state.stylesObs?.version;
+  if (controller.rendered !== state) {
+    controller.rendered = state;
+    controller.commitDeps = [state];
+    controller.commitEffect = undefined;
+  }
   if (
     controller.commitEffect === undefined ||
-    controller.rendered !== state ||
     controller.renderedVersion !== readVersion
   ) {
-    controller.rendered = state;
     controller.renderedVersion = readVersion;
     controller.commitEffect = createCommitEffect(
       controller,
       state,
       readVersion,
     );
-    controller.commitDeps = [state];
   }
   useLayoutEffect(controller.commitEffect, controller.commitDeps);
 
