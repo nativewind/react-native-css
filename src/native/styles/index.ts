@@ -153,6 +153,8 @@ type CalculatedProps = ReturnType<typeof calculateProps>;
 interface StylesObservableInternal
   extends ComputedObservableInternal<CalculatedProps, void> {
   _hash: number;
+  _baseGet(subscriber?: Effect): CalculatedProps;
+  _baseUnsubscribe(subscriber: Effect): void;
   _sortedRules: (StyleRule | InlineVariable | VariableContextValue)[];
 }
 
@@ -175,13 +177,17 @@ function StylesObservable(
 
 StylesObservable.prototype = Object.create(ComputedObservable.prototype);
 StylesObservable.prototype.constructor = StylesObservable;
+// Called as methods, since `.call` is a native call on Hermes and these run for every mounted element
+StylesObservable.prototype._baseGet = ComputedObservable.prototype.get;
+StylesObservable.prototype._baseUnsubscribe =
+  ComputedObservable.prototype.unsubscribe;
 
 StylesObservable.prototype.get = function get(
   this: StylesObservableInternal,
   subscriber?: Effect,
 ): CalculatedProps {
   const wasObserved = isObserved(this);
-  const value = ComputedObservable.prototype.get.call(this, subscriber);
+  const value = this._baseGet(subscriber);
   // React runs an element's effects again after cleaning them up (StrictMode, a re-shown <Activity>), so the entry it holds comes back
   if (subscriber !== undefined && !wasObserved) {
     stylesFamily.getOrInsert(this._hash, this);
@@ -193,7 +199,7 @@ StylesObservable.prototype.unsubscribe = function unsubscribe(
   this: StylesObservableInternal,
   subscriber: Effect,
 ): void {
-  ComputedObservable.prototype.unsubscribe.call(this, subscriber);
+  this._baseUnsubscribe(subscriber);
   if (!isObserved(this)) {
     // By identity, since a released entry's hash may already map to the entry that replaced it
     stylesFamily.deleteIf(this._hash, this);

@@ -83,7 +83,10 @@ function removeObserver(
 ): boolean {
   const set = this._set;
   if (set !== undefined) {
-    return set.delete(sub);
+    if (!set.delete(sub)) return false;
+    // Dropped once empty, so isObserved() needs no `size`, which Hermes reads through a native getter
+    if (set.size === 0) this._set = undefined;
+    return true;
   }
   if (this._single === sub) {
     this._single = undefined;
@@ -117,19 +120,17 @@ function notifyObservers(this: ObservableInternal<any, any>): void {
   }
 }
 
-/** The subscribers as a live Set, promoting the inline slot. Nothing on the render path asks for it */
+/** The subscribers as a Set, for reading only: `get` and `unsubscribe` change them. Nothing on the render path asks for it */
 function getObservers(this: ObservableInternal<any, any>): Set<Effect> {
-  if (this._set === undefined) {
-    this._set = new Set(this._single === undefined ? [] : [this._single]);
-    this._single = undefined;
-  }
-  return this._set;
+  return (
+    this._set ?? new Set(this._single === undefined ? [] : [this._single])
+  );
 }
 
 /** Whether anything subscribes to `observable`, without allocating its `observers` */
 export function isObserved(observable: Observable<any, any>): boolean {
   const { _set, _single } = observable as ObservableInternal<any, any>;
-  return _set !== undefined ? _set.size > 0 : _single !== undefined;
+  return _single !== undefined || _set !== undefined;
 }
 
 interface StaticObservableInternal<Value, Arg = Value>
@@ -499,8 +500,8 @@ export function observeReads(
   effect: Effect,
   reads: RenderReads,
 ): "moved" | "unmoved" {
-  // A no-op after the layout effect's own cleanup
-  cleanupEffect(effect);
+  // The layout effect's own cleanup has already released them
+  if (effect._reads !== undefined) cleanupEffect(effect);
   // Recorded before subscribing, so a computation that throws part-way leaves nothing cleanupEffect cannot release
   effect._reads = reads;
   let moved = false;

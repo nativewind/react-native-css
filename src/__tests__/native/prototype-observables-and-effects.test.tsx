@@ -55,26 +55,32 @@ test("StaticObservable single-observer inline slot promotes to a Set for a secon
   expect(obs.observers.size).toBe(0);
 });
 
-test("asking for observers keeps the subscribers, in order, as a live Set", () => {
+test("observers lists the subscribers in order, and isObserved follows them down to none", () => {
   const obs = observable(0);
   const order: string[] = [];
   const first: Effect = { run: () => order.push("first") };
   const second: Effect = { run: () => order.push("second") };
 
+  expect(obs.observers.size).toBe(0);
+  expect(isObserved(obs)).toBe(false);
+
   obs.get(first);
-  const { observers } = obs;
-  expect(observers).toStrictEqual(new Set([first]));
+  expect(obs.observers).toStrictEqual(new Set([first]));
 
   obs.get(second);
-  expect(obs.observers).toBe(observers);
-  expect(observers.size).toBe(2);
-
+  expect(Array.from(obs.observers)).toStrictEqual([first, second]);
   obs.set(1);
   expect(order).toStrictEqual(["first", "second"]);
 
-  observers.delete(first);
+  obs.unsubscribe(first);
+  expect(isObserved(obs)).toBe(true);
   obs.unsubscribe(second);
   expect(isObserved(obs)).toBe(false);
+
+  // The inline slot is used again after the Set empties
+  obs.get(second);
+  obs.set(2);
+  expect(order).toStrictEqual(["first", "second", "second"]);
 });
 
 test("observeReads tracks reads on an effect that has no Set of its own", () => {
