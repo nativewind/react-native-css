@@ -8,7 +8,7 @@ import { registerCSS, testID } from "react-native-css/jest";
 import { StyleCollection } from "react-native-css/native";
 
 // Every expected value is what Chromium, Firefox and WebKit compute for the same CSS.
-const currentColor = { semantic: ["label", "labelColor"] };
+const currentColor = "#000000";
 const navy = "#123456";
 
 interface ShadowCase {

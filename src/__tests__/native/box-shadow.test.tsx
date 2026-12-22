@@ -106,8 +106,7 @@ test("single shadow - without color inherits default", () => {
     blurRadius: 6,
     spreadDistance: -1,
   });
-  // Color is inherited from platform default (PlatformColor)
-  expect(component.props.style.boxShadow[0].color).toBeDefined();
+  expect(component.props.style.boxShadow[0].color).toBe("#000000");
 });
 
 test("inset shadow - basic", () => {
@@ -171,8 +170,7 @@ test("inset shadow - without color inherits default", () => {
     blurRadius: 10,
     spreadDistance: 5,
   });
-  // Color is inherited from platform default (PlatformColor)
-  expect(component.props.style.boxShadow[0].color).toBeDefined();
+  expect(component.props.style.boxShadow[0].color).toBe("#000000");
 });
 
 test("inset shadow - blur and color without spread", () => {
@@ -526,7 +524,7 @@ describe("shadow values from runtime variables", () => {
         offsetY: 4,
         blurRadius: 6,
         spreadDistance: -1,
-        color: { semantic: ["label", "labelColor"] },
+        color: "#000000",
       },
     ]);
   });
@@ -619,7 +617,7 @@ describe("shadow values from runtime variables", () => {
         offsetY: 0,
         blurRadius: 10,
         spreadDistance: 5,
-        color: { semantic: ["label", "labelColor"] },
+        color: "#000000",
       },
     ]);
   });

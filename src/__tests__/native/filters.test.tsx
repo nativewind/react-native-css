@@ -110,7 +110,7 @@ describe("filter: drop-shadow()", () => {
     ]);
   });
 
-  test("drop-shadow with currentcolor resolves to PlatformColor", () => {
+  test("drop-shadow with currentcolor resolves to the root seed", () => {
     registerCSS(
       `.test {
         --my-shadow: 0 4px 6px currentcolor;
