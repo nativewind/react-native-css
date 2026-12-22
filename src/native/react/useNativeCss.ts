@@ -19,6 +19,7 @@ import {
   cleanupEffect,
   ContainerContext,
   EMPTY_READS,
+  isObserved,
   observeReads,
   weakFamily,
   type ContainerContextValue,
@@ -204,7 +205,7 @@ export function useNativeCss(
   const canSkipGuards =
     isInitialRender ||
     (state.stylesObs !== undefined &&
-      state.stylesObs._count === 0 &&
+      !isObserved(state.stylesObs) &&
       originalProps === state.currentProps &&
       inheritedVariables === state.inheritedVariables &&
       inheritedContainers === state.inheritedContainers);

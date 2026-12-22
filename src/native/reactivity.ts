@@ -34,8 +34,6 @@ export type AnyEffect = Effect | FastEffect;
 
 export type Observable<Value, Arg = Value> = {
   observers: Set<Effect>;
-  /** Exact number of live subscribers without allocating a Set for 0 or 1 */
-  _count?: number;
   /** Advances each time the value changes, so a read can be checked later without subscribing */
   readonly version: number;
   get: (effect?: AnyEffect) => Value;
@@ -61,85 +59,11 @@ interface ObservableInternal<Value, Arg = Value> extends Observable<Value, Arg> 
   version: number;
   _single: AnyEffect | undefined;
   _set: Set<AnyEffect> | undefined;
-  _count: number;
   _isStaticObs?: boolean;
   _addObserver(sub: AnyEffect): void;
   _removeObserver(sub: AnyEffect): boolean;
   _notify(): void;
 }
-
-/**
- * Set-compatible view returned when `.observers` is accessed on an observable
- * that currently has 0 or 1 subscribers, avoiding Set allocation in the common
- * single-observer case.
- */
-function ObserverView(
-  this: { _obs: ObservableInternal<any, any> },
-  obs: ObservableInternal<any, any>,
-) {
-  this._obs = obs;
-}
-
-Object.defineProperty(ObserverView.prototype, "size", {
-  get(this: { _obs: ObservableInternal<any, any> }): number {
-    return this._obs._count;
-  },
-});
-
-ObserverView.prototype.has = function has(
-  this: { _obs: ObservableInternal<any, any> },
-  item: AnyEffect,
-): boolean {
-  const obs = this._obs;
-  return obs._set !== undefined ? obs._set.has(item) : obs._single === item;
-};
-
-ObserverView.prototype.add = function add(
-  this: { _obs: ObservableInternal<any, any> },
-  item: AnyEffect,
-) {
-  this._obs._addObserver(item);
-  return this;
-};
-
-ObserverView.prototype.delete = function del(
-  this: { _obs: ObservableInternal<any, any> },
-  item: AnyEffect,
-): boolean {
-  return this._obs._removeObserver(item);
-};
-
-ObserverView.prototype.clear = function clear(this: {
-  _obs: ObservableInternal<any, any>;
-}): void {
-  const obs = this._obs;
-  obs._single = undefined;
-  obs._set?.clear();
-  obs._count = 0;
-};
-
-ObserverView.prototype.forEach = function forEach(
-  this: { _obs: ObservableInternal<any, any> },
-  cb: (value: AnyEffect, value2: AnyEffect, set: any) => void,
-): void {
-  const obs = this._obs;
-  if (obs._set !== undefined) {
-    obs._set.forEach((v) => cb(v, v, this));
-  } else if (obs._single !== undefined) {
-    cb(obs._single, obs._single, this);
-  }
-};
-
-ObserverView.prototype[Symbol.iterator] = function iterator(this: {
-  _obs: ObservableInternal<any, any>;
-}): IterableIterator<AnyEffect> {
-  const obs = this._obs;
-  if (obs._set !== undefined) {
-    return obs._set[Symbol.iterator]();
-  }
-  const single = obs._single;
-  return (single !== undefined ? [single] : [])[Symbol.iterator]();
-};
 
 function addObserver(
   this: ObservableInternal<any, any>,
@@ -148,13 +72,11 @@ function addObserver(
   const set = this._set;
   if (set !== undefined) {
     set.add(sub);
-    this._count = set.size;
     return;
   }
   const single = this._single;
   if (single === undefined) {
     this._single = sub;
-    this._count = 1;
     return;
   }
   if (single === sub) {
@@ -165,7 +87,6 @@ function addObserver(
   next.add(sub);
   this._set = next;
   this._single = undefined;
-  this._count = 2;
 }
 
 function removeObserver(
@@ -174,23 +95,16 @@ function removeObserver(
 ): boolean {
   const set = this._set;
   if (set !== undefined) {
-    if (set.delete(sub)) {
-      this._count = set.size;
-      return true;
-    }
-    return false;
+    return set.delete(sub);
   }
   if (this._single === sub) {
     this._single = undefined;
-    this._count = 0;
     return true;
   }
   return false;
 }
 
 function notifyObservers(this: ObservableInternal<any, any>): void {
-  if (this._count === 0) return;
-
   const batchSet = observableBatch.current;
   if (batchSet !== undefined) {
     const set = this._set;
@@ -215,11 +129,19 @@ function notifyObservers(this: ObservableInternal<any, any>): void {
   }
 }
 
-function getObserversView(this: ObservableInternal<any, any>): Set<Effect> {
-  if (this._set !== undefined) {
-    return this._set as unknown as Set<Effect>;
+/** The subscribers as a live Set, promoting the inline slot. Nothing on the render path asks for it */
+function getObservers(this: ObservableInternal<any, any>): Set<Effect> {
+  if (this._set === undefined) {
+    this._set = new Set(this._single === undefined ? [] : [this._single]);
+    this._single = undefined;
   }
-  return new (ObserverView as any)(this) as Set<Effect>;
+  return this._set as Set<Effect>;
+}
+
+/** Whether anything subscribes to `observable`, without allocating its `observers` */
+export function isObserved(observable: Observable<any, any>): boolean {
+  const { _set, _single } = observable as ObservableInternal<any, any>;
+  return _set !== undefined ? _set.size > 0 : _single !== undefined;
 }
 
 export interface StaticObservableInternal<Value, Arg = Value>
@@ -238,7 +160,6 @@ export function StaticObservable<Value, Arg = Value>(
 ) {
   this._single = undefined;
   this._set = undefined;
-  this._count = 0;
   this.version = 0;
   this._value = init;
   this._equality = equality;
@@ -250,7 +171,7 @@ StaticObservable.prototype._addObserver = addObserver;
 StaticObservable.prototype._removeObserver = removeObserver;
 StaticObservable.prototype._notify = notifyObservers;
 Object.defineProperty(StaticObservable.prototype, "observers", {
-  get: getObserversView,
+  get: getObservers,
 });
 
 StaticObservable.prototype.get = function get<Value, Arg>(
@@ -304,7 +225,7 @@ export function createStaticObservable<Value, Arg = Value>(
   init: Value,
   equality: (value1: Value, value2: Value) => boolean = Object.is,
   onSet?: () => void,
-): Observable<Value, Arg> & { version: number; _count: number; _value: Value } {
+): Observable<Value, Arg> & { version: number } {
   return new (StaticObservable as any)(init, equality, onSet);
 }
 
@@ -350,7 +271,6 @@ export function ComputedObservable<Value, Arg = Value>(
 ) {
   this._single = undefined;
   this._set = undefined;
-  this._count = 0;
   this.version = 0;
   this._init = init;
   this._equality = equality;
@@ -367,7 +287,7 @@ ComputedObservable.prototype._addObserver = addObserver;
 ComputedObservable.prototype._removeObserver = removeObserver;
 ComputedObservable.prototype._notify = notifyObservers;
 Object.defineProperty(ComputedObservable.prototype, "observers", {
-  get: getObserversView,
+  get: getObservers,
 });
 
 ComputedObservable.prototype._getEffect = function _getEffect<Value, Arg>(
@@ -388,7 +308,7 @@ ComputedObservable.prototype._getGetter = function _getGetter<Value, Arg>(
   if (getter === undefined) {
     getter = (source) => {
       const sourceValue = source.get(
-        this._count > 0 ? this._getEffect() : undefined,
+        isObserved(this) ? this._getEffect() : undefined,
       );
       (this._sources ??= new Map()).set(source, source.version);
       return sourceValue;
@@ -434,14 +354,14 @@ ComputedObservable.prototype.get = function get<Value, Arg>(
   subscriber?: AnyEffect,
 ): Value {
   // While observed, a computed value is kept current by its sources
-  const isObserved = this._count > 0;
+  const wasObserved = isObserved(this);
   if (subscriber !== undefined) {
     this._addObserver(subscriber);
     if (subscriber.observers !== undefined) {
       subscriber.observers.add(this);
     }
   }
-  if (isObserved) {
+  if (wasObserved) {
     return this._value;
   }
 
@@ -496,7 +416,7 @@ ComputedObservable.prototype.unsubscribe = function unsubscribe<Value, Arg>(
   subscriber: AnyEffect,
 ): void {
   const removed = this._removeObserver(subscriber);
-  if (removed && this._count === 0 && this._effect !== undefined) {
+  if (removed && this._effect !== undefined && !isObserved(this)) {
     cleanupEffect(this._effect);
   }
   if (subscriber.observers !== undefined) {
@@ -507,7 +427,7 @@ ComputedObservable.prototype.unsubscribe = function unsubscribe<Value, Arg>(
 export function observable<Value, Arg = Value>(
   init: Value | Read<Value, Arg>,
   equality: (value1: Value, value2: Value) => boolean = Object.is,
-): Observable<Value, Arg> & { version: number; _count: number } {
+): Observable<Value, Arg> & { version: number } {
   if (typeof init === "function") {
     return new (ComputedObservable as any)(init, equality);
   }

@@ -14,6 +14,7 @@ import {
 import {
   ComputedObservable,
   family,
+  isObserved,
   VAR_SYMBOL,
   type AnyEffect,
   type ComputedObservableInternal,
@@ -179,10 +180,10 @@ StylesObservable.prototype.get = function get(
   this: StylesObservableInternal,
   subscriber?: AnyEffect,
 ): CalculatedProps {
-  const wasUnobserved = this._count === 0;
+  const wasObserved = isObserved(this);
   const value = ComputedObservable.prototype.get.call(this, subscriber);
   // React runs an element's effects again after cleaning them up (StrictMode, a re-shown <Activity>), so the entry it holds comes back
-  if (subscriber !== undefined && wasUnobserved) {
+  if (subscriber !== undefined && !wasObserved) {
     stylesFamily.getOrInsert(this._hash, this);
   }
   return value;
@@ -193,7 +194,7 @@ StylesObservable.prototype.unsubscribe = function unsubscribe(
   subscriber: AnyEffect,
 ): void {
   ComputedObservable.prototype.unsubscribe.call(this, subscriber);
-  if (this._count === 0) {
+  if (!isObserved(this)) {
     // By identity, since a released entry's hash may already map to the entry that replaced it
     stylesFamily.deleteIf(this._hash, this);
   }
