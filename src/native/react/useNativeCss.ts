@@ -192,25 +192,17 @@ export function useNativeCss(
   // Detect unstyled single-config default views up front so mount allocates
   // zero controller/state/effect objects on unstyled views and zero wrapper
   // objects on styled views.
-  let isUnstyled = false;
-  let unstyledSource: string | undefined;
-  if (configs.length === 1) {
-    const config = configs[0]!;
-    const target = config.target;
-    if (
-      target === "style" ||
-      (Array.isArray(target) && target.length === 1 && target[0] === "style")
-    ) {
-      const source = originalProps?.[config.source];
-      if (
-        (source === undefined || source === "") &&
-        originalProps?.style === undefined
-      ) {
-        isUnstyled = true;
-        unstyledSource = config.source;
-      }
-    }
-  }
+  // The className is tested first, so a styled element stops there.
+  const config = configs[0];
+  const source = config && originalProps?.[config.source];
+  const isUnstyled =
+    (source === undefined || source === "") &&
+    originalProps?.style === undefined &&
+    configs.length === 1 &&
+    (config!.target === "style" ||
+      (Array.isArray(config!.target) &&
+        config!.target.length === 1 &&
+        config!.target[0] === "style"));
 
   const holderHook = useState<ControllerHolder>(
     isUnstyled ? UNSTYLED_HOLDER : createController,
@@ -225,13 +217,14 @@ export function useNativeCss(
     if (type === View && originalProps?.onPress) {
       type = Pressable;
     }
+    const sourceName = config!.source;
     if (
       !originalProps ||
-      (unstyledSource !== "style" && !(unstyledSource! in originalProps))
+      (sourceName !== "style" && !(sourceName in originalProps))
     ) {
       return createElement(type, originalProps);
     }
-    return createElement(type, stripSourceProp(originalProps, unstyledSource!));
+    return createElement(type, stripSourceProp(originalProps, sourceName));
   }
 
   // React 19 `use(Context)` is allowed after early returns (unlike `useContext`),
