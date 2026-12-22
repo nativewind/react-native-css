@@ -107,7 +107,7 @@ interface CssController extends ControllerHolder, Effect {
   rendered: ComponentState | undefined;
   /** The stylesObs.version that render read, and the effect and deps made for it */
   renderedVersion: number | undefined;
-  commitEffect: (() => () => void) | undefined;
+  commitEffect: (() => (() => void) | void) | undefined;
   commitDeps: [ComponentState] | undefined;
 }
 
@@ -185,7 +185,10 @@ function createCommitEffect(
       controller.commits++;
     }
     controller.latest = state;
-    if (observeReads(ruleEffect, state.ruleReads) === "moved") {
+    if (
+      state.ruleReads.length > 0 &&
+      observeReads(ruleEffect, state.ruleReads) === "moved"
+    ) {
       ruleEffect.run();
     }
     if (stylesObs) {
@@ -193,6 +196,9 @@ function createCommitEffect(
       if (stylesObs.version !== readVersion) {
         styleEffect.run();
       }
+    }
+    if (state.ruleReads.length === 0 && !stylesObs) {
+      return;
     }
     return () => {
       cleanupEffect(ruleEffect);
