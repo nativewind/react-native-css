@@ -5,6 +5,7 @@ import {
   Suspense,
   use,
   useLayoutEffect,
+  useState,
   type ReactElement,
 } from "react";
 import { Text } from "react-native";
@@ -776,6 +777,211 @@ test.each([
       }
     } finally {
       screen.unmount();
+      setViewport(originalWidth, originalHeight);
+    }
+  },
+);
+
+test("an element Suspense hid catches up on a change that only a discarded render has read", async () => {
+  registerCSS(".audit-suspense-hidden { width: 10vw; }");
+  const original = vw.get();
+  vw.set(500);
+  let suspend!: (suspended: boolean) => void;
+  let update!: (count: number) => void;
+  let resolve!: () => void;
+  const pending = new Promise<void>((done) => {
+    resolve = done;
+  });
+  function Sample() {
+    const [count, setCount] = useState(0);
+    update = setCount;
+    return (
+      <View
+        testID="sample"
+        className="audit-suspense-hidden"
+        nativeID={String(count)}
+      />
+    );
+  }
+  function Gate() {
+    const [suspended, setSuspended] = useState(false);
+    suspend = setSuspended;
+    if (suspended) use(pending);
+    return null;
+  }
+  const screen = await renderAsync(
+    <Suspense fallback={null}>
+      <Sample />
+      <Gate />
+    </Suspense>,
+  );
+  const step = (run: () => void) =>
+    act(() => {
+      run();
+      return Promise.resolve();
+    });
+  try {
+    await step(() => {
+      suspend(true);
+    });
+    await step(() => {
+      vw.set(900);
+    });
+    // Reads the new width, then suspends again, so React discards it
+    await step(() => {
+      startTransition(() => {
+        update(1);
+      });
+    });
+    await step(() => {
+      update(0);
+    });
+    await step(resolve);
+    expect(screen.getByTestId("sample").props.style).toStrictEqual({
+      width: 90,
+    });
+  } finally {
+    await screen.unmountAsync();
+    act(() => {
+      vw.set(original);
+    });
+  }
+});
+
+test("a render React retries after a viewport change commits no styles from the discarded attempt", async () => {
+  registerCSS(`
+    .audit-retry-first { opacity: 0.1; }
+    .audit-retry-second { opacity: 0.3; }
+    @media (min-width: 600px) { .audit-retry-second { opacity: 0.9; } }
+  `);
+  const originalWidth = vw.get();
+  const originalHeight = vh.get();
+  setViewport(500, 500);
+  const committed: unknown[] = [];
+  const Recorder = styled(
+    ({ style }: { style?: unknown }) => {
+      useLayoutEffect(() => {
+        committed.push(style);
+      });
+      return null;
+    },
+    { className: "style" },
+  );
+  let change!: (changed: boolean) => void;
+  let resolve!: () => void;
+  const pending = new Promise<void>((done) => {
+    resolve = done;
+  });
+  function Gate({ suspended }: { suspended: boolean }) {
+    if (suspended) use(pending);
+    return null;
+  }
+  function Sample() {
+    const [changed, setChanged] = useState(false);
+    change = setChanged;
+    return (
+      <Suspense fallback={null}>
+        <Recorder
+          className={changed ? "audit-retry-second" : "audit-retry-first"}
+        />
+        <Gate suspended={changed} />
+      </Suspense>
+    );
+  }
+  const screen = await renderAsync(<Sample />);
+  try {
+    await act(() => {
+      startTransition(() => {
+        change(true);
+      });
+      return Promise.resolve();
+    });
+    setViewport(700, 500);
+    await act(() => {
+      resolve();
+      return Promise.resolve();
+    });
+    expect(committed).toStrictEqual([{ opacity: 0.1 }, { opacity: 0.9 }]);
+  } finally {
+    await screen.unmountAsync();
+    setViewport(originalWidth, originalHeight);
+  }
+});
+
+test.each([
+  ["nothing else", 500, { height: 5 }],
+  ["an urgent rule change", 700, { height: 5, width: 10 }],
+] as const)(
+  "a rule change in a suspended transition waits for it, alongside %s",
+  async (_alongside, width, urgentStyle) => {
+    registerCSS(`
+      .audit-lane { height: 5px; }
+      @media (min-width: 600px) { .audit-lane { width: 10px; } }
+      @media (min-height: 600px) { .audit-lane { height: 50px; } }
+    `);
+    const originalWidth = vw.get();
+    const originalHeight = vh.get();
+    setViewport(500, 500);
+    let suspend!: (suspended: boolean) => void;
+    let update!: (count: number) => void;
+    let resolve!: () => void;
+    const pending = new Promise<void>((done) => {
+      resolve = done;
+    });
+    function Gate({ suspended }: { suspended: boolean }) {
+      if (suspended) use(pending);
+      return null;
+    }
+    function Sample() {
+      const [suspended, setSuspended] = useState(false);
+      const [count, setCount] = useState(0);
+      suspend = setSuspended;
+      update = setCount;
+      return (
+        <Suspense fallback={null}>
+          <View
+            testID="sample"
+            className="audit-lane"
+            nativeID={String(count)}
+          />
+          <Gate suspended={suspended} />
+        </Suspense>
+      );
+    }
+    const screen = await renderAsync(<Sample />);
+    const step = (run: () => void) =>
+      act(() => {
+        run();
+        return Promise.resolve();
+      });
+    try {
+      await step(() => {
+        startTransition(() => {
+          suspend(true);
+          vh.set(700);
+        });
+      });
+      await step(() => {
+        update(1);
+      });
+      expect(screen.getByTestId("sample").props).toMatchObject({
+        nativeID: "1",
+        style: { height: 5 },
+      });
+      await step(() => {
+        vw.set(width);
+      });
+      // Applies now rather than waiting for the transition
+      expect(screen.getByTestId("sample").props.style.width).toBe(
+        "width" in urgentStyle ? urgentStyle.width : undefined,
+      );
+      await step(resolve);
+      expect(screen.getByTestId("sample").props.style).toStrictEqual({
+        ...urgentStyle,
+        height: 50,
+      });
+    } finally {
+      await screen.unmountAsync();
       setViewport(originalWidth, originalHeight);
     }
   },

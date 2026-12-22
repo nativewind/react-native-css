@@ -150,7 +150,7 @@ export function updateRules(
               fastSourceValue: source,
               fastStyleTarget: "style",
               isPlanState: true,
-              ruleReads: forceUpdate ? [...ruleReads] : ruleReads,
+              ruleReads,
             };
           }
 
@@ -484,8 +484,7 @@ export function updateRules(
       isPlanState: false,
       variables,
       containers,
-      // Fresh [] forces useLayoutEffect([ruleReads, stylesObs]) to re-run and refresh ruleEffect.committed
-      ruleReads: forceUpdate && ruleReads === EMPTY_READS ? [] : ruleReads,
+      ruleReads,
     };
   }
 
@@ -526,8 +525,7 @@ export function updateRules(
   const stylesObs = stylesFamily(generateStateHash(state, rules), rules);
 
   // If these are the same styles with no inline variables, we can skip the update.
-  // When forceUpdate created a new state (changed currentProps/guards), return a
-  // fresh ruleReads so the commit effect refreshes ruleEffect.committed.
+  // A forced update still returns a new state, which is what makes the commit effect run again.
   if (
     state.stylesObs === stylesObs &&
     !inlineVariables.size &&
@@ -538,8 +536,7 @@ export function updateRules(
       ? state
       : {
           ...state,
-          // Fresh [] forces useLayoutEffect([ruleReads, stylesObs]) to re-run and refresh ruleEffect.committed
-          ruleReads: forceUpdate && ruleReads === EMPTY_READS ? [] : ruleReads,
+          ruleReads,
         };
   }
 

@@ -1,8 +1,7 @@
 /* eslint-disable */
 import {
   createElement,
-  Fragment,
-  useContext,
+  use,
   useLayoutEffect,
   useState,
   type ComponentType,
@@ -19,8 +18,8 @@ import {
   cleanupEffect,
   ContainerContext,
   EMPTY_READS,
-  isObserved,
   observeReads,
+  readsAreCurrent,
   weakFamily,
   type ContainerContextValue,
   type Effect,
@@ -41,6 +40,11 @@ export const INTERACTION_HOVER = 1;
 export const INTERACTION_ACTIVE = 2;
 export const INTERACTION_FOCUS = 4;
 export const INTERACTION_LAYOUT = 8;
+
+const defaultConfigs: Config[] = [{ source: "className", target: "style" }];
+const UNSTYLED_DEPS: readonly unknown[] = [null];
+
+function noopLayoutEffect() {}
 
 export type ComponentState = {
   /** The source/target for classNames */
@@ -77,50 +81,182 @@ export type ComponentState = {
   isPlanState?: boolean | undefined;
 };
 
-function shallowCopyState(state: ComponentState): ComponentState {
-  return { ...state };
+interface ControllerHolder {
+  _c: CssController | null;
+  /**
+   * What a rule change derived, for the render that processes this update to show. React holds it
+   * rather than the controller, so an urgent render can't show what a suspended transition queued
+   */
+  pending?: ComponentState | undefined;
+  /** The controller's `commits` when `pending` was derived. It is out of date once that has moved */
+  pendingAt?: number | undefined;
 }
 
-interface RuleEffectImpl extends Effect {
-  committed: ComponentState;
+const UNSTYLED_HOLDER: ControllerHolder = { _c: null };
+
+/**
+ * One element's reactive state, which is also its rule effect.
+ *
+ * Besides `dispatch`, which never changes, a render may write only caches: `rendered`, the commit effect made for
+ * it, and clearing a `pending` that can't be used again. React can discard any render, so reusing one must first
+ * check everything it was derived from.
+ * `committed`, `commits` and `latest` say what React shows or was given, so a render must never write them
+ */
+interface CssController extends ControllerHolder, Effect {
+  dispatch: Dispatch<SetStateAction<ControllerHolder>>;
+  styleEffect: Effect;
+  committed: ComponentState | undefined;
+  /** How many times `committed` has changed */
+  commits: number;
   /** The state React was last given, which is newer than `committed` while an update is queued */
-  latest: ComponentState;
-  setState: Dispatch<SetStateAction<ComponentState>>;
+  latest: ComponentState | undefined;
+  /** What the last render derived. A hidden <Activity> never runs layout effects, so it never becomes `committed` there */
+  rendered: ComponentState | undefined;
+  /** The stylesObs.version that render read, and the effect and deps made for it */
+  renderedVersion: number | undefined;
+  commitEffect: (() => (() => void) | void) | undefined;
+  commitDeps: [ComponentState] | undefined;
 }
 
-function RuleEffectImpl(this: RuleEffectImpl) {
+function CssController(this: CssController) {
+  this._c = this;
   this.observers = undefined;
   this._reads = undefined;
-  this.committed = undefined!;
-  this.latest = undefined!;
-  this.setState = undefined!;
+  this.dispatch = undefined!;
+  this.styleEffect = new (StyleEffect as any)(this);
+  this.committed = undefined;
+  this.commits = 0;
+  this.latest = undefined;
+  this.rendered = undefined;
+  this.renderedVersion = undefined;
+  this.commitEffect = undefined;
+  this.commitDeps = undefined;
 }
 
-RuleEffectImpl.prototype.run = function run(this: RuleEffectImpl) {
+CssController.prototype.run = function run(this: CssController) {
   // Not an updater: React computes one eagerly from its last rendered state, which a render it discards still writes
-  const next = updateRules(this.committed);
+  const committed = this.committed;
+  if (committed === undefined) return;
+  const next = updateRules(committed);
   // Going back to the committed state still has to replace an update that is queued
   if (next !== this.latest) {
     this.latest = next;
     // The queued state can depend on more than the committed one, so follow what it read until the commit does
     observeReads(this, next.ruleReads);
-    this.setState(next);
+    this.dispatch({ _c: this, pending: next, pendingAt: this.commits });
   }
 };
 
-interface StyleEffectImpl extends Effect {
-  setState: Dispatch<SetStateAction<ComponentState>>;
+interface StyleEffect extends Effect {
+  _controller: CssController;
 }
 
-function StyleEffectImpl(this: StyleEffectImpl) {
-  this.setState = undefined!;
+/** Rerenders, keeping what a queued rule change derived */
+function copyHolder(holder: ControllerHolder): ControllerHolder {
+  return {
+    _c: holder._c,
+    pending: holder.pending,
+    pendingAt: holder.pendingAt,
+  };
 }
 
-StyleEffectImpl.prototype.run = function run(this: StyleEffectImpl) {
-  this.setState(shallowCopyState);
+function StyleEffect(this: StyleEffect, controller: CssController) {
+  this._controller = controller;
+}
+
+StyleEffect.prototype.run = function run(this: StyleEffect) {
+  this._controller.dispatch(copyHolder);
 };
 
-const defaultConfigs: Config[] = [{ source: "className", target: "style" }];
+function createController(): CssController {
+  return new (CssController as any)();
+}
+
+/**
+ * React may discard a render, so a render subscribes nothing and one layout effect
+ * subscribes both ruleEffect and styleEffect when a render commits.
+ *
+ * readVersion is fixed per effect: a render that reads a newer version gets a new effect, so one
+ * React discards can't change what the committed effect compares when React replays it
+ * (StrictMode, a re-shown <Activity> or <Suspense>).
+ */
+function createCommitEffect(
+  controller: CssController,
+  state: ComponentState,
+  readVersion: number | undefined,
+) {
+  return () => {
+    const { ruleEffect, styleEffect, stylesObs } = state;
+    if (controller.committed !== state) {
+      controller.committed = state;
+      controller.commits++;
+    }
+    controller.latest = state;
+    if (
+      state.ruleReads.length > 0 &&
+      observeReads(ruleEffect, state.ruleReads) === "moved"
+    ) {
+      ruleEffect.run();
+    }
+    if (stylesObs) {
+      stylesObs.get(styleEffect);
+      if (stylesObs.version !== readVersion) {
+        styleEffect.run();
+      }
+    }
+    if (state.ruleReads.length === 0 && !stylesObs) {
+      return;
+    }
+    return () => {
+      cleanupEffect(ruleEffect);
+      stylesObs?.unsubscribe(styleEffect);
+    };
+  };
+}
+
+/**
+ * Whether what the last render derived still holds, though it never committed. Deriving the
+ * same state again would publish new variables, which every descendant then derives from.
+ *
+ * When you make a state depend on something new, always compare it here too, or a render can show stale styles.
+ * `configs` is left out on purpose, as a mapping written inline is a new object on every render
+ */
+function canReuseRendered(
+  controller: CssController,
+  originalProps: Record<string, any> | undefined | null,
+  inheritedVariables: VariableContextValue,
+  inheritedContainers: ContainerContextValue,
+): boolean {
+  const rendered = controller.rendered;
+  return (
+    rendered !== undefined &&
+    rendered !== controller.committed &&
+    rendered.inheritedVariables === inheritedVariables &&
+    rendered.inheritedContainers === inheritedContainers &&
+    readsAreCurrent(rendered.ruleReads) &&
+    !testGuards(
+      rendered,
+      originalProps,
+      inheritedVariables,
+      inheritedContainers,
+    )
+  );
+}
+
+function stripSourceProp(
+  props: Record<string, any>,
+  source: string,
+): Record<string, any> {
+  const result: Record<string, any> = {};
+  for (const key in props) {
+    if (key === source) continue;
+    const value = props[key];
+    if (value !== undefined) {
+      result[key] = value;
+    }
+  }
+  return result;
+}
 
 /**
  * useNativeCss is the native implementation of the useCssElement hook.
@@ -130,113 +266,163 @@ export function useNativeCss(
   originalProps: Record<string, any> | undefined | null,
   configs: Config[] = defaultConfigs,
 ) {
-  const inheritedVariables = useContext(VariableContext);
-  const inheritedContainers = useContext(ContainerContext);
+  // Detect unstyled single-config default views up front so mount allocates
+  // zero controller/state/effect objects on unstyled views and zero wrapper
+  // objects on styled views.
+  // The className is tested first, so a styled element stops there.
+  const config = configs[0];
+  const source = config && originalProps?.[config.source];
+  const isUnstyled =
+    (source === undefined || source === "") &&
+    originalProps?.style === undefined &&
+    configs.length === 1 &&
+    (config!.target === "style" ||
+      (Array.isArray(config!.target) &&
+        config!.target.length === 1 &&
+        config!.target[0] === "style"));
 
-  let isInitialRender = false;
-  const stateTuple = useState((): ComponentState => {
-    isInitialRender = true;
-    const ruleEffect: RuleEffectImpl = new (RuleEffectImpl as any)();
-    const styleEffect: StyleEffectImpl = new (StyleEffectImpl as any)();
+  const holderHook = useState<ControllerHolder>(
+    isUnstyled ? UNSTYLED_HOLDER : createController,
+  );
+  const holder = holderHook[0];
+  let controller = holder._c;
 
-    const initialState = updateRules(
+  // Unstyled fast path: keep identical hook count (useState + useLayoutEffect)
+  // while skipping context reads, controller/state/effect allocations, and cleanup.
+  if (controller === null && isUnstyled) {
+    useLayoutEffect(noopLayoutEffect, UNSTYLED_DEPS);
+    if (type === View && originalProps?.onPress) {
+      type = Pressable;
+    }
+    const sourceName = config!.source;
+    if (
+      !originalProps ||
+      sourceName === "style" ||
+      !(sourceName in originalProps)
+    ) {
+      return createElement(type, originalProps);
+    }
+    return createElement(type, stripSourceProp(originalProps, sourceName));
+  }
+
+  // React 19 `use(Context)` is allowed after early returns (unlike `useContext`),
+  // so unstyled views skip both context reads without violating Rules of Hooks.
+  const inheritedVariables = use(VariableContext);
+  const inheritedContainers = use(ContainerContext);
+
+  let upgradedFromUnstyled = false;
+  if (controller === null) {
+    // Rare transition: component mounted unstyled and later gained className or style
+    controller = createController();
+    controller.dispatch = holderHook[1];
+    holderHook[1](controller);
+    upgradedFromUnstyled = true;
+  } else if (controller.dispatch === undefined) {
+    controller.dispatch = holderHook[1];
+  }
+
+  const committed = controller.committed;
+  let state: ComponentState;
+
+  if (
+    committed === undefined &&
+    canReuseRendered(
+      controller,
+      originalProps,
+      inheritedVariables,
+      inheritedContainers,
+    )
+  ) {
+    state = controller.rendered!;
+  } else if (committed === undefined) {
+    // Initial render (or retry of a discarded initial render; in dev, preserve
+    // isRerender if the component previously rendered through the unstyled fast path)
+    const wasUnstyled =
+      process.env.NODE_ENV !== "production" && upgradedFromUnstyled;
+    state = updateRules(
       {
-        ruleEffect,
+        ruleEffect: controller,
         ruleReads: EMPTY_READS,
-        styleEffect,
+        styleEffect: controller.styleEffect,
         configs,
         inheritedContainers,
         inheritedVariables,
-        pressable: type === View ? false : undefined,
+        animated: false,
+        pressable: false,
       },
       originalProps,
       inheritedVariables,
       inheritedContainers,
       false,
-      false,
+      wasUnstyled,
     );
-    ruleEffect.committed = initialState;
-    ruleEffect.latest = initialState;
-    return initialState;
-  });
-  const state = stateTuple[0];
-  const setState = stateTuple[1];
-
-  if (isInitialRender) {
-    (state.ruleEffect as RuleEffectImpl).setState = setState;
-    (state.styleEffect as StyleEffectImpl).setState = setState;
-  }
-
-  // React may discard a render, so a render subscribes nothing and one layout effect
-  // subscribes both ruleEffect and styleEffect when a render commits.
-  let readVersion: number | undefined;
-  const { ruleEffect, ruleReads, styleEffect, stylesObs } = state;
-
-  useLayoutEffect(() => {
-    (ruleEffect as RuleEffectImpl).committed = state;
-    (ruleEffect as RuleEffectImpl).latest = state;
-    if (
-      ruleReads.length > 0 &&
-      observeReads(ruleEffect, ruleReads) === "moved"
-    ) {
-      ruleEffect.run();
-    }
-    if (stylesObs) {
-      // React replays the latest render's effect (StrictMode, a re-shown <Activity>), so readVersion is what it showed
-      stylesObs.get(styleEffect);
-      if (stylesObs.version !== readVersion) {
-        styleEffect.run();
+  } else {
+    // Start from the pending state if a rule change already computed it for this committed state
+    let baseState = committed;
+    if (holder.pending !== undefined) {
+      if (holder.pendingAt === controller.commits) {
+        baseState = holder.pending;
+      } else {
+        // `commits` only goes up, so no render can use it again and it would only keep old props alive
+        holder.pending = undefined;
       }
     }
-    if (ruleReads.length === 0 && !stylesObs) {
-      return;
-    }
-    return () => {
-      cleanupEffect(ruleEffect);
-      stylesObs?.unsubscribe(styleEffect);
-    };
-  }, [ruleReads, stylesObs]);
 
-  // Check if our derived state has changed (e.g the className prop).
-  // Skip on the initial mount render and on the immediate retry render after
-  // updateRules() when props and contexts are identical to what updateRules
-  // just evaluated.
-  const canSkipGuards =
-    isInitialRender ||
-    (state.stylesObs !== undefined &&
-      !isObserved(state.stylesObs) &&
-      originalProps === state.currentProps &&
-      inheritedVariables === state.inheritedVariables &&
-      inheritedContainers === state.inheritedContainers);
-
-  if (
-    !canSkipGuards &&
-    testGuards(state, originalProps, inheritedVariables, inheritedContainers)
-  ) {
-    /**
-     * Get the new state
-     * Note, this might result in the same styles, but the guards will now be different
-     */
-    setState(
-      updateRules(
-        state,
+    if (
+      // A hidden element observes nothing, so a rule change can't have reached its state
+      (controller._reads === undefined &&
+        !readsAreCurrent(baseState.ruleReads)) ||
+      testGuards(
+        baseState,
         originalProps,
         inheritedVariables,
         inheritedContainers,
-        true,
-      ),
-    );
-
-    // We can bail on rendering as the result of this render will be discarded
-    return createElement(Fragment);
+      )
+    ) {
+      // Single-pass pure derived state: compute nextState and render immediately
+      // instead of calling setState() during render and returning <Fragment />.
+      state = canReuseRendered(
+        controller,
+        originalProps,
+        inheritedVariables,
+        inheritedContainers,
+      )
+        ? controller.rendered!
+        : updateRules(
+            baseState,
+            originalProps,
+            inheritedVariables,
+            inheritedContainers,
+            true,
+          );
+    } else {
+      state = baseState;
+    }
   }
-
   let props = getStyledProps(
     state,
     originalProps,
     type === Image ? adaptImageProps : undefined,
   );
-  readVersion = stylesObs?.version;
+
+  const readVersion = state.stylesObs?.version;
+  if (controller.rendered !== state) {
+    controller.rendered = state;
+    controller.commitDeps = [state];
+    controller.commitEffect = undefined;
+  }
+  if (
+    controller.commitEffect === undefined ||
+    controller.renderedVersion !== readVersion
+  ) {
+    controller.renderedVersion = readVersion;
+    controller.commitEffect = createCommitEffect(
+      controller,
+      state,
+      readVersion,
+    );
+  }
+  useLayoutEffect(controller.commitEffect, controller.commitDeps);
 
   if (type === View && props?.onPress) {
     type = Pressable;
