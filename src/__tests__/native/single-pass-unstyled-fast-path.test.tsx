@@ -2,7 +2,7 @@ import { createRef, StrictMode } from "react";
 import type { View as RNView } from "react-native";
 
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { VariableContextProvider } from "react-native-css";
+import { styled, VariableContextProvider } from "react-native-css";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
 
@@ -119,3 +119,28 @@ test("an unstyled View with onPress still renders a Pressable, and keeps it when
   expect(ref.current).toBe(instance);
   tree.unmount();
 });
+
+test.each([
+  ["className: style", { className: "style" }],
+  ["style: true", { style: true }],
+] as const)(
+  "an unstyled component mapped with %s receives its props unchanged",
+  (_name, mapping) => {
+    let received: object | undefined;
+    const Probe = styled(
+      (props: object) => {
+        received = props;
+        return null;
+      },
+      mapping as { style: true },
+    );
+    render(
+      <Probe {...{ testID: "box", style: undefined, extra: undefined }} />,
+    );
+    expect(Object.keys(received ?? {})).toStrictEqual([
+      "testID",
+      "style",
+      "extra",
+    ]);
+  },
+);

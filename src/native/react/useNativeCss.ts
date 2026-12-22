@@ -255,7 +255,8 @@ export function useNativeCss(
     const sourceName = config!.source;
     if (
       !originalProps ||
-      (sourceName !== "style" && !(sourceName in originalProps))
+      sourceName === "style" ||
+      !(sourceName in originalProps)
     ) {
       return createElement(type, originalProps);
     }
