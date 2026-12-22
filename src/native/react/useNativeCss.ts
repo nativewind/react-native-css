@@ -81,40 +81,29 @@ export type ComponentState = {
 };
 
 interface ControllerHolder {
-  _c: CssControllerInternal | null;
+  _c: CssController | null;
 }
 
 const UNSTYLED_HOLDER: ControllerHolder = { _c: null };
 
-interface CssControllerInternal extends ControllerHolder {
-  _c: CssControllerInternal;
+/** One element's reactive state, which is also its rule effect */
+interface CssController extends ControllerHolder, Effect {
+  dispatch: Dispatch<SetStateAction<ControllerHolder>>;
+  styleEffect: Effect;
   committed: ComponentState | undefined;
+  /** What a rule change derived from `committed`, for the next render to show */
+  pending: ComponentState | undefined;
   /** What the last render derived. A hidden <Activity> never runs layout effects, so it never becomes `committed` there */
   rendered: ComponentState | undefined;
   /** The stylesObs.version that render read, and the effect and deps made for it */
   renderedVersion: number | undefined;
   commitEffect: (() => () => void) | undefined;
   commitDeps: [ComponentState] | undefined;
-  dispatch: Dispatch<SetStateAction<ControllerHolder>>;
-  ruleEffect: Effect;
-  styleEffect: Effect;
-  pendingFromCommitted: ComponentState | undefined;
-  pendingRuleState: ComponentState | undefined;
 }
 
-function CssController(this: CssControllerInternal) {
-  this._c = this;
-  this.committed = undefined;
-  this.rendered = undefined;
-  this.renderedVersion = undefined;
-  this.commitEffect = undefined;
-  this.commitDeps = undefined;
-  this.dispatch = undefined!;
-  this.pendingFromCommitted = undefined;
-  this.pendingRuleState = undefined;
-
-  const controller = this;
-  const ruleEffect: Effect = {
+function createController(): CssController {
+  const controller: CssController = {
+    _c: null,
     observers: undefined,
     _reads: undefined,
     run: () => {
@@ -123,23 +112,23 @@ function CssController(this: CssControllerInternal) {
       if (committed === undefined) return;
       const next = updateRules(committed);
       if (next !== committed) {
-        controller.pendingFromCommitted = committed;
-        controller.pendingRuleState = next;
+        controller.pending = next;
         controller.dispatch({ _c: controller });
       }
     },
-  };
-
-  this.ruleEffect = ruleEffect;
-  this.styleEffect = {
-    run: () => {
-      controller.dispatch({ _c: controller });
+    dispatch: undefined!,
+    styleEffect: {
+      run: () => controller.dispatch({ _c: controller }),
     },
+    committed: undefined,
+    pending: undefined,
+    rendered: undefined,
+    renderedVersion: undefined,
+    commitEffect: undefined,
+    commitDeps: undefined,
   };
-}
-
-function createController(): CssControllerInternal {
-  return new (CssController as any)();
+  controller._c = controller;
+  return controller;
 }
 
 /**
@@ -151,16 +140,15 @@ function createController(): CssControllerInternal {
  * (StrictMode, a re-shown <Activity> or <Suspense>).
  */
 function createCommitEffect(
-  controller: CssControllerInternal,
+  controller: CssController,
   state: ComponentState,
   readVersion: number | undefined,
 ) {
   return () => {
     const { ruleEffect, styleEffect, stylesObs } = state;
-    controller.committed = state;
-    if (controller.pendingRuleState === state) {
-      controller.pendingFromCommitted = undefined;
-      controller.pendingRuleState = undefined;
+    if (controller.committed !== state) {
+      controller.committed = state;
+      controller.pending = undefined;
     }
     if (observeReads(ruleEffect, state.ruleReads) === "moved") {
       ruleEffect.run();
@@ -287,7 +275,7 @@ export function useNativeCss(
       process.env.NODE_ENV !== "production" && upgradedFromUnstyled;
     state = updateRules(
       {
-        ruleEffect: controller.ruleEffect,
+        ruleEffect: controller,
         ruleReads: EMPTY_READS,
         styleEffect: controller.styleEffect,
         configs,
@@ -303,12 +291,8 @@ export function useNativeCss(
       wasUnstyled,
     );
   } else {
-    // Reuse pendingRuleState if an external observable already computed it for this committed state
-    const baseState =
-      controller.pendingFromCommitted === committed &&
-      controller.pendingRuleState !== undefined
-        ? controller.pendingRuleState
-        : committed;
+    // Start from the pending state if an external observable already computed it for this committed state
+    const baseState = controller.pending ?? committed;
 
     if (
       testGuards(
