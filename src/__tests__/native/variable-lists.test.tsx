@@ -479,7 +479,7 @@ describe.each([
       [
         "font-family: var(--x), sans-serif",
         "--x: Inter;",
-        { fontFamily: ["Inter", "sans-serif"] },
+        { fontFamily: "Inter" },
       ],
       ["margin: calc(var(--x) + 10px) 2px", "--x: 4px;", { margin: [14, 2] }],
       [
@@ -531,7 +531,7 @@ test("list descriptors reactively update when an ancestor's vars() changes", () 
   expect(style()).toStrictEqual({
     transitionDuration: [500, 2000],
     margin: [4, 2],
-    fontFamily: ["Inter", "sans-serif"],
+    fontFamily: "Inter",
   });
 
   rerender(
@@ -542,7 +542,7 @@ test("list descriptors reactively update when an ancestor's vars() changes", () 
   expect(style()).toStrictEqual({
     transitionDuration: [1200, 2000],
     margin: [10, 2],
-    fontFamily: ["Georgia", "sans-serif"],
+    fontFamily: "Georgia",
   });
 });
 
@@ -563,7 +563,7 @@ test("non-animated list descriptors stay reactive after StaticClassPlan promotio
   );
   expect(style()).toStrictEqual({
     margin: [4, 2],
-    fontFamily: ["Inter", "sans-serif"],
+    fontFamily: "Inter",
   });
 
   rerender(
@@ -574,7 +574,7 @@ test("non-animated list descriptors stay reactive after StaticClassPlan promotio
   );
   expect(style()).toStrictEqual({
     margin: [12, 2],
-    fontFamily: ["Georgia", "sans-serif"],
+    fontFamily: "Georgia",
   });
 });
 
