@@ -106,21 +106,15 @@ describe.each(pseudoElements)(
       expect(scoped?.dv).toBe(element?.dv);
     });
 
-    test("declares the variables an element would", () => {
-      const declarations = `color: #ff0000; font-size: 40px; --brand: #123456;`;
+    // currentcolor and em mirror the element's color and font-size, never the pseudo-element's
+    test("declares only the variables written on it", () => {
       const [scoped] = compileFor(
-        `.a${selector} { ${declarations} }`,
+        `.a${selector} { color: #ff0000; font-size: 40px; --brand: #123456; }`,
         "a",
         inlineVariablesOff,
       ).rules;
-      const [element] = compileFor(
-        `.b { ${declarations} }`,
-        "b",
-        inlineVariablesOff,
-      ).rules;
 
-      expect(element?.v?.length).toBeGreaterThan(0);
-      expect(scoped?.v).toStrictEqual(element?.v);
+      expect(scoped?.v).toStrictEqual([["brand", "#123456"]]);
     });
   },
 );
@@ -132,7 +126,6 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
-          v: [["__rn-css-color", "#f00"]],
         },
       ],
       warnings: {},
@@ -182,7 +175,6 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
-          v: [["__rn-css-color", "#f00"]],
         },
       ],
       warnings: { values: { "::selection": ["width"] } },
@@ -207,7 +199,6 @@ describe("::selection", () => {
       {
         pe: "selection",
         d: [["#f00", ["selectionColor"]]],
-        v: [["__rn-css-color", "#f00"]],
       },
     ]);
     expect(warnings.values?.["::selection"]).toContain("transitionProperty");
@@ -225,7 +216,6 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
-          v: [["__rn-css-color", "#f00"]],
         },
       ],
       warnings: { values: { "::selection": ["container"] } },
@@ -241,7 +231,6 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
-          v: [["__rn-css-color", "#f00"]],
         },
       ],
       warnings: {},
@@ -258,7 +247,6 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
-          v: [["__rn-css-color", "#f00"]],
         },
       ],
       warnings: { values: { "::selection": ["transform"] } },
@@ -298,8 +286,6 @@ describe("::selection", () => {
     const dark = {
       pe: "selection",
       d: [["#654321", ["selectionColor"]]],
-      // The dark rule keeps the light value's currentcolor mirror, as an element's does
-      v: [["__rn-css-color", "#123456"]],
       m: [["=", "prefers-color-scheme", "dark"]],
     };
 
@@ -310,7 +296,6 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#123456", ["selectionColor"]]],
-          v: [["__rn-css-color", "#123456"]],
         },
         // An element's color: light-dark() emits its dark rule twice as well
         dark,
@@ -330,7 +315,6 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
-          v: [["__rn-css-color", "#f00"]],
           m: [[">=", "width", 100]],
           p: { h: 1 },
           aq: [["d", "x"]],
@@ -350,7 +334,6 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
-          v: [["__rn-css-color", "#f00"]],
           cq: [{ m: [">=", "width", 100] }],
         },
       ],
@@ -429,12 +412,14 @@ describe("a pseudo-element's custom properties", () => {
     });
   });
 
-  test("are not inlined into the pseudo-element's own declaration", () => {
-    const css = `.a::selection { --x: #123456; color: var(--x); }`;
-    const { rules } = compileFor(css);
+  test("are inlined into the pseudo-element's own declaration", () => {
+    const { rules } = compileFor(
+      `.a::selection { --x: #123456; color: var(--x); }`,
+    );
 
-    expect(rules).toStrictEqual(compileFor(css, "a", inlineVariablesOff).rules);
-    expect(readsCustomProperty(rules[0]?.d, "x")).toBe(true);
+    expect(rules).toStrictEqual([
+      { pe: "selection", d: [["#123456", ["selectionColor"]]] },
+    ]);
   });
 
   test.each([
@@ -495,10 +480,7 @@ describe("rules without a pseudo-element", () => {
       {
         pe: "selection",
         d: [["#f00", ["selectionColor"]]],
-        v: [
-          ["__rn-css-color", "#f00"],
-          ["x", "#123456"],
-        ],
+        v: [["x", "#123456"]],
       },
     ]);
     expect(compileFor(css, "b", inlineVariablesOff).rules).toStrictEqual([

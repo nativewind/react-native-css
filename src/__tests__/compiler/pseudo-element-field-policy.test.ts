@@ -21,7 +21,10 @@ test("a carried field is kept, a rebuilt one is the pseudo-element's and a dropp
   const populated: StyleRule = {
     s: [1, 1],
     d: [["#f00", "color"]],
-    v: [["brand", "#f00"]],
+    v: [
+      ["brand", "#f00"],
+      ["__rn-css-color", "#f00"],
+    ],
     c: ["c:foo"],
     pe: "placeholder",
     dv: 1,

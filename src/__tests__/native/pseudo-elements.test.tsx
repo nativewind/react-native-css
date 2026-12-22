@@ -341,6 +341,11 @@ describe("currentcolor in a pseudo-element", () => {
       `.a { color: #123456; } .a::placeholder { color: currentcolor; }`,
       { placeholderTextColor: "#123456" },
     ],
+    [
+      "inside color-mix(), as Tailwind's placeholder:text-current/50 writes it",
+      `.a { color: #0000ff; } .a::placeholder { color: color-mix(in srgb, currentcolor 50%, transparent); }`,
+      { placeholderTextColor: "rgba(0, 0, 255, 0.5)" },
+    ],
   ])("%s", (_name, css, expected) => {
     registerCSS(css);
 

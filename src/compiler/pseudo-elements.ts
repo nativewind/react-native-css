@@ -25,9 +25,9 @@ export const pseudoElementFieldPolicy = {
   p: "carried",
   cq: "carried",
   aq: "carried",
-  v: "carried",
   d: "rebuilt",
   dv: "rebuilt",
+  v: "rebuilt",
   pe: "rebuilt",
   c: "dropped",
   a: "dropped",
@@ -64,14 +64,18 @@ export function scopeRuleToPseudoElement(
     dropped.push("container");
   }
 
-  if (!declarations.length && !rule.v?.length) {
+  // The compiler mirrors color and font-size into variables of its own. Nothing the pseudo-element
+  // can express reads them: currentcolor in its color is the originating element's
+  const variables = rule.v?.filter(([name]) => !name.startsWith("__rn-css-"));
+
+  if (!declarations.length && !variables?.length) {
     return { rule: undefined, dropped };
   }
 
   const scoped: StyleRule = { s: rule.s, pe: pseudoElement };
 
   if (declarations.length) scoped.d = declarations;
-  if (rule.v?.length) scoped.v = rule.v;
+  if (variables?.length) scoped.v = variables;
   if (rule.m) scoped.m = rule.m;
   if (rule.p) scoped.p = rule.p;
   if (rule.cq) scoped.cq = rule.cq;

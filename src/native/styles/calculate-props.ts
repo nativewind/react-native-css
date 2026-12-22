@@ -3,7 +3,6 @@ import { I18nManager } from "react-native";
 
 import type {
   InlineVariable,
-  PseudoElement,
   StyleDeclaration,
   StyleDescriptor,
   StyleRule,
@@ -101,7 +100,9 @@ export function calculateProps(
   let writtenEdges = 0;
 
   const transforms: TransformRecord[] = [];
-  const pseudoElementScopes = new Map<PseudoElement, PseudoElementScope>();
+  // Allocated only when a pseudo-element declares variables, so any other element pays nothing
+  let selectionVariables: InlineVariable | undefined;
+  let placeholderVariables: InlineVariable | undefined;
 
   // css-variables-1 §3: a var() substitutes the element's computed custom property, so every rule's variables are assigned before any declaration resolves
   for (const rule of rules) {
@@ -112,9 +113,12 @@ export function calculateProps(
         Object.assign((inheritedVariables ??= { [VAR_SYMBOL]: true }), rule);
       }
     } else if (rule.v) {
-      const declared = rule.pe
-        ? readPseudoElementScope(pseudoElementScopes, rule.pe).declared
-        : inlineVariables;
+      const declared =
+        rule.pe === undefined
+          ? inlineVariables
+          : rule.pe === "selection"
+            ? (selectionVariables ??= { [VAR_SYMBOL]: "inline" })
+            : (placeholderVariables ??= { [VAR_SYMBOL]: "inline" });
 
       for (const variable of rule.v) {
         declared[variable[0]] = variable[1];
@@ -123,8 +127,11 @@ export function calculateProps(
   }
 
   // A pseudo-element's own variables shadow the element's, which it otherwise inherits
-  for (const { declared, resolved } of pseudoElementScopes.values()) {
-    Object.assign(resolved, inlineVariables, declared);
+  if (selectionVariables) {
+    selectionVariables = { ...inlineVariables, ...selectionVariables };
+  }
+  if (placeholderVariables) {
+    placeholderVariables = { ...inlineVariables, ...placeholderVariables };
   }
 
   for (const rule of rules) {
@@ -189,7 +196,10 @@ export function calculateProps(
       applyDeclarations(
         get,
         rule.d,
-        (rule.pe && pseudoElementScopes.get(rule.pe)?.resolved) ??
+        (rule.pe &&
+          (rule.pe === "selection"
+            ? selectionVariables
+            : placeholderVariables)) ||
           inlineVariables,
         inheritedVariables,
         transforms,
@@ -423,30 +433,6 @@ function removeOverriddenSplitSides(
       guards,
     ),
   );
-}
-
-interface PseudoElementScope {
-  /** The variables the pseudo-element's own rules declare */
-  declared: InlineVariable;
-  /** What its declarations resolve against: the element's variables, then its own */
-  resolved: InlineVariable;
-}
-
-function readPseudoElementScope(
-  scopes: Map<PseudoElement, PseudoElementScope>,
-  pseudoElement: PseudoElement,
-): PseudoElementScope {
-  let scope = scopes.get(pseudoElement);
-
-  if (!scope) {
-    scope = {
-      declared: { [VAR_SYMBOL]: "inline" },
-      resolved: { [VAR_SYMBOL]: "inline" },
-    };
-    scopes.set(pseudoElement, scope);
-  }
-
-  return scope;
 }
 
 export function applyDeclarations(
