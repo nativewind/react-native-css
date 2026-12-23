@@ -16,6 +16,7 @@ import {
   type VariableContextValue,
 } from "../native/reactivity";
 import {
+  INITIAL_COLOR,
   registeredInheritance,
   registeredInitialValues,
   rootVariables,
@@ -128,8 +129,13 @@ function createStyleCollection(): StyleCollectionType {
         }
 
         if (options.vr) {
-          for (const entry of options.vr) {
-            rootVariables(entry[0]).set(entry[1]);
+          for (const [name, values] of options.vr) {
+            rootVariables(name).set(
+              // A :root color can be set only under a media query, and the initial color applies when that doesn't match
+              name === "__rn-css-color"
+                ? [...values, ...INITIAL_COLOR]
+                : values,
+            );
           }
         }
 
