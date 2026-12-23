@@ -41,21 +41,12 @@ interface PartStyle {
   style: StyleProp<ViewStyle>;
 }
 
-/**
- * Adds the variables a part's class sets, from inside the list so they extend
- * the list's own. `will-change-variable` keeps the provider there from the
- * start, as adding it later would remount the part
- */
+/** Adds the variables a part's class sets, from inside the list so they extend the list's own */
 function PartVariables({
-  className = "",
-  style,
   children,
+  ...props
 }: PartStyle & { children?: ReactNode }) {
-  const element = useCssElement(
-    Slot,
-    { className: `will-change-variable ${className}`, style },
-    slotMapping,
-  );
+  const element = useCssElement(Slot, props, slotMapping);
   return element.type === Slot
     ? children
     : createElement(
@@ -72,11 +63,15 @@ function PartVariables({
  */
 function usePart(
   part: Part,
-  className: string | undefined,
+  partClassName: string | undefined,
   style: StyleProp<ViewStyle>,
   hasClassName: boolean,
   inverted: boolean | null | undefined,
 ) {
+  // Keeps the variable provider there from the start, as adding it later would remount the part
+  const className = hasClassName
+    ? `will-change-variable ${partClassName ?? ""}`
+    : undefined;
   const element = useCssElement(
     Slot,
     { className, style },
@@ -95,7 +90,7 @@ function usePart(
       className &&
       StyleSheet.flatten([slot.props.style]).transform !== undefined);
 
-  const isStyled = hasClassName || style !== undefined;
+  const isStyled = hasClassName || element.type !== Slot;
   const content = useMemo(() => {
     if (!part || !isStyled) return part;
     const child = isValidElement(part) ? part : createElement(part);

@@ -284,6 +284,31 @@ test.each(["query", "fade", "press", "group"])(
   },
 );
 
+test("changing a SectionList header's style or colour keeps it mounted, without a warning", () => {
+  registerCSS(`.red { color: red; }`);
+  const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+  const mounted = jest.fn();
+  function Header() {
+    useEffect(() => {
+      mounted();
+    }, []);
+    return null;
+  }
+  const list = (props: object) => (
+    <SectionList sections={[]} ListHeaderComponent={Header} {...props} />
+  );
+
+  const plain = render(list({}));
+  plain.rerender(list({ ListHeaderComponentStyle: { opacity: 0.5 } }));
+  expect(mounted).toHaveBeenCalledTimes(1);
+
+  const styled = render(list({ ListHeaderComponentClassName: undefined }));
+  styled.rerender(list({ ListHeaderComponentClassName: "red" }));
+  expect(mounted).toHaveBeenCalledTimes(2);
+  expect(log).not.toHaveBeenCalled();
+  log.mockRestore();
+});
+
 test("vars() in ListHeaderComponentStyle reaches the header without a class", () => {
   registerCSS(`.bg { background-color: var(--c); }`);
   const result = render(
@@ -337,7 +362,7 @@ test("a SectionList header class with a transition goes on a View of ours", () =
 
   expect(props.ListHeaderComponentStyle).toBeUndefined();
   expect(result.UNSAFE_getByType(View).props).toMatchObject({
-    className: "header",
+    className: "will-change-variable header",
   });
   expect(result.getByTestId("header")).toBeTruthy();
 });
