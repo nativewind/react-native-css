@@ -223,7 +223,7 @@ function removeKeys(
 ) {
   if (keys === undefined) return;
   for (const key of keys) {
-    if (target[key] !== undefined) Reflect.deleteProperty(target, key);
+    if (key in target) Reflect.deleteProperty(target, key);
   }
 }
 

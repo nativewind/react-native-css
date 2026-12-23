@@ -7,8 +7,12 @@ const getRule = (css: string) => {
     rule: compiled
       .stylesheet()
       .s?.find((rule) => rule[0] === "my-class")?.[1]
-      // These rules only have an order and a class name; the rest is the edge masks
-      .map((rule) => ({ ...rule, s: rule.s.slice(0, Specificity.Important) })),
+      .map((rule) => {
+        // These rules only have an order and a class name; the rest is the edge masks
+        const { Important, EdgeWrites } = Specificity;
+        expect(rule.s.slice(Important, EdgeWrites).some(Boolean)).toBe(false);
+        return { ...rule, s: rule.s.slice(0, Important) };
+      }),
     warnings: compiled.warnings(),
   };
 };

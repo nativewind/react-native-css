@@ -23,7 +23,7 @@ import { resolveValue } from "./resolve";
 
 // Right-to-left, React Native lays left out as start and right as end, unless the app turned that off with I18nManager.swapLeftAndRightInRTL(false)
 function leftMeansEnd(): boolean {
-  return I18nManager.isRTL && !I18nManager.doLeftAndRightSwapInRTL;
+  return I18nManager.isRTL && I18nManager.doLeftAndRightSwapInRTL === false;
 }
 
 export function calculateProps(

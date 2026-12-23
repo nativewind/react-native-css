@@ -3,6 +3,7 @@ import { I18nManager, StyleSheet } from "react-native";
 import { render, screen } from "@testing-library/react-native";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
+import { styled } from "react-native-css/native";
 
 type Style = Record<string, unknown>;
 type Value = string | number | undefined;
@@ -260,6 +261,61 @@ test("the border shorthands that expand at runtime replace the edges they set", 
       ".a { border-left-width: 3px } .b { --w: 7px; border-inline-width: var(--w) }",
     ),
   ).toStrictEqual({ borderStartWidth: 7, borderEndWidth: 7 });
+});
+
+test.each([
+  ["border-inline", "left"],
+  ["border-inline", "right"],
+  ["border-inline-start", "left"],
+  ["border-inline-end", "right"],
+  ["border-block", "block-start"],
+  ["border-block", "block-end"],
+  ["border-block-start", "block-start"],
+  ["border-block-end", "block-end"],
+])("%s with a var() replaces an earlier %s border", (shorthand, side) => {
+  const earlier = `border-${side}-width: 3px; border-${side}-color: blue`;
+  const later = `--w: 7px; ${shorthand}: var(--w) solid red`;
+
+  expect(styleOf(`.a { ${earlier} } .b { ${later} }`)).toStrictEqual(
+    styleOf(`.b { ${later} }`, "b"),
+  );
+});
+
+test("border-block-width with a var() replaces an earlier block side", () => {
+  expect(
+    styleOf(
+      ".a { border-block-start-width: 3px; border-block-end-width: 3px } .b { --w: 7px; border-block-width: var(--w) }",
+    ),
+  ).toStrictEqual({ borderTopWidth: 7, borderBottomWidth: 7 });
+});
+
+test("an !important edge keeps its place over a later normal one", () => {
+  expect(
+    styleOf(".a { padding-left: 3px !important } .b { padding-inline: 7px }"),
+  ).toStrictEqual({ paddingLeft: 3, paddingHorizontal: 7 });
+  expect(
+    styleOf(
+      ".a { padding-left: 3px !important } .b { padding-inline: 7px !important }",
+    ),
+  ).toStrictEqual({ paddingHorizontal: 7 });
+});
+
+test("an !important edge replaces a normal one on another style prop", () => {
+  registerCSS(".a { padding-left: 3px } .b { padding-inline: 7px !important }");
+  const Mapped = styled(View, {
+    contentClassName: "contentContainerStyle",
+  } as never) as typeof View;
+  render(<Mapped testID={testID} {...{ contentClassName: "a b" }} />);
+  const props = screen.getByTestId(testID).props as Record<string, Style>;
+  expect(StyleSheet.flatten(props.contentContainerStyle)).toStrictEqual({
+    paddingHorizontal: 7,
+  });
+});
+
+test("an unset edge leaves nothing behind once it is replaced", () => {
+  expect(
+    styleOf(".a { padding-left: unset } .b { padding-inline: 7px }"),
+  ).toStrictEqual({ paddingHorizontal: 7 });
 });
 
 test("a rule leaves the edges it does not set", () => {

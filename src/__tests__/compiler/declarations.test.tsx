@@ -41,10 +41,11 @@ test.each(tests)("declarations for %s", (declarations, expected) => {
   }
 
   expect(
-    // These rules only have an order and a class name; the rest is the edge masks
-    myClassDeclarations.map((rule) => ({
-      ...rule,
-      s: rule.s.slice(0, Specificity.Important),
-    })),
+    myClassDeclarations.map((rule) => {
+      // These rules only have an order and a class name; the rest is the edge masks
+      const { Important, EdgeWrites } = Specificity;
+      expect(rule.s.slice(Important, EdgeWrites).some(Boolean)).toBe(false);
+      return { ...rule, s: rule.s.slice(0, Important) };
+    }),
   ).toStrictEqual(expected);
 });
