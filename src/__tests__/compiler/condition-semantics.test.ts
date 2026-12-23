@@ -873,7 +873,6 @@ const IN_A_CONTAINER: ConditionRuntime = {
     testContainerQuery(
       { m: condition },
       { [DEFAULT_CONTAINER_NAME]: { key: CONTAINER_KEY, props: {} } },
-      [],
       get,
     ),
 };

@@ -31,54 +31,38 @@ import { matches } from "./kleene";
 
 export const DEFAULT_CONTAINER_NAME = "c:___default___";
 
-export function testContainerQueries(
-  queries: ContainerQuery[],
-  inheritedContainers: ContainerContextValue,
-  guards: RenderGuard[],
-  get: Getter,
-) {
-  let passed = true;
-  for (const query of queries) {
-    if (passed) {
-      passed = testContainerQuery(query, inheritedContainers, guards, get);
-    } else {
-      // An earlier query can turn true later, and this one is judged then
-      guardContainer(query, inheritedContainers, guards);
-    }
-  }
-  return passed;
-}
-
-/** Record guards for container queries that testRule stopped short of testing */
+/**
+ * Record the containers a rule depends on, whether or not its queries get tested. Another condition
+ * can stop the rule first and turn true later, when the containers have to be current.
+ */
 export function guardContainers(
   queries: ContainerQuery[],
   inheritedContainers: ContainerContextValue,
   guards: RenderGuard[],
 ) {
   for (const query of queries) {
-    guardContainer(query, inheritedContainers, guards);
+    const name = query.n ?? DEFAULT_CONTAINER_NAME;
+    guards.push(["c", name, inheritedContainers[name]]);
   }
 }
 
-function guardContainer(
-  query: ContainerQuery,
+export function testContainerQueries(
+  queries: ContainerQuery[],
   inheritedContainers: ContainerContextValue,
-  guards: RenderGuard[],
+  get: Getter,
 ) {
-  const name = query.n ?? DEFAULT_CONTAINER_NAME;
-  guards.push(["c", name, inheritedContainers[name]]);
+  return queries.every((query) => {
+    return testContainerQuery(query, inheritedContainers, get);
+  });
 }
 
 export function testContainerQuery(
   query: ContainerQuery,
   inheritedContainers: ContainerContextValue,
-  guards: RenderGuard[],
   get: Getter,
 ): boolean {
   const name = query.n ?? DEFAULT_CONTAINER_NAME;
   const container = inheritedContainers[name];
-
-  guards.push(["c", name, container]);
 
   if (!container) {
     return false;

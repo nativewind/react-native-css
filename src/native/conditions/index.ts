@@ -21,23 +21,20 @@ export function testRule(
   guards: RenderGuard[],
   containerContext: ContainerContextValue,
 ) {
+  if (rule.cq) guardContainers(rule.cq, containerContext, guards);
+
   if (rule.p && !pseudoClasses(rule.p, key, get)) {
     if (rule.aq) guardAttributes(rule.aq, props, guards);
-    if (rule.cq) guardContainers(rule.cq, containerContext, guards);
     return false;
   }
   if (rule.m && !testMediaQuery(rule.m, get)) {
     if (rule.aq) guardAttributes(rule.aq, props, guards);
-    if (rule.cq) guardContainers(rule.cq, containerContext, guards);
     return false;
   }
   if (rule.aq && !testAttributes(rule.aq, props, guards)) {
     return false;
   }
-  if (
-    rule.cq &&
-    !testContainerQueries(rule.cq, containerContext, guards, get)
-  ) {
+  if (rule.cq && !testContainerQueries(rule.cq, containerContext, get)) {
     return false;
   }
 
