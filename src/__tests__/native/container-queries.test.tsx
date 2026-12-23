@@ -1,3 +1,5 @@
+import { memo } from "react";
+
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
@@ -155,4 +157,134 @@ test("name-only container query matches an ancestor container of that name", () 
   expect(screen.getByTestId("in-other")).toHaveStyle(undefined);
   expect(screen.getByTestId("bare")).toHaveStyle(undefined);
   expect(screen.getByTestId("plain")).toHaveStyle({ color: "#00f" });
+});
+
+const containerNameCSS = `
+  .x { container-name: x; }
+  .keep { container-name: keep; }
+  .mid { container-name: m; }
+  .leaf { color: black; }
+  @container x (min-width: 0px) { .leaf { color: red; } }
+`;
+
+// Memoized, so a change can only reach it through context
+const Middle = memo(({ className }: { className: string }) => (
+  <View className={className}>
+    <View testID={childID} className="leaf" />
+  </View>
+));
+
+function NestedContainers({ className }: { className: string }) {
+  return (
+    <View className={className}>
+      <Middle className="mid" />
+    </View>
+  );
+}
+
+test("a name an ancestor gains reaches below another container", () => {
+  registerCSS(containerNameCSS);
+
+  render(<NestedContainers className="keep" />);
+  const child = screen.getByTestId(childID);
+  expect(child).toHaveStyle({ color: "#000" });
+
+  screen.rerender(<NestedContainers className="keep x" />);
+  expect(child).toHaveStyle({ color: "#f00" });
+});
+
+test("a name an ancestor loses is gone below another container", () => {
+  registerCSS(containerNameCSS);
+
+  render(<NestedContainers className="keep x" />);
+  const child = screen.getByTestId(childID);
+  expect(child).toHaveStyle({ color: "#f00" });
+
+  screen.rerender(<NestedContainers className="keep" />);
+  expect(child).toHaveStyle({ color: "#000" });
+});
+
+test("a name the nearest ancestor loses comes from the one above it", () => {
+  registerCSS(`
+    .x { container-name: x; }
+    .keep { container-name: keep; }
+    .mid { container-name: m; }
+    .leaf { color: black; }
+    @container x (width > 400px) { .leaf { color: red; } }
+  `);
+  const tree = (className: string) => (
+    <View testID="grandparent" className="x">
+      <View testID={parentID} className={className}>
+        <Middle className="mid" />
+      </View>
+    </View>
+  );
+  const layout = (testID: string, width: number) => {
+    fireEvent(screen.getByTestId(testID), "layout", {
+      nativeEvent: { layout: { width, height: 200 } },
+    });
+  };
+
+  render(tree("keep x"));
+  layout("grandparent", 500);
+  layout(parentID, 100);
+  const child = screen.getByTestId(childID);
+  expect(child).toHaveStyle({ color: "#000" });
+
+  screen.rerender(tree("keep"));
+  expect(child).toHaveStyle({ color: "#f00" });
+});
+
+test("a container whose own rule doesn't match passes on what it inherits", () => {
+  registerCSS(`
+    ${containerNameCSS}
+    @media (width > 100000px) { .never { container-name: never; } }
+  `);
+  const tree = (className: string) => (
+    <View className={className}>
+      <Middle className="never" />
+    </View>
+  );
+
+  render(tree("keep"));
+  const child = screen.getByTestId(childID);
+  expect(child).toHaveStyle({ color: "#000" });
+
+  screen.rerender(tree("keep x"));
+  expect(child).toHaveStyle({ color: "#f00" });
+
+  screen.rerender(tree("keep"));
+  expect(child).toHaveStyle({ color: "#000" });
+});
+
+test("an own container name still wins over one an ancestor gains", () => {
+  registerCSS(`
+    .x { container-name: x; }
+    .keep { container-name: keep; }
+    .leaf { color: black; }
+    @container x (width > 400px) { .leaf { color: red; } }
+  `);
+
+  const tree = (className: string) => (
+    <View testID={parentID} className={className}>
+      <View testID="middle" className="x">
+        <View testID={childID} className="leaf" />
+      </View>
+    </View>
+  );
+  const layout = (testID: string, width: number) => {
+    fireEvent(screen.getByTestId(testID), "layout", {
+      nativeEvent: { layout: { width, height: 200 } },
+    });
+  };
+
+  render(tree("keep"));
+  screen.rerender(tree("keep x"));
+  layout(parentID, 500);
+  layout("middle", 100);
+  const child = screen.getByTestId(childID);
+  expect(child).toHaveStyle({ color: "#000" });
+
+  layout("middle", 500);
+  expect(child).toHaveStyle({ color: "#f00" });
 });

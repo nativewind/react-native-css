@@ -21,7 +21,6 @@ import {
   recordRead,
   VAR_SYMBOL,
   weakFamily,
-  type ContainerContextValue,
   type Getter,
   type RenderReads,
   type VariableContextValue,
@@ -216,7 +215,7 @@ export function updateRules(
   let variables: VariableContextValue | undefined;
   let ruleVariableNames: Set<string> | undefined;
   let publishedChanged = false;
-  let containers: ContainerContextValue | undefined;
+  let containers: string[] | undefined;
   const inlineVariables = new Set<InlineVariable>();
 
   let animated = false;
@@ -321,7 +320,7 @@ export function updateRules(
       }
 
       if (rule.c) {
-        containers ??= inheritedContainers;
+        containers ??= [];
         activeFamily(weakKey);
         checkedInteractions = true;
       }
@@ -357,25 +356,9 @@ export function updateRules(
       }
 
       if (rule.c) {
-        // We're going to set a value, so we need to create a new object
-        if (containers === inheritedContainers) {
-          containers = {
-            ...inheritedContainers,
-            // This container becomes the default container
-            [DEFAULT_CONTAINER_NAME]: {
-              key: weakKey,
-              props: currentProps,
-            },
-          };
-        }
-
-        // This this component as the named container
-        for (const name of rule.c) {
-          containers![name] = {
-            key: weakKey,
-            props: currentProps,
-          };
-        }
+        // This container becomes the default container
+        if (containers!.length === 0) containers!.push(DEFAULT_CONTAINER_NAME);
+        containers!.push(...rule.c);
 
         // Enable hover/active/focus/layout handlers
         hoverFamily(weakKey);
