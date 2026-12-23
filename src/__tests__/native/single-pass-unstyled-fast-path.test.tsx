@@ -3,8 +3,10 @@ import type { View as RNView } from "react-native";
 
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { styled, VariableContextProvider } from "react-native-css";
+import { Text } from "react-native-css/components/Text";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
+import { vars } from "react-native-css/native";
 
 import * as useNativeCssModule from "../../native/react/useNativeCss";
 import { stylesFamily } from "../../native/styles";
@@ -144,3 +146,70 @@ test.each([
     ]);
   },
 );
+
+test("an inline style alone is passed through as it is, without reading any context", () => {
+  const style = { flex: 1 };
+  const received: unknown[] = [];
+  const Probe = styled(
+    (props: { style?: object }) => {
+      received.push(props.style);
+      return null;
+    },
+    { className: "style" },
+  );
+  // The same element both times, so only a context read can render it again
+  const probe = <Probe style={style} />;
+
+  const tree = render(
+    <VariableContextProvider value={{ "--a": "1" }}>
+      {probe}
+    </VariableContextProvider>,
+  );
+  tree.rerender(
+    <VariableContextProvider value={{ "--a": "2" }}>
+      {probe}
+    </VariableContextProvider>,
+  );
+
+  expect(received).toHaveLength(1);
+  expect(received[0]).toBe(style);
+});
+
+test("an element can move between an inline style, a className and vars()", () => {
+  registerCSS(`
+    .box { padding: 8px; }
+    .label { color: var(--fg, black); }
+  `);
+  const ref = createRef<RNView>();
+  const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+  const box = (props: { className?: string; style?: object }) => (
+    <View ref={ref} testID="box" {...props}>
+      <Text testID="label" className="label" />
+    </View>
+  );
+  const styleOf = (id: string): unknown => screen.getByTestId(id).props.style;
+
+  try {
+    const tree = render(box({ style: { flex: 1 } }));
+    const instance = ref.current;
+
+    tree.rerender(box({ className: "box", style: { flex: 1 } }));
+    expect(styleOf("box")).toStrictEqual([{ padding: 8 }, { flex: 1 }]);
+
+    tree.rerender(box({ style: { flex: 2 } }));
+    expect(styleOf("box")).toStrictEqual({ flex: 2 });
+    expect(ref.current).toBe(instance);
+    expect(log).not.toHaveBeenCalled();
+
+    tree.rerender(box({ style: [{ flex: 3 }, vars({ "--fg": "red" })] }));
+    expect(styleOf("box")).toStrictEqual([{ flex: 3 }]);
+    expect(styleOf("label")).toStrictEqual({ color: "red" });
+
+    // Too deeply nested to publish, but still kept off the component
+    tree.rerender(box({ style: [[{ flex: 4 }, vars({ "--fg": "blue" })]] }));
+    expect(styleOf("box")).toStrictEqual([[{ flex: 4 }]]);
+    expect(styleOf("label")).toStrictEqual({ color: "black" });
+  } finally {
+    log.mockRestore();
+  }
+});

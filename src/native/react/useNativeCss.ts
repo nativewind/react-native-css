@@ -13,7 +13,11 @@ import { Image, Pressable, StyleSheet, View } from "react-native";
 import { VariableContext } from "react-native-css/native-internal";
 
 import type { StyledConfiguration } from "../../runtime.types";
-import { testGuards, type RenderGuard } from "../conditions/guards";
+import {
+  hasSpecialStyleEntry,
+  testGuards,
+  type RenderGuard,
+} from "../conditions/guards";
 import {
   cleanupEffect,
   ContainerContext,
@@ -268,13 +272,14 @@ export function useNativeCss(
 ) {
   // Detect unstyled single-config default views up front so mount allocates
   // zero controller/state/effect objects on unstyled views and zero wrapper
-  // objects on styled views.
+  // objects on styled views. A plain inline style counts as unstyled, as no
+  // rule applies to it; vars() and inline rules don't.
   // The className is tested first, so a styled element stops there.
   const config = configs[0];
   const source = config && originalProps?.[config.source];
   const isUnstyled =
     (source === undefined || source === "") &&
-    originalProps?.style === undefined &&
+    !hasSpecialStyleEntry(originalProps?.style) &&
     configs.length === 1 &&
     (config!.target === "style" ||
       (Array.isArray(config!.target) &&
@@ -294,6 +299,17 @@ export function useNativeCss(
     if (type === View && originalProps?.onPress) {
       type = Pressable;
     }
+    if (originalProps?.style !== undefined) {
+      // Merged as usual, without any state: there are no computed styles
+      return createElement(
+        type,
+        getStyledProps(
+          { configs } as ComponentState,
+          originalProps,
+          type === Image ? adaptImageProps : undefined,
+        ),
+      );
+    }
     const sourceName = config!.source;
     if (
       !originalProps ||
@@ -312,7 +328,7 @@ export function useNativeCss(
 
   let upgradedFromUnstyled = false;
   if (controller === null) {
-    // Rare transition: component mounted unstyled and later gained className or style
+    // Component mounted unstyled and later gained a className or a special style
     controller = createController();
     controller.dispatch = holderHook[1];
     holderHook[1](controller);
