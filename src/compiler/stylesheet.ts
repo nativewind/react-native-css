@@ -2,9 +2,9 @@ import type { SelectorList } from "lightningcss";
 
 import {
   boxShorthands,
+  isReplaced,
   markEdges,
-  overriddenKeys,
-  writtenKeys,
+  writtenEdgeKeys,
 } from "../utilities/edge-keys";
 import { toRNProperty } from "../utilities/property-names";
 import { Specificity, specificityCompareFn } from "../utilities/specificity";
@@ -43,6 +43,8 @@ const staticDeclarations = new WeakMap<
   Record<string, StyleDescriptor>
 >();
 
+/** The edge keys written to each list of declarations, in order */
+const writtenEdges = new WeakMap<StyleDeclaration[], string[]>();
 const extraRules = new WeakMap<StyleRule, Partial<StyleRule>[]>();
 
 const keywords = new Set(["unset"]);
@@ -454,22 +456,30 @@ export class StylesheetBuilder {
 
   /** React Native would still rank an earlier, narrower key of this rule first. The runtime only compares rules */
   private removeOverridden(property: string, declarations: StyleDeclaration[]) {
-    const overridden = overriddenKeys(property);
-    if (!overridden.length) return;
+    const added = writtenEdgeKeys(property);
+    if (!added.length) return;
 
-    for (const declaration of [...declarations]) {
+    const writes = [...(writtenEdges.get(declarations) ?? []), ...added];
+    writtenEdges.set(declarations, writes);
+    const isGone = (key: string) =>
+      added.includes(key) || isReplaced(key, writes);
+
+    for (let index = declarations.length - 1; index >= 0; index--) {
+      const declaration = declarations[index];
       if (Array.isArray(declaration)) {
         const path = declaration[1];
-        if (
-          typeof path === "string" &&
-          writtenKeys(path).every((key) => overridden.includes(key))
-        ) {
-          declarations.splice(declarations.indexOf(declaration), 1);
+        const own = typeof path === "string" ? writtenEdgeKeys(path) : [];
+        if (own.length && own.every(isGone)) {
+          declarations.splice(index, 1);
         }
-      } else {
-        for (const key of overridden) Reflect.deleteProperty(declaration, key);
+      } else if (declaration) {
+        for (const key of Object.keys(declaration)) {
+          if (isGone(key)) {
+            Reflect.deleteProperty(declaration, key);
+          }
+        }
         if (!Object.keys(declaration).length) {
-          declarations.splice(declarations.indexOf(declaration), 1);
+          declarations.splice(index, 1);
           staticDeclarations.delete(declarations);
         }
       }

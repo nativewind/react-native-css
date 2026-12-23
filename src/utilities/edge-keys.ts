@@ -15,10 +15,15 @@ interface EdgeKey {
   readonly overrides: number;
 }
 
-const edgeKeys: Record<string, EdgeKey> = {};
+/** No prototype, as a class can write any key, such as `toString` */
+function emptyTable<T>() {
+  return Object.create(null) as Record<string, T>;
+}
+
+const edgeKeys = emptyTable<EdgeKey>();
 /** The keys each key replaces, with a table for each of what left can mean. See leftMeansEnd in calculate-props.ts */
-const leftIsStartOverrides: Record<string, readonly string[]> = {};
-const leftIsEndOverrides: Record<string, readonly string[]> = {};
+const leftIsStartOverrides = emptyTable<readonly string[]>();
+const leftIsEndOverrides = emptyTable<readonly string[]>();
 let nextBit = 1;
 
 function takeBit(): number {
@@ -161,7 +166,7 @@ addKey("columnGap", gapBit, 0, []);
 addKey("gap", 0, gapBit, ["rowGap", "columnGap"]);
 
 /** The style keys a shorthand that expands at runtime writes, where they are not its own name */
-const runtimeShorthands: Record<string, readonly string[]> = {
+const runtimeShorthands = Object.assign(emptyTable<readonly string[]>(), {
   border: ["borderWidth", "borderColor"],
   borderInline: [
     "borderStartWidth",
@@ -181,7 +186,7 @@ const runtimeShorthands: Record<string, readonly string[]> = {
   borderBlockStart: ["borderTopWidth", "borderBlockStartColor"],
   borderBlockEnd: ["borderBottomWidth", "borderBlockEndColor"],
   borderBlockWidth: ["borderTopWidth", "borderBottomWidth"],
-};
+});
 
 const boxSides = (name: string, suffix = "") => [
   `${name}Top${suffix}`,
@@ -242,17 +247,30 @@ export function removeSplitSides(
 }
 
 /** The keys a declaration of this property writes */
-export function writtenKeys(property: string): readonly string[] {
+function writtenKeys(property: string): readonly string[] {
   return runtimeShorthands[property] ?? [property];
 }
 
-/** The keys a declaration of this property overrides whichever way the app reads. Only the runtime knows if left is start */
-export function overriddenKeys(property: string): readonly string[] {
-  const keys = writtenKeys(property);
-  const leftIsEnd = keys.flatMap((key) => leftIsEndOverrides[key] ?? []);
-  return keys
-    .flatMap((key) => leftIsStartOverrides[key] ?? [])
-    .filter((key) => leftIsEnd.includes(key));
+/** The edge keys a declaration of this property writes */
+export function writtenEdgeKeys(property: string): string[] {
+  return writtenKeys(property).filter((key) => key in edgeKeys);
+}
+
+/**
+ * Whether a key is replaced by those written after it, given all the keys its rule writes in order. Left is start or
+ * end depending on the element's direction, which only the runtime knows, so it has to be replaced both ways
+ */
+export function isReplaced(key: string, writes: readonly string[]): boolean {
+  let leftIsStart = false;
+  let leftIsEnd = false;
+  for (let index = writes.length - 1; index >= 0; index--) {
+    const later = writes[index];
+    if (later === undefined || later === key) return false;
+    leftIsStart ||= !!leftIsStartOverrides[later]?.includes(key);
+    leftIsEnd ||= !!leftIsEndOverrides[later]?.includes(key);
+    if (leftIsStart && leftIsEnd) return true;
+  }
+  return false;
 }
 
 /** Records on a rule which kinds of edge key its declarations write and override. A rule that sets no edge keeps its short specificity */
@@ -351,8 +369,7 @@ const aliases: Record<string, string> = {
 
 /** The override tables with the aliases added */
 function withAliases(overrides: Record<string, readonly string[]>) {
-  // No prototype, as a style can hold any key, such as `toString`
-  const result = Object.create(null) as Record<string, readonly string[]>;
+  const result = emptyTable<readonly string[]>();
   for (const [key, overridden] of Object.entries(overrides)) {
     const beaten = [key, ...overridden];
     result[key] = [

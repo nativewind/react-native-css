@@ -1,6 +1,7 @@
 import { I18nManager, StyleSheet } from "react-native";
 
 import { render, screen } from "@testing-library/react-native";
+import { compile } from "react-native-css/compiler";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 import { styled } from "react-native-css/native";
@@ -149,20 +150,10 @@ function covers(form: Form, side: Side, { rtl, swap }: Direction): boolean {
   }
 }
 
-/** Within one rule, the compiler can't tell if left is start, so React Native's own order decides. Most border-inline-* declarations are written as start and end */
-function dependsOnDirection(
-  family: string,
-  kind: string,
-  earlier: Form,
-  later: Form,
-) {
+/** Start and end follow the element's direction, which the compiler can't know, so within one rule React Native's own order decides between one of them and left or right */
+function dependsOnDirection(earlier: Form, later: Form) {
   const physical = (form: Form) => form === "left" || form === "right";
-  const logical = (form: Form) =>
-    form === "start" ||
-    form === "end" ||
-    (form === "x" &&
-      (family === "border-color" ||
-        (family === "border-width" && kind === "static")));
+  const logical = (form: Form) => form === "start" || form === "end";
   return (
     (physical(earlier) && logical(later)) ||
     (logical(earlier) && physical(later))
@@ -239,13 +230,13 @@ describe.each<[string, Direction]>([
       test.each([
         ["static", (value: string) => value],
         ["var()", () => "var(--two)"],
-      ])("the later %s declaration in one rule wins", (kind, write) => {
+      ])("the later %s declaration in one rule wins", (_, write) => {
         setDirection(direction);
         const wrong: string[] = [];
 
         for (const earlier of FORMS) {
           for (const later of FORMS) {
-            if (dependsOnDirection(family, kind, earlier, later)) continue;
+            if (dependsOnDirection(earlier, later)) continue;
             const style = styleOf(
               `.a { --two: ${two}; ${declare(family, earlier, one)}; ${declare(family, later, write(two))} }`,
               "a",
@@ -382,11 +373,67 @@ test.each([
   ],
   ["column-gap: 3px; gap: var(--seven)", { gap: 7 }],
   ["padding-left: var(--seven); padding: 3px", { padding: 3 }],
+  [
+    "color: red; padding-left: var(--seven); padding-left: 3px",
+    { color: "#f00", paddingLeft: 3 },
+  ],
+  [
+    "padding-inline-start: 3px; padding: 5px 7px",
+    { paddingTop: 5, paddingBottom: 5, paddingLeft: 7, paddingRight: 7 },
+  ],
+  [
+    "padding-left: 3px; padding-inline: 5px 7px",
+    { paddingInlineStart: 5, paddingInlineEnd: 7 },
+  ],
+  [
+    "border-block-start: var(--seven) solid red; border-block: 2px solid blue",
+    {
+      borderTopWidth: 2,
+      borderBottomWidth: 2,
+      borderTopColor: "#00f",
+      borderBottomColor: "#00f",
+    },
+  ],
 ])("in one rule, the later of `%s` wins", (declarations, expected) => {
   expect(styleOf(`.a { --seven: 7px; ${declarations} }`, "a")).toStrictEqual(
     expected,
   );
 });
+
+test.each([
+  "padding-left: 3px; padding-left: var(--none)",
+  "padding-left: 3px; padding: var(--none)",
+  "border-width: 3px; border: var(--none)",
+  "border-inline-start-width: 3px; border-inline-width: var(--none)",
+])("a later variable that isn't set still replaces the edge: %s", (css) => {
+  expect(styleOf(`.a { ${css} }`, "a")).toStrictEqual({});
+});
+
+test("an unset edge beside another edge still replaces an earlier rule's", () => {
+  expect(
+    styleOf(
+      ".a { padding-left: 3px; } .b { padding-left: unset; padding-top: 7px; }",
+      "a b",
+    ),
+  ).not.toHaveProperty("paddingLeft", 3);
+});
+
+test("later edges win in a keyframe", () => {
+  expect(
+    compile(
+      "@keyframes k { to { padding-left: 3px; padding-inline: 7px; } } .a { animation: k 1s; }",
+    ).stylesheet().k,
+  ).toStrictEqual([["k", [["to", [{ paddingHorizontal: 7 }]]]]]);
+});
+
+test.each(["& toString", "& constructor", "& __proto__"])(
+  "a class mapped to `%s` compiles",
+  (mapping) => {
+    expect(() =>
+      compile(`.a { @nativeMapping { color: ${mapping}; } color: red; }`),
+    ).not.toThrow();
+  },
+);
 
 test("a rule leaves the edges it does not set", () => {
   expect(
