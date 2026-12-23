@@ -1,6 +1,7 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 
-import { render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { colorScheme } from "react-native-css";
 import { View } from "react-native-css/components";
 import { registerCSS } from "react-native-css/jest";
 
@@ -73,4 +74,101 @@ test("ancestor attribute flags survive is and where selector compilation", () =>
     width: 40,
     height: 20,
   });
+});
+
+describe("a group that changes while the rest of the rule is false", () => {
+  const app = (selected: boolean) => (
+    <View className="group" aria-selected={selected}>
+      <Child />
+    </View>
+  );
+  const width = (): unknown => screen.getByTestId("child").props.style.width;
+
+  afterEach(() => {
+    act(() => {
+      colorScheme.set("light");
+    });
+  });
+
+  test("is used when the media query starts to match", () => {
+    registerCSS(`.group { container-name: group; } .child { width: 40px; }
+      @media (prefers-color-scheme: dark) {
+        .group[aria-selected="true"] .child { width: 80px; }
+      }`);
+    act(() => {
+      colorScheme.set("light");
+    });
+    render(app(false));
+    screen.rerender(app(true));
+    expect(width()).toBe(40);
+
+    act(() => {
+      colorScheme.set("dark");
+    });
+    expect(width()).toBe(80);
+  });
+
+  test("is used when the element's own pseudo-class turns on", () => {
+    registerCSS(`.group { container-name: group; } .child { width: 40px; }
+      .group[aria-selected="true"] .child:active { width: 80px; }`);
+    render(app(false));
+    screen.rerender(app(true));
+    expect(width()).toBe(40);
+
+    fireEvent(screen.getByTestId("child"), "pressIn");
+    expect(width()).toBe(80);
+  });
+
+  test("includes a container name gained by an ancestor", () => {
+    registerCSS(`.x { container-name: x; } .keep { container-name: keep; }
+      .child { width: 40px; }
+      @media (prefers-color-scheme: dark) {
+        @container x (min-width: 0px) { .child { width: 80px; } }
+      }`);
+    act(() => {
+      colorScheme.set("light");
+    });
+    const subject = (className: string) => (
+      <View className={className}>
+        <Child />
+      </View>
+    );
+    render(subject("keep"));
+    screen.rerender(subject("keep x"));
+    expect(width()).toBe(40);
+
+    act(() => {
+      colorScheme.set("dark");
+    });
+    expect(width()).toBe(80);
+  });
+});
+
+test("a nearer group that changes is used when a farther group turns on", () => {
+  registerCSS(`.outer { container-name: outer; } .inner { container-name: inner; }
+    .child { width: 40px; }
+    .child:is(.outer:active *):is(.inner[aria-selected="true"] *) { width: 80px; }`);
+  let select!: (selected: boolean) => void;
+  // Holds its own state, so the outer group doesn't render again
+  function Inner() {
+    const [selected, setSelected] = useState(false);
+    select = setSelected;
+    return (
+      <View className="inner" aria-selected={selected}>
+        <Child />
+      </View>
+    );
+  }
+  render(
+    <View testID="outer" className="outer">
+      <Inner />
+    </View>,
+  );
+  act(() => {
+    select(true);
+  });
+  expect(screen.getByTestId("child").props.style.width).toBe(40);
+
+  fireEvent(screen.getByTestId("outer"), "pressIn");
+  expect(screen.getByTestId("child").props.style.width).toBe(80);
 });

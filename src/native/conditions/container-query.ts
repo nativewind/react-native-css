@@ -37,9 +37,36 @@ export function testContainerQueries(
   guards: RenderGuard[],
   get: Getter,
 ) {
-  return queries.every((query) => {
-    return testContainerQuery(query, inheritedContainers, guards, get);
-  });
+  let passed = true;
+  for (const query of queries) {
+    if (passed) {
+      passed = testContainerQuery(query, inheritedContainers, guards, get);
+    } else {
+      // An earlier query can turn true later, and this one is judged then
+      guardContainer(query, inheritedContainers, guards);
+    }
+  }
+  return passed;
+}
+
+/** Record guards for container queries that testRule stopped short of testing */
+export function guardContainers(
+  queries: ContainerQuery[],
+  inheritedContainers: ContainerContextValue,
+  guards: RenderGuard[],
+) {
+  for (const query of queries) {
+    guardContainer(query, inheritedContainers, guards);
+  }
+}
+
+function guardContainer(
+  query: ContainerQuery,
+  inheritedContainers: ContainerContextValue,
+  guards: RenderGuard[],
+) {
+  const name = query.n ?? DEFAULT_CONTAINER_NAME;
+  guards.push(["c", name, inheritedContainers[name]]);
 }
 
 export function testContainerQuery(
