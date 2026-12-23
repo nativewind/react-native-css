@@ -11,7 +11,7 @@ import {
 } from "react-native";
 
 import { render } from "@testing-library/react-native";
-import { SectionList, View } from "react-native-css/components";
+import { ScrollView, SectionList, View } from "react-native-css/components";
 import { copyComponentProperties } from "react-native-css/components/copyComponentProperties";
 import { KeyboardAvoidingView } from "react-native-css/components/KeyboardAvoidingView";
 import { TextInput } from "react-native-css/components/TextInput";
@@ -227,6 +227,69 @@ test("a SectionList header class reaches the header and not the rows", () => {
   expect(result.getByTestId("row").props.style).toStrictEqual(row);
   expect(result.UNSAFE_getByType(RNSectionList).instance).toBe(instance);
   expect(mounts).toBe(1);
+});
+
+test("a SectionList header and its class read the variables the list sets", () => {
+  registerCSS(
+    `.blue { --fg: blue; } .green { --fg: green; } .red { color: red; } .bg { background-color: var(--fg); } .current { border-color: currentColor; } .fg { color: var(--fg); }`,
+  );
+  const mounted = jest.fn();
+  function Header() {
+    useEffect(() => {
+      mounted();
+    }, []);
+    return <View testID="header" className="fg current" />;
+  }
+  const list = (className: string) => (
+    <SectionList
+      sections={[]}
+      className={className}
+      renderScrollComponent={(props) => <ScrollView {...props} />}
+      ListHeaderComponent={Header}
+      ListHeaderComponentClassName="red bg"
+    />
+  );
+  const headerStyle = () =>
+    result.UNSAFE_getByType(RNSectionList).props
+      .ListHeaderComponentStyle as unknown;
+
+  const result = render(list("blue"));
+  for (const className of ["blue", "green"]) {
+    result.rerender(list(className));
+    expect(headerStyle()).toStrictEqual({
+      color: "#f00",
+      backgroundColor: className,
+    });
+    expect(result.getByTestId("header").props.style).toStrictEqual({
+      color: className,
+      borderColor: className,
+    });
+  }
+  expect(mounted).toHaveBeenCalledTimes(1);
+});
+
+test("a transform in a SectionList header class keeps an inverted list's header upright", () => {
+  registerCSS(`.move { transform: translateY(5px); }`);
+  const list = (inverted: boolean) => (
+    <SectionList
+      sections={[]}
+      inverted={inverted}
+      ListHeaderComponent={<RNView testID="header" />}
+      ListHeaderComponentClassName="move"
+    />
+  );
+  const move = { transform: [{ translateY: 5 }] };
+  const result = render(list(false));
+  const listProps = () => result.UNSAFE_getByType(RNSectionList).props;
+  expect(listProps().ListHeaderComponentStyle).toStrictEqual(move);
+
+  result.rerender(list(true));
+  expect(listProps().ListHeaderComponentStyle).toBeUndefined();
+  expect(
+    result.UNSAFE_getAllByType(RNView).map((view) => {
+      return view.props.style as unknown;
+    }),
+  ).toContainEqual(move);
 });
 
 test("a SectionList header class with a transition goes on a View of ours", () => {

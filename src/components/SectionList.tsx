@@ -9,6 +9,7 @@ import {
 import {
   Platform,
   SectionList as RNSectionList,
+  StyleSheet,
   type SectionListProps,
   type StyleProp,
   type ViewStyle,
@@ -32,8 +33,40 @@ const mapping: StyledConfiguration<typeof RNSectionList> = {
 
 type Part = ComponentType | ReactElement | null | undefined;
 
-const Slot = (_: { style?: StyleProp<ViewStyle> }) => null;
+interface SlotProps {
+  style?: StyleProp<ViewStyle>;
+  listStyle?: StyleProp<ViewStyle>;
+  listContentStyle?: StyleProp<ViewStyle>;
+}
+const Slot = (_: SlotProps) => null;
 const slotMapping = { className: "style" } as const;
+// The style also reads what the list's own classes set, though it's resolved outside the list
+const partMapping = {
+  listClassName: "listStyle",
+  listContentClassName: "listContentStyle",
+  className: "style",
+} as const;
+const partTargets = new Set<string>(Object.values(partMapping));
+
+interface PartStyle {
+  className: string | undefined;
+  style: StyleProp<ViewStyle>;
+}
+
+/** Adds the variables a part's class sets, from inside the list so they extend the list's own */
+function PartVariables({
+  children,
+  ...props
+}: PartStyle & { children?: ReactNode }) {
+  const element = useCssElement(Slot, props, slotMapping);
+  return element.type === Slot
+    ? children
+    : createElement(
+        element.type,
+        { value: (element.props as { value: unknown }).value } as object,
+        children,
+      );
+}
 
 /**
  * Resolves the class of a header or footer. Its style goes on the View React
@@ -44,31 +77,43 @@ function usePart(
   part: Part,
   className: string | undefined,
   style: StyleProp<ViewStyle>,
+  list: Pick<
+    StyledProps<SectionListProps<unknown>, typeof mapping>,
+    "className" | "contentContainerClassName" | "inverted"
+  >,
 ) {
   const element = useCssElement(
     Slot,
-    { className, style },
-    slotMapping,
-  ) as ReactElement<{ children?: ReactNode; value?: unknown }>;
-  const Provider =
-    element.type === Slot
-      ? undefined
-      : (element.type as ComponentType<{ value: unknown }>);
-  const slot = (Provider ? element.props.children : element) as
-    | ReactElement<{ style?: typeof style }>
+    className
+      ? {
+          listClassName: list.className,
+          listContentClassName: list.contentContainerClassName,
+          className,
+          style,
+        }
+      : { style },
+    partMapping,
+  ) as ReactElement<{ children?: ReactNode }>;
+  const slot = (element.type === Slot ? element : element.props.children) as
+    | ReactElement<SlotProps>
     | undefined;
-  const value = Provider && element.props.value;
 
   // A transition, container or press handler needs a component of ours
   const needsView =
-    slot?.type !== Slot || Object.keys(slot.props).some((k) => k !== "style");
+    slot?.type !== Slot ||
+    Object.keys(slot.props).some((k) => !partTargets.has(k)) ||
+    // On React Native's View, a transform would replace the one that turns the part the right way up
+    (list.inverted &&
+      className &&
+      StyleSheet.flatten([slot.props.style]).transform !== undefined);
 
   const content = useMemo(() => {
-    if (!part || (!needsView && !Provider)) return part;
+    if (!part || (!className && !needsView)) return part;
     const child = isValidElement(part) ? part : createElement(part);
-    if (needsView) return createElement(View, { className, style }, child);
-    return Provider && createElement(Provider, { value }, child);
-  }, [part, needsView, Provider, value, className, style]);
+    return needsView
+      ? createElement(View, { className, style }, child)
+      : createElement(PartVariables, { className, style }, child);
+  }, [part, needsView, className, style]);
 
   return [content, needsView ? undefined : slot.props.style] as const;
 }
@@ -88,11 +133,13 @@ function useNativeSectionList(
     props.ListHeaderComponent,
     ListHeaderComponentClassName,
     props.ListHeaderComponentStyle,
+    props,
   );
   const [ListFooterComponent, ListFooterComponentStyle] = usePart(
     props.ListFooterComponent,
     ListFooterComponentClassName,
     props.ListFooterComponentStyle,
+    props,
   );
   return createElement(type, {
     ...props,
