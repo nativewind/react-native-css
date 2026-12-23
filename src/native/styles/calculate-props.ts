@@ -8,6 +8,7 @@ import type {
   StyleRule,
 } from "react-native-css/compiler";
 import {
+  boxShorthands,
   removeOverriddenEdges,
   Specificity as S,
 } from "react-native-css/utilities";
@@ -19,6 +20,7 @@ import {
   type Getter,
   type VariableContextValue,
 } from "../reactivity";
+import { splitBoxShorthand } from "./box-shorthand";
 import { resolveValue } from "./resolve";
 
 // Right-to-left, React Native lays left out as start and right as end, unless the app turned that off with I18nManager.swapLeftAndRightInRTL(false)
@@ -339,9 +341,15 @@ export function applyDeclarations(
   // A list these declarations write replaces the one an earlier rule declared, so each starts a new list.
   // A list's entries are written together, so remembering the last one started is enough
   let startedList: unknown;
+  // Set once a shorthand is split, as the sides it wrote outrank a later, wider declaration
+  let split = false;
 
   for (const declaration of declarations) {
     target = originalTarget;
+
+    if (split) {
+      removeOverriddenEdges(target, [declaration], leftMeansEnd());
+    }
 
     if (!Array.isArray(declaration)) {
       // Static styles
@@ -417,8 +425,22 @@ export function applyDeclarations(
       // A runtime value that resolves to nothing removes the property, as css-variables-1 §3.1 resets one a var() leaves without a value
       if (value === undefined && declaration[2]) {
         delete target[prop];
-      } else {
+        continue;
+      }
+
+      // React Native takes no list for these, so one that only the runtime sees is split into its sides
+      const sides = Array.isArray(value)
+        ? boxShorthands.get(prop as string)
+        : undefined;
+
+      if (sides === undefined) {
         applyValue(target, prop, value);
+      } else {
+        delete target[prop];
+        // It also replaces what these declarations wrote before it
+        removeOverriddenEdges(target, [declaration], leftMeansEnd());
+        splitBoxShorthand(target, sides, value);
+        split = true;
       }
     }
   }

@@ -152,21 +152,9 @@ const VALUE_CENSUS: Record<ValueKind, readonly Shape[]> = {
   "animation-name": [],
 };
 
-const SHORTHANDS: readonly Shape[] = (
-  [
-    ["margin", "margin"],
-    ["padding", "padding"],
-    ["border-width", "borderWidth"],
-  ] as const
-).map(([property, key]) => ({
-  property,
-  value: "1px 2px",
-  knownDivergence: {
-    kept: { [key]: [1, 2] },
-    openDefect:
-      "the runtime hands React Native a shorthand read through a variable as one list, which it does not read, where the compiler expands the written one into its sides",
-  },
-}));
+const SHORTHANDS: readonly Shape[] = ["margin", "padding", "border-width"].map(
+  (property) => ({ property, value: "1px 2px" }),
+);
 
 const transparentShadow = (kept: readonly unknown[]) => ({
   kept: { boxShadow: kept },

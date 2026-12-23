@@ -1,6 +1,6 @@
 import type { SelectorList } from "lightningcss";
 
-import { markEdges } from "../utilities/edge-keys";
+import { boxShorthands, markEdges } from "../utilities/edge-keys";
 import { toRNProperty } from "../utilities/property-names";
 import { Specificity, specificityCompareFn } from "../utilities/specificity";
 import {
@@ -480,6 +480,11 @@ export class StylesheetBuilder {
     }
 
     if (Array.isArray(propPath) || holdsStyleFunction(value)) {
+      // It may split into its sides at runtime, so a later static side has to be applied after it
+      if (typeof propPath === "string" && boxShorthands.has(propPath)) {
+        staticDeclarations.delete(declarations);
+      }
+
       if (delayed) {
         declarations.push([value, propPath, 1]);
       } else {

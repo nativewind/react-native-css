@@ -2959,7 +2959,16 @@ export function parseDimensionPercentageFor_LengthValue(
   }
 }
 
-const allowAutoProperties = new Set(["pointer-events"]);
+const allowAutoProperties = new Set([
+  "pointer-events",
+  // Dropping the `auto` beside a var() would move the values after it onto other sides
+  "inset",
+  "inset-block",
+  "inset-inline",
+  "margin",
+  "margin-block",
+  "margin-inline",
+]);
 
 export function parseEnv(
   value: EnvironmentVariable,
