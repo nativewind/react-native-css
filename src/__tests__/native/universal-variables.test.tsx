@@ -14,8 +14,8 @@ test("universal variables do not overwrite the root variable store", () => {
     `:root { --audit-universal-store: 10px; } * { --audit-universal-store: 20px; }`,
     { inlineVariables: false },
   );
-  expect(rootVariables("audit-universal-store").get()).toBe(10);
-  expect(universalVariables("audit-universal-store").get()).toBe(20);
+  expect(rootVariables("audit-universal-store").get()).toBe("10px");
+  expect(universalVariables("audit-universal-store").get()).toBe("20px");
 });
 
 test("a universal declaration overrides an inherited class variable", () => {
@@ -90,5 +90,5 @@ test("mounted universal variable consumers update and restore without changing t
     );
   });
   expect(screen.getByTestId("child").props.style).toStrictEqual({ width: 20 });
-  expect(rootVariables("audit-universal-update").get()).toBe(10);
+  expect(rootVariables("audit-universal-update").get()).toBe("10px");
 });

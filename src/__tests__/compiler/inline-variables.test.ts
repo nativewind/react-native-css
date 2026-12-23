@@ -68,7 +68,7 @@ describe("a variable is folded only where its value is provable", () => {
     // An element carrying only `.child` never matched `.parent`, so it has no `--x`
     expect(foldedValue(sheet, "child", "width")).toBeUndefined();
     expect(readsAtRuntime(sheet, "child")).toBe(true);
-    expect(declaredValue(sheet, "parent", "x")).toBe(10);
+    expect(declaredValue(sheet, "parent", "x")).toBe("10px");
   });
 
   test("the same block is provable, and still folds", () => {
@@ -164,7 +164,7 @@ describe("a folded declaration is removed once nothing reads it", () => {
 
     expect(foldedValue(sheet, "a", "width")).toBe(10);
     expect(readsAtRuntime(sheet, "b")).toBe(true);
-    expect(declaredValue(sheet, "a", "x")).toBe(10);
+    expect(declaredValue(sheet, "a", "x")).toBe("10px");
   });
 
   test("an !important declaration and an !important read count as any other", () => {
@@ -174,7 +174,7 @@ describe("a folded declaration is removed once nothing reads it", () => {
 
     expect(foldedValue(sheet, "a", "width")).toBe(10);
     expect(readsAtRuntime(sheet, "b")).toBe(true);
-    expect(declaredValue(sheet, "a", "x")).toBe(10);
+    expect(declaredValue(sheet, "a", "x")).toBe("10px");
   });
 
   test.each([
@@ -222,7 +222,7 @@ describe("a folded declaration is removed once nothing reads it", () => {
     ).stylesheet();
 
     expect(declaredValue(sheet, "a", "x")).toStrictEqual([{}, "var", "y", 1]);
-    expect(declaredValue(sheet, "b", "y")).toBe(10);
+    expect(declaredValue(sheet, "b", "y")).toBe("10px");
   });
 });
 
@@ -329,7 +329,7 @@ describe("a variable's own value is held to the same terms", () => {
       "y",
       1,
     ]);
-    expect(declaredValue(sheet, "b", "y")).toBe(10);
+    expect(declaredValue(sheet, "b", "y")).toBe("10px");
   });
 
   test("a nested reference in the same block folds", () => {
@@ -353,7 +353,7 @@ describe("a variable's own value is held to the same terms", () => {
       `:root { --y: 10px; } .a { --x: var(--y); } .b { width: var(--x); }`,
     ).stylesheet();
 
-    expect(declaredValue(sheet, "a", "x")).toBe(10);
+    expect(declaredValue(sheet, "a", "x")).toBe("10px");
   });
 });
 

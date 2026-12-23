@@ -7,12 +7,8 @@ import type {
 } from "react-native-css/compiler";
 
 import type { Getter } from "../reactivity";
-import { resolveValue } from "../styles/resolve";
-import {
-  dimensionReads,
-  restoreDimensionReads,
-  viewportLength,
-} from "../styles/units";
+import { resolveOutsideLineHeight } from "../styles/resolve";
+import { viewportLength } from "../styles/units";
 import { and, negate, or } from "./kleene";
 
 export type MediaInterval = Extract<
@@ -214,9 +210,7 @@ function resolveMediaLength(
       return value * 14;
     }
     return withInitialMediaRem(() => {
-      const readsBefore = dimensionReads;
-      const resolved: unknown = resolveValue(descriptor, get, {});
-      restoreDimensionReads(readsBefore);
+      const resolved: unknown = resolveOutsideLineHeight(descriptor, get, {});
       return typeof resolved === "number" ? resolved : undefined;
     });
   }

@@ -291,6 +291,7 @@ test.each([
   ["rotate(calc(var(--angle) / 2px))", []],
   ["rotate(calc(var(--angle) * 1vw))", []],
   ["rotate(calc(var(--angle) * var(--time)))", []],
+  ["rotate(calc(var(--angle) * var(--length)))", []],
   // The second read of a variable is cached
   [
     "rotate(calc(var(--angle) * var(--time))) skewX(calc(var(--angle) * var(--time)))",

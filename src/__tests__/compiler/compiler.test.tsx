@@ -140,7 +140,7 @@ test("every read of a stylesheet lists each variable's most specific value first
     vr: [
       ["tone", [["blue", [["=", "prefers-color-scheme", "dark"]]], ["red"]]],
     ],
-    vu: [["gap", [[2, [[">=", "width", 100]]], [1]]]],
+    vu: [["gap", [["2px", [[">=", "width", 100]]], ["1px"]]]],
   };
 
   const first = compiled.stylesheet();

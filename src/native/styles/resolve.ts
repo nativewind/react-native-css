@@ -24,7 +24,17 @@ import {
   isTransformComponent,
   isTranslateComponent,
 } from "./transform-component";
-import { em, isCssTime, readDimension, rem, TimeSymbol, vh, vw } from "./units";
+import {
+  dimensionReads,
+  em,
+  isCssTime,
+  readDimension,
+  rem,
+  restoreDimensionReads,
+  TimeSymbol,
+  vh,
+  vw,
+} from "./units";
 import { varResolver } from "./variables";
 
 export type SimpleResolveValue = (
@@ -74,13 +84,52 @@ const resolveAnimation: StyleFunctionResolver = (
   return shorthands.animation(resolveWithTime, value, get, options);
 };
 
+// While a line height resolves, a length stays a "21px" string, as only there does a number mean something else
+let keepLengths = false;
+
+const resolveLineHeight: StyleFunctionResolver = (
+  resolve,
+  func,
+  get,
+  options,
+) => {
+  let value: unknown;
+  keepLengths = true;
+  try {
+    value = resolveValue(func[2], get, options);
+  } finally {
+    keepLengths = false;
+  }
+  return lineHeight(value, resolve);
+};
+
+/** A variable's value can depend on a media query. Its length is a number even while a line height reads the variable, and isn't part of the variable's value */
+export function resolveOutsideLineHeight(
+  value: StyleDescriptor,
+  get: Getter,
+  options: ResolveValueOptions,
+): unknown {
+  const previous = keepLengths;
+  const readsBefore = dimensionReads;
+  keepLengths = false;
+  try {
+    return resolveValue(value, get, options);
+  } finally {
+    keepLengths = previous;
+    restoreDimensionReads(readsBefore);
+  }
+}
+
+/** The functions that tell a length from a number among their own operands */
+const typedFunctions = new Set(["calc", "clamp", "max", "min"]);
+
 const functionResolvers = {
   ...shorthands,
   "animation": resolveAnimation,
   ...functions,
   "linear-gradient": gradient,
   "radial-gradient": gradient,
-  lineHeight,
+  "lineHeight": resolveLineHeight,
   em,
   rem,
   vh,
@@ -121,8 +170,8 @@ export function resolveValue(
       if (value === "unset") {
         return null;
       } else if (value.endsWith("px")) {
-        // Inline vars() might set a value with a px suffix
-        return readDimension(parseFloat(value));
+        // A custom property's length, or an inline vars() value with a px suffix
+        return keepLengths ? value : readDimension(parseFloat(value));
       } else {
         return value;
       }
@@ -174,7 +223,24 @@ export function resolveValue(
           throw new Error(`Unknown function: ${name}`);
         }
 
-        if (timeMode === 1 && name !== "calc") {
+        if (keepLengths && !typedFunctions.has(name)) {
+          // The arguments are plain numbers to any other function, and a length among them makes its result one
+          const readsBefore = dimensionReads;
+          keepLengths = false;
+          try {
+            value = fn(
+              simpleResolve,
+              value as StyleFunction,
+              get,
+              options,
+            ) as StyleDescriptor;
+          } finally {
+            keepLengths = true;
+          }
+          if (typeof value === "number" && dimensionReads !== readsBefore) {
+            value = `${value}px`;
+          }
+        } else if (timeMode === 1 && name !== "calc") {
           // A function's arguments are plain numbers to it, and a <time> among them makes its result a <time>. calc() types its own operands
           const prevNestedTimeResolved = nestedTimeResolved;
           const prevInline = options.inlineVariables;

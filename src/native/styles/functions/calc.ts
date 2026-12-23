@@ -6,9 +6,10 @@ interface Value {
   isPercent: boolean;
   /**
    * The dimension of a value that has one (css-values-4 §10.9 types). An <angle>
-   * is held in degrees; a <time> reaches calc() only inside the animation shorthand
+   * is held in degrees; a <time> reaches calc() only inside the animation shorthand,
+   * and a "px" only inside line-height
    */
-  unit: "deg" | "time" | undefined;
+  unit: "deg" | "px" | "time" | undefined;
 }
 
 const precedence: Record<string, number> = { "+": 1, "-": 1, "*": 2, "/": 2 };
@@ -59,6 +60,12 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
           output.push(ops.pop()!);
         }
         if (ops.pop() !== "(") return undefined; // mismatched parens
+      } else if (t.endsWith("px")) {
+        output.push({
+          value: round(parseFloat(t)),
+          isPercent: false,
+          unit: "px",
+        });
       } else {
         const degrees = toDegrees(t);
         if (degrees === undefined) return undefined; // invalid token
@@ -149,6 +156,9 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
   }
   if (final.unit === "deg") {
     return `${round(final.value)}deg`;
+  }
+  if (final.unit === "px") {
+    return `${final.value}px`;
   }
   return final.unit === "time" ? { [TimeSymbol]: final.value } : final.value;
 };

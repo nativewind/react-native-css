@@ -10,7 +10,7 @@ test("@property with length initial value", () => {
 `);
 
   expect(compiled.stylesheet().vp).toStrictEqual([
-    ["tw-translate-x", false, 0],
+    ["tw-translate-x", false, "0px"],
   ]);
 });
 
@@ -96,8 +96,8 @@ test("a :root declaration and a registered default land in different slots", () 
 `);
 
   const result = compiled.stylesheet();
-  expect(new Map(result.vr).get("my-var")).toStrictEqual([[50]]);
-  expect(result.vp).toStrictEqual([["my-var", true, 0]]);
+  expect(new Map(result.vr).get("my-var")).toStrictEqual([["50px"]]);
+  expect(result.vp).toStrictEqual([["my-var", true, "0px"]]);
 });
 
 test("@supports -moz-orient fallback no longer fires", () => {
@@ -195,8 +195,8 @@ test("multiple @property declarations with verified values", () => {
 `);
 
   expect(compiled.stylesheet().vp).toStrictEqual([
-    ["tw-translate-x", false, 0],
-    ["tw-translate-y", false, 0],
+    ["tw-translate-x", false, "0px"],
+    ["tw-translate-y", false, "0px"],
     ["tw-rotate", false, "0deg"],
   ]);
 });
@@ -212,7 +212,9 @@ test("@property with repeated single-child unwraps to scalar", () => {
 
   // Single-child repeated (<length>+ with one value) should unwrap
   // to the same shape as a direct <length-percentage> type
-  expect(compiled.stylesheet().vp).toStrictEqual([["my-offset", false, 10]]);
+  expect(compiled.stylesheet().vp).toStrictEqual([
+    ["my-offset", false, "10px"],
+  ]);
 });
 
 test("@property inherits: false is recorded, initial value or not", () => {
@@ -270,7 +272,7 @@ test("a non-inheriting property is left to the runtime, however few rules declar
 `);
 
   expect(compiled.stylesheet().s).toStrictEqual([
-    ["parent", [{ s: [1, 1], v: [["pinned", 10]] }]],
+    ["parent", [{ s: [1, 1], v: [["pinned", "10px"]] }]],
     [
       "child",
       [{ s: [2, 1], d: [[[{}, "var", "pinned", 1], "width", 1]], dv: 1 }],
@@ -297,7 +299,7 @@ test("a single declaration that refers to a non-inheriting property is left to t
           s: [1, 1],
           v: [
             ["alias", [{}, "var", "my-var", 1]],
-            ["my-var", 10],
+            ["my-var", "10px"],
           ],
         },
       ],
@@ -373,7 +375,7 @@ test("the last @property declaration of a name decides inherits", () => {
 @property --flip { syntax: "*"; inherits: false; }
 @property --flip { syntax: "<length>"; inherits: true; initial-value: 0px; }
 `);
-  expect(inheritsLast.stylesheet().vp).toStrictEqual([["flip", true, 0]]);
+  expect(inheritsLast.stylesheet().vp).toStrictEqual([["flip", true, "0px"]]);
 
   const nonInheritingLast = compile(`
 @property --flip { syntax: "<length>"; inherits: true; initial-value: 0px; }
@@ -388,7 +390,7 @@ test("an ignored @property leaves the earlier registration of its name", () => {
 @property --x { syntax: "<length>"; inherits: true; initial-value: 2em; }
 `).stylesheet();
 
-  expect(result.vp).toStrictEqual([["x", false, 3]]);
+  expect(result.vp).toStrictEqual([["x", false, "3px"]]);
 });
 
 test.each([
@@ -477,7 +479,7 @@ test("@property with repeated multi-child preserves array", () => {
 
   // Multi-child repeated (<length>+ with two values) keeps the array form
   expect(compiled.stylesheet().vp).toStrictEqual([
-    ["my-offsets", false, [10, 20]],
+    ["my-offsets", false, ["10px", "20px"]],
   ]);
 });
 
@@ -489,7 +491,7 @@ function afterAValidRegistration(syntax: string, initialValue: string) {
 `).stylesheet().vp;
 }
 
-const earlierRegistration = [["x", false, 7]];
+const earlierRegistration = [["x", false, "7px"]];
 
 test.each([
   "2em",
@@ -512,8 +514,8 @@ test.each([
 );
 
 test.each([
-  ["<length>", "3px", 3],
-  ["<length>", "calc(1px + 2px)", 3],
+  ["<length>", "3px", "3px"],
+  ["<length>", "calc(1px + 2px)", "3px"],
   ["<length-percentage>", "30%", "30%"],
 ])("a %s initial value of %s registers", (syntax, initialValue, expected) => {
   const result = compile(
@@ -678,7 +680,7 @@ test("an @property after a rejected @supports and a @media block still registers
 @property --x { syntax: "<length>"; inherits: false; initial-value: 3px; }
 `).stylesheet();
 
-  expect(result.vp).toStrictEqual([["x", false, 3]]);
+  expect(result.vp).toStrictEqual([["x", false, "3px"]]);
 });
 
 test("an @property under an @supports that fails is not registered", () => {
@@ -701,6 +703,6 @@ test("@property with a comma-separated repeated value keeps each item apart", ()
 `);
 
   expect(compiled.stylesheet().vp).toStrictEqual([
-    ["my-offsets", false, [[10], [20]]],
+    ["my-offsets", false, [["10px"], ["20px"]]],
   ]);
 });
