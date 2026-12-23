@@ -486,6 +486,8 @@ export class StylesheetBuilder {
         declarations.push([value, propPath]);
       }
     } else if (typeof value === "string" && keywords.has(value)) {
+      // What follows starts a new record, as a later value of this property has to come after the keyword
+      staticDeclarations.delete(declarations);
       declarations.push([value, propPath]);
     } else if (typeof propPath === "string") {
       let staticDeclarationRecord = staticDeclarations.get(declarations);
