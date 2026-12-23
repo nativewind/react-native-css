@@ -16,7 +16,7 @@ import { copyComponentProperties } from "react-native-css/components/copyCompone
 import { KeyboardAvoidingView } from "react-native-css/components/KeyboardAvoidingView";
 import { TextInput } from "react-native-css/components/TextInput";
 import { registerCSS, testID } from "react-native-css/jest";
-import { useCssElement } from "react-native-css/native";
+import { useCssElement, vars } from "react-native-css/native";
 import type {
   StyledConfiguration,
   StyledProps,
@@ -229,43 +229,73 @@ test("a SectionList header class reaches the header and not the rows", () => {
   expect(mounts).toBe(1);
 });
 
-test("a SectionList header and its class read the variables the list sets", () => {
+test("a SectionList header reads the list's variables next to its own class's", () => {
   registerCSS(
-    `.blue { --fg: blue; } .green { --fg: green; } .red { color: red; } .bg { background-color: var(--fg); } .current { border-color: currentColor; } .fg { color: var(--fg); }`,
+    `.red { color: red; } .own { --fg: red; background-color: var(--fg); } .blue { --bg: blue; } .green { --bg: green; } .list { --fg: blue; color: blue; } .child { color: var(--fg); background-color: var(--bg); border-color: currentColor; }`,
   );
   const mounted = jest.fn();
   function Header() {
     useEffect(() => {
       mounted();
     }, []);
-    return <View testID="header" className="fg current" />;
+    return <View testID="header" className="child" />;
   }
-  const list = (className: string) => (
+  const list = (className: string, headerClassName?: string) => (
     <SectionList
       sections={[]}
-      className={className}
+      className={`list ${className}`}
       renderScrollComponent={(props) => <ScrollView {...props} />}
       ListHeaderComponent={Header}
-      ListHeaderComponentClassName="red bg"
+      ListHeaderComponentClassName={headerClassName}
     />
   );
-  const headerStyle = () =>
-    result.UNSAFE_getByType(RNSectionList).props
-      .ListHeaderComponentStyle as unknown;
+  const style = () => result.getByTestId("header").props.style as unknown;
 
   const result = render(list("blue"));
-  for (const className of ["blue", "green"]) {
-    result.rerender(list(className));
-    expect(headerStyle()).toStrictEqual({
-      color: "#f00",
-      backgroundColor: className,
-    });
-    expect(result.getByTestId("header").props.style).toStrictEqual({
-      color: className,
-      borderColor: className,
-    });
-  }
+  expect(style()).toMatchObject({ color: "blue", backgroundColor: "blue" });
+  result.rerender(list("blue", "own"));
+  expect(style()).toMatchObject({ color: "red", backgroundColor: "blue" });
+  result.rerender(list("green", "own red"));
+  expect(style()).toMatchObject({ color: "red", backgroundColor: "green" });
+  // The header's class wins over the list's, though its rule comes first
+  expect(
+    result.UNSAFE_getByType(RNSectionList).props.ListHeaderComponentStyle,
+  ).toStrictEqual({ color: "#f00", backgroundColor: "red" });
   expect(mounted).toHaveBeenCalledTimes(1);
+});
+
+test.each(["query", "fade", "press", "group"])(
+  "a SectionList's own %s class leaves its header's style on React Native's View",
+  (className) => {
+    registerCSS(
+      `.grow { flex-grow: 1; } .query { container-type: inline-size; } .fade { transition: opacity 1s; } .press:active { opacity: 0.5; } .group { container-name: group; --x: 1; }`,
+    );
+    const result = render(
+      <SectionList
+        sections={[]}
+        className={className}
+        ListHeaderComponent={<RNView />}
+        ListHeaderComponentClassName="grow"
+      />,
+    );
+    expect(
+      result.UNSAFE_getByType(RNSectionList).props.ListHeaderComponentStyle,
+    ).toStrictEqual({ flexGrow: 1 });
+  },
+);
+
+test("vars() in ListHeaderComponentStyle reaches the header without a class", () => {
+  registerCSS(`.bg { background-color: var(--c); }`);
+  const result = render(
+    <SectionList
+      sections={[]}
+      ListHeaderComponent={<View testID="header" className="bg" />}
+      ListHeaderComponentStyle={vars({ "--c": "red" })}
+    />,
+  );
+  expect(result.getByTestId("header").props.style).toStrictEqual({
+    backgroundColor: "red",
+  });
 });
 
 test("a transform in a SectionList header class keeps an inverted list's header upright", () => {

@@ -104,6 +104,10 @@ for (const format of ["commonjs", "module"]) {
       assert.deepEqual(result.exports.VirtualizedSectionList, {
         type: result.core.VirtualizedSectionList,
       });
+
+      // react-native-web doesn't export it
+      delete result.core.VirtualizedSectionList;
+      assert.equal(result.exports.VirtualizedSectionList, undefined);
     },
   );
   void test(

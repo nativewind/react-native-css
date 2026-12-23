@@ -97,6 +97,8 @@ export const invalidComponents = [
   <CssScrollView nonexistent="p-4" />,
   // @ts-expect-error A wrapped FlatList must reject unknown properties.
   <CssFlatList data={[1]} renderItem={() => null} nonexistent="p-4" />,
+  // @ts-expect-error A wrapped SectionList must reject unknown properties.
+  <CssSectionList sections={[{ data: [1] }]} nonexistent="p-4" />,
 ];
 
 export const removedLegacyProps = [

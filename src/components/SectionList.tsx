@@ -33,32 +33,29 @@ const mapping: StyledConfiguration<typeof RNSectionList> = {
 
 type Part = ComponentType | ReactElement | null | undefined;
 
-interface SlotProps {
-  style?: StyleProp<ViewStyle>;
-  listStyle?: StyleProp<ViewStyle>;
-  listContentStyle?: StyleProp<ViewStyle>;
-}
-const Slot = (_: SlotProps) => null;
+const Slot = (_: { style?: StyleProp<ViewStyle> }) => null;
 const slotMapping = { className: "style" } as const;
-// The style also reads what the list's own classes set, though it's resolved outside the list
-const partMapping = {
-  listClassName: "listStyle",
-  listContentClassName: "listContentStyle",
-  className: "style",
-} as const;
-const partTargets = new Set<string>(Object.values(partMapping));
 
 interface PartStyle {
   className: string | undefined;
   style: StyleProp<ViewStyle>;
 }
 
-/** Adds the variables a part's class sets, from inside the list so they extend the list's own */
+/**
+ * Adds the variables a part's class sets, from inside the list so they extend
+ * the list's own. `will-change-variable` keeps the provider there from the
+ * start, as adding it later would remount the part
+ */
 function PartVariables({
+  className = "",
+  style,
   children,
-  ...props
 }: PartStyle & { children?: ReactNode }) {
-  const element = useCssElement(Slot, props, slotMapping);
+  const element = useCssElement(
+    Slot,
+    { className: `will-change-variable ${className}`, style },
+    slotMapping,
+  );
   return element.type === Slot
     ? children
     : createElement(
@@ -77,43 +74,35 @@ function usePart(
   part: Part,
   className: string | undefined,
   style: StyleProp<ViewStyle>,
-  list: Pick<
-    StyledProps<SectionListProps<unknown>, typeof mapping>,
-    "className" | "contentContainerClassName" | "inverted"
-  >,
+  hasClassName: boolean,
+  inverted: boolean | null | undefined,
 ) {
   const element = useCssElement(
     Slot,
-    className
-      ? {
-          listClassName: list.className,
-          listContentClassName: list.contentContainerClassName,
-          className,
-          style,
-        }
-      : { style },
-    partMapping,
+    { className, style },
+    slotMapping,
   ) as ReactElement<{ children?: ReactNode }>;
   const slot = (element.type === Slot ? element : element.props.children) as
-    | ReactElement<SlotProps>
+    | ReactElement<{ style?: StyleProp<ViewStyle> }>
     | undefined;
 
   // A transition, container or press handler needs a component of ours
   const needsView =
     slot?.type !== Slot ||
-    Object.keys(slot.props).some((k) => !partTargets.has(k)) ||
+    Object.keys(slot.props).some((key) => key !== "style") ||
     // On React Native's View, a transform would replace the one that turns the part the right way up
-    (list.inverted &&
+    (inverted &&
       className &&
       StyleSheet.flatten([slot.props.style]).transform !== undefined);
 
+  const isStyled = hasClassName || style !== undefined;
   const content = useMemo(() => {
-    if (!part || (!className && !needsView)) return part;
+    if (!part || !isStyled) return part;
     const child = isValidElement(part) ? part : createElement(part);
     return needsView
       ? createElement(View, { className, style }, child)
       : createElement(PartVariables, { className, style }, child);
-  }, [part, needsView, className, style]);
+  }, [part, isStyled, needsView, className, style]);
 
   return [content, needsView ? undefined : slot.props.style] as const;
 }
@@ -123,23 +112,26 @@ function usePart(
 // `inverted`, and a new variable reset the list
 function useNativeSectionList(
   type: typeof RNSectionList,
-  {
+  allProps: StyledProps<SectionListProps<any, any>, typeof mapping>, // eslint-disable-line @typescript-eslint/no-explicit-any
+): ReactElement {
+  const {
     ListHeaderComponentClassName,
     ListFooterComponentClassName,
     ...props
-  }: StyledProps<SectionListProps<any, any>, typeof mapping>, // eslint-disable-line @typescript-eslint/no-explicit-any
-): ReactElement {
+  } = allProps;
   const [ListHeaderComponent, ListHeaderComponentStyle] = usePart(
     props.ListHeaderComponent,
     ListHeaderComponentClassName,
     props.ListHeaderComponentStyle,
-    props,
+    "ListHeaderComponentClassName" in allProps,
+    props.inverted,
   );
   const [ListFooterComponent, ListFooterComponentStyle] = usePart(
     props.ListFooterComponent,
     ListFooterComponentClassName,
     props.ListFooterComponentStyle,
-    props,
+    "ListFooterComponentClassName" in allProps,
+    props.inverted,
   );
   return createElement(type, {
     ...props,
