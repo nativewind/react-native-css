@@ -104,6 +104,7 @@ export function testGuards(
   inheritedVariables: VariableContextValue,
   inheritedContainers: ContainerContextValue,
 ) {
+  let keptStyles = false;
   if (state.fastSource !== undefined) {
     if (currentProps?.[state.fastSource] !== state.fastSourceValue) {
       return true;
@@ -114,23 +115,26 @@ export function testGuards(
     ) {
       return true;
     }
-  } else if (
-    testGuardList(
-      state.guards,
-      currentProps,
-      inheritedVariables,
-      inheritedContainers,
-    )
-  ) {
-    return true;
+  } else {
+    if (
+      testGuardList(
+        state.guards,
+        currentProps,
+        inheritedVariables,
+        inheritedContainers,
+      )
+    ) {
+      return true;
+    }
+    keptStyles = Boolean(state.variables);
   }
 
   // calculateProps only records "v" and "n" guards (dependent on inheritedVariables
   // and registeredInheritance, which stylesObs already subscribes to directly).
-  // A publisher can keep styles made from older inherited variables, so it always compares them
+  // An element that kept its styles (see keepStyles) made them from older inherited variables, so always compare those
   if (
     state.stylesObs &&
-    (state.variables || inheritedVariables !== state.inheritedVariables)
+    (keptStyles || inheritedVariables !== state.inheritedVariables)
   ) {
     return testGuardList(
       state.stylesObs.get().guards,

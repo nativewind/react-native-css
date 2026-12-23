@@ -122,6 +122,12 @@ export function updateRules(
               inheritedVariables,
               inheritedContainers,
               variables,
+              // Not the fast guards, so testGuards also compares what the kept styles read
+              guards: [
+                ["a", config.source, source],
+                ["s", "style", NO_SPECIAL_STYLE],
+              ],
+              fastSource: undefined,
             };
           }
 
@@ -393,7 +399,13 @@ export function updateRules(
 
     if (canUseScalarGuards) {
       const hasRuleGuards = ruleGuards !== undefined && ruleGuards.length > 0;
-      if (isShallowTarget && !hadSpecialTarget && !hasRuleGuards) {
+      // Kept styles never use the fast guards, so testGuards also compares what they read
+      if (
+        !keepStyles &&
+        isShallowTarget &&
+        !hadSpecialTarget &&
+        !hasRuleGuards
+      ) {
         fastSource = config.source;
         fastSourceValue = source;
         fastStyleTarget =
@@ -539,6 +551,8 @@ export function updateRules(
       inheritedContainers,
       variables,
       containers,
+      guards,
+      fastSource,
     };
   }
 

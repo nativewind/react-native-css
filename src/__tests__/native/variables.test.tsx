@@ -872,30 +872,35 @@ test("a publishing element only publishes a new value when what it inherits or d
   expect(published.at(-1)).toBe(changed);
 });
 
-test("a publishing element reads the current variables when its own value later changes", () => {
-  registerCSS(`
+// `:active` keeps the element off the cached className plan
+test.each(["mid", "mid pressable"])(
+  "a publishing .%s reads the current variables when its own value later changes",
+  (className) => {
+    registerCSS(`
+    .pressable:active { opacity: 0.5 }
     :root { --pick: var(--light) }
     @media (prefers-color-scheme: dark) { :root { --pick: var(--dark) } }
     .mid { --own: 1; color: var(--pick) }
   `);
-  act(() => {
-    colorScheme.set("light");
-  });
+    act(() => {
+      colorScheme.set("light");
+    });
 
-  const app = (dark: string) => (
-    <View style={vars({ "--light": "red", "--dark": dark })}>
-      <View testID={testID} className="mid" />
-    </View>
-  );
-  const color = (): unknown => screen.getByTestId(testID).props.style.color;
+    const app = (dark: string) => (
+      <View style={vars({ "--light": "red", "--dark": dark })}>
+        <View testID={testID} className={className} />
+      </View>
+    );
+    const color = (): unknown => screen.getByTestId(testID).props.style.color;
 
-  const { rerender } = render(app("blue"));
-  expect(color()).toBe("red");
+    const { rerender } = render(app("blue"));
+    expect(color()).toBe("red");
 
-  // Not read in the light scheme
-  rerender(app("green"));
-  act(() => {
-    colorScheme.set("dark");
-  });
-  expect(color()).toBe("green");
-});
+    // Not read in the light scheme
+    rerender(app("green"));
+    act(() => {
+      colorScheme.set("dark");
+    });
+    expect(color()).toBe("green");
+  },
+);
