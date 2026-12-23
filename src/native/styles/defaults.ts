@@ -17,8 +17,8 @@ export const transformKeys = new Set([
   "transformOrigin",
 ]);
 
+// rotate has its own resolver
 export const angleKeys = new Set([
-  "rotate",
   "rotateX",
   "rotateY",
   "rotateZ",

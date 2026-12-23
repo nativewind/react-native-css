@@ -363,8 +363,7 @@ test.each([
         --angle: 6deg;
         --length: 20px;
         --time: 2s;
-        --second: 1s;
-        transform: rotate(${value.replace("1s", "var(--second)")});
+        transform: rotate(${value});
       }`,
     { inlineVariables: false },
   );
@@ -396,6 +395,10 @@ describe.each([
     "calc(var(--angle) * calc(var(--time) / var(--second)))",
     "calc(var(--angle) * var(--ratio))",
     "calc(var(--angle) * var(--time) / 1s)",
+    "calc(var(--angle) * max(calc(var(--time) / 1s), 1))",
+    "calc(var(--angle) * min(calc(var(--time) / 1s), 3))",
+    "calc(var(--angle) * clamp(1, calc(var(--time) / 1s), 3))",
+    "calc(var(--angle) * max(var(--time), 1s) / 1s)",
   ])("times that cancel out beside an angle: %s", (value) => {
     expect(renderDeclaration(`transform: rotate(${value})`)).toStrictEqual({
       transform: [{ rotate: "12deg" }],
@@ -407,24 +410,120 @@ describe.each([
     "calc(var(--angle) * min(var(--time), 1s))",
     "calc(var(--angle) * clamp(1s, var(--time), 3s))",
     "calc(var(--angle) * max())",
+    "calc(var(--angle) * max(var(--time), 2) / 1s)",
+    "calc(var(--angle) * max(10px, 1s) / 1px)",
   ])("an invalid angle is dropped: %s", (value) => {
     expect(renderDeclaration(`transform: rotate(${value})`)).toStrictEqual({
       transform: [],
     });
   });
+
+  test.each([
+    ["opacity: var(--ratio)", { opacity: 2 }],
+    ["width: calc(10px * var(--ratio))", { width: 20 }],
+    ["line-height: calc(10px * var(--ratio))", { lineHeight: 20 }],
+    [
+      "background-image: linear-gradient(calc(45deg * var(--time) / 1s), red, blue)",
+      { experimental_backgroundImage: "linear-gradient(90deg, red, blue)" },
+    ],
+    [
+      "transform: scale(calc(var(--angle) / 3deg))",
+      { transform: [{ scaleX: 2 }, { scaleY: 2 }] },
+    ],
+  ])("units that cancel out: %s", (declaration, style) => {
+    expect(renderDeclaration(declaration)).toStrictEqual(style);
+  });
+
+  test.each([
+    ["transform: translateX(calc(10px + 1s))", { transform: [] }],
+    ["transform: scale(calc(var(--time) + 1))", { transform: [] }],
+    [
+      "filter: blur(calc(2px + var(--time)))",
+      { filter: [{ blur: undefined }] },
+    ],
+    ["width: max(var(--time), 10px)", {}],
+    ["line-height: calc(var(--time) * 2)", {}],
+  ])("a time beside another unit is dropped: %s", (declaration, style) => {
+    expect(renderDeclaration(declaration)).toStrictEqual(style);
+  });
+
+  test.each([
+    ["filter: hue-rotate(var(--turn))", { filter: [{ hueRotate: "90deg" }] }],
+    [
+      "background-image: linear-gradient(var(--turn), red, blue)",
+      {
+        experimental_backgroundImage: expect.stringMatching(
+          /^linear-gradient\(90deg, /,
+        ),
+      },
+    ],
+  ])("a turn outside a transform: %s", (declaration, style) => {
+    expect(renderDeclaration(`--turn: 0.25turn; ${declaration}`)).toStrictEqual(
+      style,
+    );
+  });
+
+  test("a time ratio in the animation shorthand is a count", () => {
+    registerCSS(
+      `@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+      .my-class { ${variables}; animation: fade max(calc(var(--time) / 1s), 1) linear; }`,
+      { inlineVariables },
+    );
+    render(<View testID={testID} className="my-class" />);
+    expect(screen.getByTestId(testID)).toHaveAnimatedStyle({
+      animationDuration: 0,
+      animationIterationCount: 2,
+    });
+  });
+
+  test("0 is an angle", () => {
+    expect(
+      renderDeclaration("--zero: 0; transform: rotate(var(--zero)) scale(2)"),
+    ).toStrictEqual({
+      transform: [{ rotate: "0deg" }, { scaleX: 2 }, { scaleY: 2 }],
+    });
+  });
 });
 
-// React Native throws on a plain number in a rotate or a skew
+test("times beside a variable that a media query sets", () => {
+  registerCSS(`
+    .my-class { --index: 1; transition: opacity calc(var(--index) * 100ms); }
+    @media (width >= 1px) { .my-class { --index: 3; } }
+    .list { --index: 1; transition-duration: calc(var(--index) * 100ms), 1s; }
+    @media (width >= 1px) { .list { --index: 3; } }
+  `);
+
+  render(
+    <>
+      <View testID={testID} className="my-class" />
+      <View testID="list" className="list" />
+    </>,
+  );
+
+  expect(screen.getByTestId(testID)).toHaveAnimatedStyle({
+    transitionDuration: [300],
+  });
+  expect(screen.getByTestId("list")).toHaveAnimatedStyle({
+    transitionDuration: [300, 1000],
+  });
+});
+
+// React Native throws on anything but deg and rad in a rotate or a skew
 test.each([
   "transform: rotate(calc(var(--number) * 1))",
   "transform: rotate(calc(var(--time) / var(--second)))",
   "transform: rotateX(calc(var(--time) / var(--second)))",
   "transform: skewX(calc(var(--number) * 1))",
   "rotate: calc(var(--number) * 1)",
-])("a plain number is no angle: %s", (declaration) => {
+  "transform: rotate(calc(50% * 2))",
+  "transform: rotate(var(--fraction))",
+  "transform: rotateX(var(--percent))",
+  "transform: skewX(var(--percent))",
+  "rotate: var(--percent)",
+])("no angle: %s", (declaration) => {
   for (const inlineVariables of [undefined, false] as const) {
     registerCSS(
-      `.my-class { --number: 2; --time: 2s; --second: 1s; ${declaration}; }`,
+      `.my-class { --number: 2; --percent: 50%; --fraction: 1 / 2; --time: 2s; --second: 1s; ${declaration}; }`,
       { inlineVariables },
     );
 

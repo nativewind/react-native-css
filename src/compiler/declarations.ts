@@ -3157,15 +3157,8 @@ export function parseCalcArguments(
         break;
       }
       case "time":
-        // Beside an angle a time can cancel out. Any other property would read it as a length
-        if (
-          angleProperties.has(property) ||
-          property.startsWith("--") ||
-          property.startsWith("animation") ||
-          property.startsWith("transition")
-        ) {
-          parsed.push([{}, "time", parseTime(arg.value)]);
-        }
+        // Times can cancel out in any property, which the runtime works out
+        parsed.push([{}, "time", parseTime(arg.value)]);
         break;
       case "color":
       case "url":
