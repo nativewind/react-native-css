@@ -38,6 +38,7 @@ import type {
   UnresolvedColor,
 } from "lightningcss";
 
+import { boxShorthands } from "../utilities/edge-keys";
 import { toRNProperty } from "../utilities/property-names";
 import { isStyleFunction } from "../utilities/style-descriptor";
 import { NO_TEXT_SHADOW } from "../utilities/text-shadow";
@@ -1263,6 +1264,14 @@ function isSoleInitial(tokens: TokenOrValue[]) {
   );
 }
 
+function isValueToken(tokenOrValue: TokenOrValue): boolean {
+  return (
+    tokenOrValue.type !== "token" ||
+    (tokenOrValue.value.type !== "white-space" &&
+      tokenOrValue.value.type !== "comment")
+  );
+}
+
 export function reduceParseUnparsed(
   tokenOrValues: TokenOrValue[],
   builder: StylesheetBuilder,
@@ -1276,6 +1285,15 @@ export function reduceParseUnparsed(
     .filter((v) => v !== undefined);
 
   if (result.length === 0) {
+    return undefined;
+  }
+
+  // Leaving out a value the compiler can't read, such as `1ch`, would move the ones after it onto other sides
+  if (
+    result.length > 1 &&
+    boxShorthands.has(toRNProperty(propertyRename[property] ?? property)) &&
+    result.length < tokenOrValues.filter(isValueToken).length
+  ) {
     return undefined;
   }
 
@@ -2959,7 +2977,16 @@ export function parseDimensionPercentageFor_LengthValue(
   }
 }
 
-const allowAutoProperties = new Set(["pointer-events"]);
+const allowAutoProperties = new Set([
+  "pointer-events",
+  // Dropping the `auto` beside a var() would move the values after it onto other sides
+  "inset",
+  "inset-block",
+  "inset-inline",
+  "margin",
+  "margin-block",
+  "margin-inline",
+]);
 
 export function parseEnv(
   value: EnvironmentVariable,

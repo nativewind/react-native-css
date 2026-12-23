@@ -183,6 +183,64 @@ const runtimeShorthands: Record<string, readonly string[]> = {
   borderBlockWidth: ["borderTopWidth", "borderBottomWidth"],
 };
 
+const boxSides = (name: string, suffix = "") => [
+  `${name}Top${suffix}`,
+  `${name}Right${suffix}`,
+  `${name}Bottom${suffix}`,
+  `${name}Left${suffix}`,
+];
+
+/**
+ * The keys a box shorthand sets when only the runtime knows how many values it has, in the order CSS takes them.
+ * Inline start and end are logical keys, as they follow the element's direction
+ */
+export const boxShorthands: ReadonlyMap<string, readonly string[]> = new Map([
+  ["padding", boxSides("padding")],
+  ["paddingHorizontal", ["paddingInlineStart", "paddingInlineEnd"]],
+  ["paddingVertical", ["paddingBlockStart", "paddingBlockEnd"]],
+  ["margin", boxSides("margin")],
+  ["marginInline", ["marginInlineStart", "marginInlineEnd"]],
+  ["marginBlock", ["marginBlockStart", "marginBlockEnd"]],
+  ["inset", ["top", "right", "bottom", "left"]],
+  ["insetInline", ["insetInlineStart", "insetInlineEnd"]],
+  ["insetBlock", ["insetBlockStart", "insetBlockEnd"]],
+  ["borderWidth", boxSides("border", "Width")],
+  ["borderColor", boxSides("border", "Color")],
+  [
+    "borderRadius",
+    [
+      "borderTopLeftRadius",
+      "borderTopRightRadius",
+      "borderBottomRightRadius",
+      "borderBottomLeftRadius",
+    ],
+  ],
+  ["gap", ["rowGap", "columnGap"]],
+]);
+
+/** Removes the sides a split shorthand wrote that a later declaration of its rule overrides, and forgets those it's about to write itself */
+export function removeSplitSides(
+  target: Record<string, unknown>,
+  declaration: StyleDeclaration,
+  leftIsEnd: boolean,
+  splitSides: Set<string>,
+) {
+  let keys: readonly string[];
+  if (!Array.isArray(declaration)) {
+    keys = Object.keys(declaration);
+  } else if (typeof declaration[1] === "string") {
+    keys = runtimeShorthands[declaration[1]] ?? [declaration[1]];
+  } else {
+    return;
+  }
+
+  const overrides = leftIsEnd ? leftIsEndOverrides : leftIsStartOverrides;
+  for (const key of keys) {
+    removeKeys(target, overrides[key], splitSides);
+    splitSides.delete(key);
+  }
+}
+
 /** Records on a rule which kinds of edge key its declarations write and override. A rule that sets no edge keeps its short specificity */
 export function markEdges(rule: StyleRule) {
   let writes = 0;
@@ -192,7 +250,11 @@ export function markEdges(rule: StyleRule) {
     if (!Array.isArray(declaration)) {
       keys = Object.keys(declaration);
     } else if (typeof declaration[1] === "string") {
-      keys = runtimeShorthands[declaration[1]] ?? [declaration[1]];
+      keys = runtimeShorthands[declaration[1]] ?? [
+        declaration[1],
+        // Whether it splits is only known at runtime, so its sides count as written
+        ...(boxShorthands.get(declaration[1]) ?? []),
+      ];
     } else {
       continue;
     }
@@ -220,10 +282,13 @@ export function markEdges(rule: StyleRule) {
 function removeKeys(
   target: Record<string, unknown>,
   keys: readonly string[] | undefined,
+  only?: ReadonlySet<string>,
 ) {
   if (keys === undefined) return;
   for (const key of keys) {
-    if (key in target) Reflect.deleteProperty(target, key);
+    if (key in target && (only === undefined || only.has(key))) {
+      Reflect.deleteProperty(target, key);
+    }
   }
 }
 

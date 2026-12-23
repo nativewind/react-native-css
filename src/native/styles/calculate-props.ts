@@ -8,7 +8,9 @@ import type {
   StyleRule,
 } from "react-native-css/compiler";
 import {
+  boxShorthands,
   removeOverriddenEdges,
+  removeSplitSides,
   Specificity as S,
 } from "react-native-css/utilities";
 
@@ -19,7 +21,8 @@ import {
   type Getter,
   type VariableContextValue,
 } from "../reactivity";
-import { resolveValue } from "./resolve";
+import { hasMissingToken, splitBoxShorthand } from "./box-shorthand";
+import { resolveValue, type ResolveValueOptions } from "./resolve";
 
 // Right-to-left, React Native lays left out as start and right as end, unless the app turned that off with I18nManager.swapLeftAndRightInRTL(false)
 function leftMeansEnd(): boolean {
@@ -339,9 +342,15 @@ export function applyDeclarations(
   // A list these declarations write replaces the one an earlier rule declared, so each starts a new list.
   // A list's entries are written together, so remembering the last one started is enough
   let startedList: unknown;
+  // The sides a split shorthand wrote, which can outrank a later declaration
+  let splitSides: Set<string> | undefined;
 
   for (const declaration of declarations) {
     target = originalTarget;
+
+    if (splitSides !== undefined) {
+      removeSplitSides(target, declaration, leftMeansEnd(), splitSides);
+    }
 
     if (!Array.isArray(declaration)) {
       // Static styles
@@ -404,7 +413,7 @@ export function applyDeclarations(
         continue;
       }
 
-      value = resolveValue(value, get, {
+      const options: ResolveValueOptions = {
         inlineVariables:
           slot === -2 && rules
             ? collectInlineVariables(rules, baseInlineVariables)
@@ -412,13 +421,34 @@ export function applyDeclarations(
         inheritedVariables,
         renderGuards: guards,
         calculateProps,
-      });
+      };
+      value = resolveValue(value, get, options);
+
+      // React Native takes no list for these, so one that only the runtime sees is split into its sides
+      let sides: readonly string[] | undefined;
+      if (Array.isArray(value) && typeof propPath === "string") {
+        sides = boxShorthands.get(propPath);
+      }
 
       // A runtime value that resolves to nothing removes the property, as css-variables-1 §3.1 resets one a var() leaves without a value
       if (value === undefined && declaration[2]) {
         delete target[prop];
-      } else {
+        continue;
+      }
+
+      if (sides === undefined) {
         applyValue(target, prop, value);
+      } else {
+        // Whatever it writes, even nothing, it replaces what these declarations wrote before it
+        delete target[prop];
+        removeOverriddenEdges(target, [declaration], leftMeansEnd());
+        if (
+          !hasMissingToken(declaration[0], value, get, options) &&
+          splitBoxShorthand(target, prop, sides, value)
+        ) {
+          splitSides ??= new Set();
+          for (const side of sides) splitSides.add(side);
+        }
       }
     }
   }
