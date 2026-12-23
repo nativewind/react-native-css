@@ -61,7 +61,7 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
       } else {
         const degrees = toDegrees(t);
         if (degrees === undefined) return undefined; // invalid token
-        output.push({ value: round(degrees), isPercent: false, unit: "deg" });
+        output.push({ value: degrees, isPercent: false, unit: "deg" });
       }
     } else if (isCssTime(t)) {
       output.push({
@@ -118,7 +118,9 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
         case "/": {
           if (b.value === 0) return undefined;
           if (b.unit && a.unit !== b.unit) return undefined; // <number> / <time>, <angle> / <time>
-          // <time> / <number> is a <time>, and <time> / <time> a <number>; <angle> alike
+          // <angle> / <angle> is a <number>, but React Native throws on one in rotate() or skewX()
+          if (b.unit === "deg") return undefined;
+          // <time> / <number> is a <time>, and <time> / <time> a <number>
           res.unit = b.unit ? undefined : a.unit;
           if (a.isPercent && b.isPercent) {
             // % / % → plain number ratio
@@ -143,7 +145,7 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
     return `${final.value * 100}%`;
   }
   if (final.unit === "deg") {
-    return `${final.value}deg`;
+    return `${round(final.value)}deg`;
   }
   return final.unit === "time" ? { [TimeSymbol]: final.value } : final.value;
 };

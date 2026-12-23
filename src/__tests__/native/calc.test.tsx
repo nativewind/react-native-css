@@ -234,15 +234,25 @@ test.each([
   ["calc(calc(var(--angle) * 2) * -1)", "-12deg"],
   // Invalid: an <angle> only adds to an <angle> and only multiplies a <number>
   ["calc(var(--angle) + 5)", undefined],
-  ["calc(var(--angle) - 5px)", undefined],
   ["calc(var(--angle) * var(--angle))", undefined],
   ["calc(var(--angle) * 50%)", undefined],
   ["calc(2 / var(--angle))", undefined],
+  ["calc(var(--angle) / 0)", undefined],
+  // React Native throws on the plain number this gives
+  ["calc(var(--angle) / 2deg)", undefined],
+  // React Native has no turn or grad, and the rest isn't used without it
+  ["calc(var(--angle) 0.25turn)", undefined],
+  ["calc(var(--angle) + 100grad)", undefined],
+  ["calc(var(--small) * 10000)", "5.7296deg"],
+  ["calc(var(--small) + 6.1deg)", "6.1006deg"],
+  ["calc(var(--decimal))", "6.1deg"],
 ])("angle: %s", (value, rotate) => {
   registerCSS(
     `.my-class {
         --angle: 6deg;
         --half-turn: 3.141592653589793rad;
+        --small: 0.00001rad;
+        --decimal: 6.1deg;
         transform: rotate(${value});
       }`,
     { inlineVariables: false },

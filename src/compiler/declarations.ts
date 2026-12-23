@@ -3102,9 +3102,12 @@ export function parseCalcArguments(
       }
       case "angle": {
         const value = parseAngle(arg.value, builder);
-        if (value !== undefined) {
-          parsed.push(value);
+        // Leaving out a turn or grad would change what the rest means
+        if (value === undefined) {
+          return undefined;
         }
+
+        parsed.push(value);
         break;
       }
       case "color":
