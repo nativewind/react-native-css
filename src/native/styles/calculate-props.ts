@@ -28,16 +28,40 @@ import { resolveValue, type ResolveValueOptions } from "./resolve";
 // The variable the `direction` property sets beside the style, for the element and its descendants
 const DIRECTION = "__rn-css-direction";
 
+type Rules = readonly (StyleRule | InlineVariable | VariableContextValue)[];
+type Target = string | readonly string[];
+
+// What the rules set as the direction of a style target. A component's other targets sit inside the one `style` sets, so they inherit from it
+function targetDirection(rules: Rules, target: Target): unknown {
+  let inherited: unknown;
+  // Last first, as the last rule wins
+  for (let i = rules.length - 1; i >= 0; i--) {
+    const rule = rules[i]!;
+    if (VAR_SYMBOL in rule || !rule.v) continue;
+    for (const variable of rule.v) {
+      if (variable[0] !== DIRECTION) continue;
+      const ruleTarget = rule.target || "style";
+      if (samePath(ruleTarget, target)) return variable[1];
+      if (ruleTarget === "style") inherited ??= variable[1];
+    }
+  }
+  return inherited;
+}
+
 // Right-to-left, React Native lays left out as start and right as end on every element, unless the app turned that off with I18nManager.swapLeftAndRightInRTL(false). Otherwise start and end follow the element's direction
 function leftMeansEnd(
-  inlineVariables: InlineVariable,
+  rules: Rules | undefined,
+  target: Target,
+  baseInlineVariables: InlineVariable | undefined,
   inheritedVariables: VariableContextValue | undefined,
   guards: RenderGuard[],
 ): boolean {
   const appIsRTL = I18nManager.isRTL;
   if (appIsRTL && I18nManager.doLeftAndRightSwapInRTL !== false) return false;
   // Not read as a var() would be: a direction on :root or * sets the variable, but React Native never gets the style
-  let direction: unknown = inlineVariables[DIRECTION];
+  let direction =
+    (rules && targetDirection(rules, target)) ??
+    baseInlineVariables?.[DIRECTION];
   if (direction === undefined && inheritedVariables) {
     direction = inheritedVariables[DIRECTION];
     guards.push(["v", DIRECTION, inheritedVariables[DIRECTION]]);
@@ -119,7 +143,13 @@ export function calculateProps(
         // Only a physical key against a logical one needs the direction
         const leftIsEnd =
           dependsOnDirection(writtenEdges, specificity[S.EdgeWrites]!) &&
-          leftMeansEnd(inlineVariables, inheritedVariables, guards);
+          leftMeansEnd(
+            rules,
+            ruleTarget,
+            baseInlineVariables,
+            inheritedVariables,
+            guards,
+          );
         removeOverriddenEdges(target, rule.d, leftIsEnd);
         if (isImportant && normal) {
           // The !important style is layered over the normal one, so what it overrides has to go from there too
@@ -354,7 +384,7 @@ export function applyDeclarations(
   topLevelTarget = target,
   path: string | readonly string[] = "style",
   important = false,
-  rules?: readonly (StyleRule | InlineVariable | VariableContextValue)[],
+  rules?: Rules,
   baseInlineVariables?: InlineVariable,
 ) {
   const originalTarget = target;
@@ -370,7 +400,13 @@ export function applyDeclarations(
 
     if (splitSides !== undefined) {
       removeSplitSides(target, declaration, splitSides, () =>
-        leftMeansEnd(inlineVariables, inheritedVariables, guards),
+        leftMeansEnd(
+          rules,
+          path,
+          rules ? baseInlineVariables : inlineVariables,
+          inheritedVariables,
+          guards,
+        ),
       );
     }
 

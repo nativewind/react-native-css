@@ -3,6 +3,7 @@ import { I18nManager, StyleSheet } from "react-native";
 
 import { act, render, screen } from "@testing-library/react-native";
 import { compile } from "react-native-css/compiler";
+import { ScrollView } from "react-native-css/components/ScrollView";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 import { colorScheme, styled } from "react-native-css/native";
@@ -632,6 +633,53 @@ test.each([":root", "*"])("a direction on %s changes nothing", (selector) => {
     paddingLeft: 0,
   });
 });
+
+test.each([
+  [
+    "style ignores the content's",
+    "ps pr0",
+    "rtl",
+    { paddingRight: 0, paddingInlineStart: 10 },
+    undefined,
+  ],
+  ["content has its own", "ltr", "rtl ps pr0", undefined, { paddingRight: 0 }],
+  [
+    "content inherits the style's",
+    "rtl",
+    "ps pr0",
+    undefined,
+    { paddingRight: 0 },
+  ],
+])(
+  "a ScrollView's direction: %s",
+  (_, className, content, style, contentStyle) => {
+    registerCSS(`
+    .ltr { direction: ltr }
+    .rtl { direction: rtl }
+    .ps { padding-inline-start: 10px }
+    .pr0 { padding-right: 0 }
+  `);
+    // Rendered twice, as the second use of a className can take a cached path
+    for (let i = 0; i < 2; i++) {
+      const { unmount } = render(
+        <ScrollView
+          testID={testID}
+          className={className}
+          contentContainerClassName={content}
+        />,
+      );
+      const { props } = screen.getByTestId(testID);
+      if (style) expect(props.style).toStrictEqual(style);
+      if (contentStyle) {
+        expect(props.contentContainerStyle).toMatchObject(contentStyle);
+        expect(props.contentContainerStyle).not.toHaveProperty(
+          "paddingInlineStart",
+        );
+      }
+      unmount();
+    }
+  },
+);
 
 test("a corner follows the element's direction", () => {
   registerCSS(`
