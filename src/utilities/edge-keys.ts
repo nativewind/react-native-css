@@ -272,7 +272,8 @@ const aliases: Record<string, string> = {
 
 /** The override tables with the aliases added */
 function withAliases(overrides: Record<string, readonly string[]>) {
-  const result: Record<string, readonly string[]> = {};
+  // No prototype, as a style can hold any key, such as `toString`
+  const result = Object.create(null) as Record<string, readonly string[]>;
   for (const [key, overridden] of Object.entries(overrides)) {
     const beaten = [key, ...overridden];
     result[key] = [
@@ -303,10 +304,12 @@ function isPlainObject(value: object) {
  */
 export function withoutOverriddenEdges(
   under: unknown,
-  important: Record<string, unknown>,
+  important: unknown,
   leftIsEnd: boolean,
 ): unknown {
   if (typeof under !== "object" || under === null) return under;
+  // A class can also target a prop that isn't a style, such as a colour
+  if (typeof important !== "object" || important === null) return under;
   if (Array.isArray(under)) {
     let layers: unknown[] | undefined;
     for (let index = 0; index < under.length; index++) {
@@ -332,8 +335,8 @@ export function withoutOverriddenEdges(
   // It sets both edges, so it's only overridden once both are
   if (
     "borderBlockColor" in under &&
-    "borderTopColor" in important &&
-    "borderBottomColor" in important
+    ("borderTopColor" in important || "borderBlockStartColor" in important) &&
+    ("borderBottomColor" in important || "borderBlockEndColor" in important)
   ) {
     Reflect.deleteProperty((result ??= { ...under }), "borderBlockColor");
   }

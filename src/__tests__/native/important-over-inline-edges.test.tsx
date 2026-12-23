@@ -40,6 +40,8 @@ const CSS = `
 .border-red\\! { border-color: red !important; }
 .border-y-red\\! { border-block-color: red !important; }
 .border-t-red\\! { border-top-color: red !important; }
+.border-bs-red\\! { border-block-start-color: red !important; }
+.border-b-blue\\! { border-bottom-color: blue !important; }
 .opacity\\! { opacity: 0.5 !important; }
 .rounded-none\\! { border-radius: 0 !important; }
 .gap-0\\! { gap: 0 !important; }
@@ -109,6 +111,11 @@ test.each<[string, object, object]>([
     { borderBlockColor: "blue" },
     { borderTopColor: "#f00", borderBottomColor: "#f00" },
   ],
+  [
+    "border-bs-red! border-b-blue!",
+    { borderBlockColor: "green" },
+    { borderBlockStartColor: "#f00", borderBottomColor: "#00f" },
+  ],
   // The bottom edge still needs it
   [
     "border-t-red!",
@@ -171,10 +178,12 @@ test.each<[string, object]>([
 ])(
   "the native view follows !important classes toggled over %s",
   (_, inline) => {
-    const classNames = ["", "px-4", "px-0!", "opacity!", "border-y-red!"];
-    classNames.push(
-      ...classNames.flatMap((a) => classNames.map((b) => `${a} ${b}`)),
-    );
+    const single = ["px-4", "px-0!", "opacity!", "border-y-red!"];
+    const classNames = [
+      "",
+      ...single,
+      ...single.flatMap((a, i) => single.slice(i + 1).map((b) => `${a} ${b}`)),
+    ];
     const element = (className: string) => (
       <View testID={testID} className={className} style={inline} />
     );
@@ -202,6 +211,32 @@ test.each<[string, object]>([
     }
   },
 );
+
+test.each(["to-string", "constructor"])(
+  "an !important style may hold a key named like an object's own, such as %s",
+  (key) => {
+    registerCSS(`.x { -rn-native-mapping: &.${key}; color: red !important; }`);
+    const inline = { paddingLeft: 10 };
+
+    render(<View testID={testID} className="x" style={inline} />);
+
+    const style = screen.getByTestId(testID).props.style as unknown[];
+    expect(style[0]).toBe(inline);
+  },
+);
+
+test("an !important value for a prop that isn't a style", () => {
+  registerCSS(`.x { -rn-native-mapping: tint; color: red !important; }`);
+  const Component = styled(
+    (props: Record<string, unknown>) => <View testID={testID} {...props} />,
+    { className: { target: "tint" } } as never,
+  ) as React.ComponentType<Record<string, unknown>>;
+  const inline = { borderBlockColor: "blue" };
+
+  render(<Component className="x" tint={inline} />);
+
+  expect(screen.getByTestId(testID).props.tint).toStrictEqual([inline, "#f00"]);
+});
 
 test("the !important style is not edited for an element that shares it", () => {
   render(

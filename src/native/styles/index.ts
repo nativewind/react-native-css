@@ -256,7 +256,11 @@ function applyInteractions(
   }
 
   if (interactions & INTERACTION_ACTIVE) {
-    result.onPress = getInteractionHandler(weakKey, "onPress", inline?.onPress);
+    result.onPress = getInteractionHandler(
+      weakKey,
+      "onPress",
+      inline?.onPress,
+    );
     result.onPressIn = getInteractionHandler(
       weakKey,
       "onPressIn",
@@ -271,7 +275,11 @@ function applyInteractions(
 
   if (interactions & INTERACTION_FOCUS) {
     result.onBlur = getInteractionHandler(weakKey, "onBlur", inline?.onBlur);
-    result.onFocus = getInteractionHandler(weakKey, "onFocus", inline?.onFocus);
+    result.onFocus = getInteractionHandler(
+      weakKey,
+      "onFocus",
+      inline?.onFocus,
+    );
   }
 
   if (interactions & INTERACTION_LAYOUT) {
@@ -573,7 +581,7 @@ function layerImportant(under: unknown, important: unknown): unknown {
     : [
         withoutOverriddenEdges(
           under,
-          important as Record<string, unknown>,
+          important,
           leftMeansEnd(),
         ),
         important,
