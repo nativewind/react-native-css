@@ -149,6 +149,26 @@ function covers(form: Form, side: Side, { rtl, swap }: Direction): boolean {
   }
 }
 
+/** Within one rule, the compiler can't tell if left is start, so React Native's own order decides. Most border-inline-* declarations are written as start and end */
+function dependsOnDirection(
+  family: string,
+  kind: string,
+  earlier: Form,
+  later: Form,
+) {
+  const physical = (form: Form) => form === "left" || form === "right";
+  const logical = (form: Form) =>
+    form === "start" ||
+    form === "end" ||
+    (form === "x" &&
+      (family === "border-color" ||
+        (family === "border-width" && kind === "static")));
+  return (
+    (physical(earlier) && logical(later)) ||
+    (logical(earlier) && physical(later))
+  );
+}
+
 const { isRTL, doLeftAndRightSwapInRTL } = I18nManager;
 function setDirection({ rtl, swap }: Direction) {
   I18nManager.isRTL = rtl;
@@ -197,6 +217,39 @@ describe.each<[string, Direction]>([
               .a { ${declare(family, earlier, one)} }
               .b { --two: ${two}; ${declare(family, later, write(two))}${important} }
             `);
+            for (const side of ["left", "right", "top"] as const) {
+              const expected = covers(later, side, direction)
+                ? twoOut
+                : covers(earlier, side, direction)
+                  ? oneOut
+                  : undefined;
+              const actual = readSide(family, style, side, direction) as Value;
+              if (actual !== expected) {
+                wrong.push(
+                  `${earlier} then ${later}: ${side} is ${String(actual)}, not ${String(expected)}`,
+                );
+              }
+            }
+          }
+        }
+
+        expect(wrong).toStrictEqual([]);
+      });
+
+      test.each([
+        ["static", (value: string) => value],
+        ["var()", () => "var(--two)"],
+      ])("the later %s declaration in one rule wins", (kind, write) => {
+        setDirection(direction);
+        const wrong: string[] = [];
+
+        for (const earlier of FORMS) {
+          for (const later of FORMS) {
+            if (dependsOnDirection(family, kind, earlier, later)) continue;
+            const style = styleOf(
+              `.a { --two: ${two}; ${declare(family, earlier, one)}; ${declare(family, later, write(two))} }`,
+              "a",
+            );
             for (const side of ["left", "right", "top"] as const) {
               const expected = covers(later, side, direction)
                 ? twoOut
@@ -316,6 +369,23 @@ test("an unset edge leaves nothing behind once it is replaced", () => {
   expect(
     styleOf(".a { padding-left: unset } .b { padding-inline: 7px }"),
   ).toStrictEqual({ paddingHorizontal: 7 });
+});
+
+test.each([
+  [
+    "border-left-width: 3px; border: var(--seven) solid red",
+    { borderWidth: 7, borderStyle: "solid", borderColor: "red" },
+  ],
+  [
+    "border-top-left-radius: 3px; border-radius: var(--seven)",
+    { borderRadius: 7 },
+  ],
+  ["column-gap: 3px; gap: var(--seven)", { gap: 7 }],
+  ["padding-left: var(--seven); padding: 3px", { padding: 3 }],
+])("in one rule, the later of `%s` wins", (declarations, expected) => {
+  expect(styleOf(`.a { --seven: 7px; ${declarations} }`, "a")).toStrictEqual(
+    expected,
+  );
 });
 
 test("a rule leaves the edges it does not set", () => {

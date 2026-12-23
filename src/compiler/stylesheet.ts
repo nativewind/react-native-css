@@ -1,6 +1,11 @@
 import type { SelectorList } from "lightningcss";
 
-import { boxShorthands, markEdges } from "../utilities/edge-keys";
+import {
+  boxShorthands,
+  markEdges,
+  overriddenKeys,
+  writtenKeys,
+} from "../utilities/edge-keys";
 import { toRNProperty } from "../utilities/property-names";
 import { Specificity, specificityCompareFn } from "../utilities/specificity";
 import {
@@ -447,6 +452,30 @@ export class StylesheetBuilder {
     }
   }
 
+  /** React Native would still rank an earlier, narrower key of this rule first. The runtime only compares rules */
+  private removeOverridden(property: string, declarations: StyleDeclaration[]) {
+    const overridden = overriddenKeys(property);
+    if (!overridden.length) return;
+
+    for (const declaration of [...declarations]) {
+      if (Array.isArray(declaration)) {
+        const path = declaration[1];
+        if (
+          typeof path === "string" &&
+          writtenKeys(path).every((key) => overridden.includes(key))
+        ) {
+          declarations.splice(declarations.indexOf(declaration), 1);
+        }
+      } else {
+        for (const key of overridden) Reflect.deleteProperty(declaration, key);
+        if (!Object.keys(declaration).length) {
+          declarations.splice(declarations.indexOf(declaration), 1);
+          staticDeclarations.delete(declarations);
+        }
+      }
+    }
+  }
+
   private pushDescriptor(
     rawProperty: string,
     value: StyleDescriptor,
@@ -477,6 +506,10 @@ export class StylesheetBuilder {
 
     if (forceTuple && !Array.isArray(propPath)) {
       propPath = [propPath];
+    }
+
+    if (typeof propPath === "string") {
+      this.removeOverridden(propPath, declarations);
     }
 
     if (Array.isArray(propPath) || holdsStyleFunction(value)) {

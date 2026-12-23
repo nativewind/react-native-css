@@ -241,6 +241,20 @@ export function removeSplitSides(
   }
 }
 
+/** The keys a declaration of this property writes */
+export function writtenKeys(property: string): readonly string[] {
+  return runtimeShorthands[property] ?? [property];
+}
+
+/** The keys a declaration of this property overrides whichever way the app reads. Only the runtime knows if left is start */
+export function overriddenKeys(property: string): readonly string[] {
+  const keys = writtenKeys(property);
+  const leftIsEnd = keys.flatMap((key) => leftIsEndOverrides[key] ?? []);
+  return keys
+    .flatMap((key) => leftIsStartOverrides[key] ?? [])
+    .filter((key) => leftIsEnd.includes(key));
+}
+
 /** Records on a rule which kinds of edge key its declarations write and override. A rule that sets no edge keeps its short specificity */
 export function markEdges(rule: StyleRule) {
   let writes = 0;
@@ -250,8 +264,8 @@ export function markEdges(rule: StyleRule) {
     if (!Array.isArray(declaration)) {
       keys = Object.keys(declaration);
     } else if (typeof declaration[1] === "string") {
-      keys = runtimeShorthands[declaration[1]] ?? [
-        declaration[1],
+      keys = [
+        ...writtenKeys(declaration[1]),
         // Whether it splits is only known at runtime, so its sides count as written
         ...(boxShorthands.get(declaration[1]) ?? []),
       ];
