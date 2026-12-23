@@ -249,11 +249,11 @@ const parsers: {
   "inline-size": parseSizeWithAutoDeclaration,
   "inset": parseInset,
   "inset-block": parseInsetBlock,
-  "inset-block-end": parseLengthPercentageDeclaration,
-  "inset-block-start": parseLengthPercentageDeclaration,
+  "inset-block-end": parseLengthPercentageOrAutoDeclaration,
+  "inset-block-start": parseLengthPercentageOrAutoDeclaration,
   "inset-inline": parseInsetInline,
-  "inset-inline-end": parseLengthPercentageDeclaration,
-  "inset-inline-start": parseLengthPercentageDeclaration,
+  "inset-inline-end": parseLengthPercentageOrAutoDeclaration,
+  "inset-inline-start": parseLengthPercentageOrAutoDeclaration,
   "justify-content": parseJustifyContent,
   "left": parseSizeWithAutoDeclaration,
   "letter-spacing": parseLetterSpacing,
@@ -384,8 +384,14 @@ function parseInsetBlock(
   builder: StylesheetBuilder,
 ) {
   builder.addShorthand("inset-block", {
-    "inset-block-start": parseLengthPercentageOrAuto(value.blockStart, builder),
-    "inset-block-end": parseLengthPercentageOrAuto(value.blockEnd, builder),
+    "inset-block-start": parseLengthPercentageOrAuto(
+      value.blockStart,
+      builder,
+      { allowAuto: true },
+    ),
+    "inset-block-end": parseLengthPercentageOrAuto(value.blockEnd, builder, {
+      allowAuto: true,
+    }),
   });
 }
 
@@ -397,8 +403,11 @@ function parseInsetInline(
     "inset-inline-start": parseLengthPercentageOrAuto(
       value.inlineStart,
       builder,
+      { allowAuto: true },
     ),
-    "inset-inline-end": parseLengthPercentageOrAuto(value.inlineEnd, builder),
+    "inset-inline-end": parseLengthPercentageOrAuto(value.inlineEnd, builder, {
+      allowAuto: true,
+    }),
   });
 }
 
@@ -407,10 +416,14 @@ function parseInset(
   builder: StylesheetBuilder,
 ) {
   builder.addShorthand("inset", {
-    top: parseLengthPercentageOrAuto(value.top, builder),
-    bottom: parseLengthPercentageOrAuto(value.bottom, builder),
-    left: parseLengthPercentageOrAuto(value.left, builder),
-    right: parseLengthPercentageOrAuto(value.right, builder),
+    top: parseLengthPercentageOrAuto(value.top, builder, { allowAuto: true }),
+    bottom: parseLengthPercentageOrAuto(value.bottom, builder, {
+      allowAuto: true,
+    }),
+    left: parseLengthPercentageOrAuto(value.left, builder, { allowAuto: true }),
+    right: parseLengthPercentageOrAuto(value.right, builder, {
+      allowAuto: true,
+    }),
   });
 }
 
