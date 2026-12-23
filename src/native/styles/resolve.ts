@@ -130,10 +130,11 @@ const resolveMath: StyleFunctionResolver = (resolve, func, get, options) => {
   const timesBefore = timeReads;
   const value: unknown = math(resolve, func, get, options);
 
+  const isAngle = typeof value === "string" && value.endsWith("deg");
+
   if (
     dimensionReads === readsBefore ||
-    (timeReads === timesBefore &&
-      (typeof value !== "string" || !value.endsWith("deg"))) ||
+    (timeReads === timesBefore && !isAngle) ||
     (keepLengths && timeMode === 1)
   ) {
     return value;
@@ -148,7 +149,8 @@ const resolveMath: StyleFunctionResolver = (resolve, func, get, options) => {
   const previousKeepLengths = keepLengths;
   const previousTimeMode = timeMode;
   let typed: unknown;
-  keepLengths = true;
+  // Only beside an angle. A length can be a plain number already, such as one written in a calc() or set by vars()
+  keepLengths ||= isAngle;
   timeMode = 1;
   try {
     typed = math(

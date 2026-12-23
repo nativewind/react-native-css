@@ -577,3 +577,26 @@ test("an Animated value from vars() reaches an angle", () => {
     StyleSheet.flatten(screen.getByTestId(testID).props.style as object),
   ).toStrictEqual({ transform: [{ rotateX: "45deg" }] });
 });
+
+// A length can be a plain number by the time a time beside it cancels out
+test.each([
+  ["calc(var(--five) + 10px * var(--two) / var(--one))", 25],
+  ["calc(var(--number) + 10px * var(--two) / var(--one))", 25],
+  ["calc(env(safe-area-inset-top, 5px) + 10px * var(--two) / var(--one))", 25],
+  ["calc(var(--five) + 10px * var(--ratio))", 25],
+  ["calc(50% + 10% * var(--two) / var(--one))", "70%"],
+  ["calc(var(--five) + 10px * var(--two))", undefined],
+  ["calc(10% * var(--two))", undefined],
+])("a ratio of times beside a length or percentage: %s", (value, width) => {
+  registerCSS(
+    `.a { width: ${value} }
+     .b { --five: 5px; --one: 1s; --two: 2s; --ratio: calc(2s / 1s) }`,
+    { inlineVariables: false },
+  );
+  render(
+    <View testID={testID} className="a b" style={vars({ "--number": 5 })} />,
+  );
+  expect(
+    StyleSheet.flatten(screen.getByTestId(testID).props.style as object),
+  ).toStrictEqual(width === undefined ? {} : { width });
+});

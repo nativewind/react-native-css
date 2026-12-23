@@ -99,11 +99,6 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
       if (!a || !b) return undefined;
 
       const res: Value = { value: 0, isPercent: false, unit: 0 };
-      // A dimension combines only with a <number> or its own kind: no percentages
-      if ((a.unit || b.unit) && (a.isPercent || b.isPercent)) {
-        return undefined;
-      }
-
       switch (t) {
         case "+":
         case "-": {
@@ -145,6 +140,8 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
   // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
   const final = stack[0]!;
   if (final.isPercent) {
+    // A dimension beside a percentage has to cancel out
+    if (final.unit !== 0) return undefined;
     return `${final.value * 100}%`;
   }
   if (final.unit === DEG) {
