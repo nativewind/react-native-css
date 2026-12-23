@@ -54,13 +54,23 @@ function addPairs(pairs: readonly Pair[]): number {
   const physicalBit = takeBit();
   const logicalBit = takeBit();
   for (const [physical, logical, flipped] of pairs) {
-    addKey(physical, physicalBit, logicalBit, [logical], [flipped]);
+    // Left out where the direction doesn't matter, so that both tables hold the same list
+    const isFlipped = flipped !== logical;
+    addKey(
+      physical,
+      physicalBit,
+      logicalBit,
+      [logical],
+      isFlipped ? [flipped] : undefined,
+    );
     addKey(
       logical,
       logicalBit,
       physicalBit,
       [physical],
-      pairs.filter((pair) => pair[2] === logical).map((pair) => pair[0]),
+      isFlipped
+        ? pairs.filter((pair) => pair[2] === logical).map((pair) => pair[0])
+        : undefined,
     );
   }
   return physicalBit | logicalBit;

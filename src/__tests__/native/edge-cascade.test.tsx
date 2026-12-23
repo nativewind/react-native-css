@@ -651,11 +651,15 @@ test("a corner follows the element's direction", () => {
   expect(style()).toStrictEqual({ direction: "rtl", borderTopRightRadius: 0 });
 });
 
-test("an element only follows the direction if it decides an edge", () => {
+test.each([
+  ["an unrelated property", "margin-inline: var(--two); color: red"],
+  ["a block side", "margin-block: var(--two); margin-top: 5px"],
+  ["a block start", "padding: var(--two); padding-block-start: 5px"],
+])("%s after a split shorthand doesn't follow the direction", (_, body) => {
   registerCSS(
     `.rtl { direction: rtl }
      .ltr { direction: ltr }
-     .a { --two: 1px 2px; margin-inline: var(--two); color: red }`,
+     .a { --two: 1px 2px; ${body} }`,
     { inlineVariables: false },
   );
   const tree = (direction: string) => (
