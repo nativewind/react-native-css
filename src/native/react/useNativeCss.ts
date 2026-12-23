@@ -77,7 +77,8 @@ export type ComponentState = {
   fastStyleTarget?: string | undefined;
 
   variables?: VariableContextValue;
-  containers?: ContainerContextValue;
+  /** The names this element is a container for. Empty while its container rules don't match */
+  containers?: string[];
 
   inheritedVariables: VariableContextValue;
   inheritedContainers: ContainerContextValue;
@@ -473,14 +474,14 @@ export function useNativeCss(
   }
 
   if (state.containers) {
-    // Publish a new props snapshot even when this component's own rules did not
-    // change. Descendants can depend on an ancestor attribute through a group.
-    const weakKey = state.ruleEffect;
-    // state.containers can hold names inherited when it was derived, so take only our own from it
-    const containers = { ...inheritedContainers };
-    for (const name in state.containers) {
-      if (state.containers[name]!.key === weakKey) {
-        containers[name] = { key: weakKey, props: originalProps };
+    let containers = inheritedContainers;
+    if (state.containers.length > 0) {
+      // Publish a new props snapshot even when this component's own rules did not
+      // change. Descendants can depend on an ancestor attribute through a group.
+      const own = { key: state.ruleEffect, props: originalProps };
+      containers = { ...inheritedContainers };
+      for (const name of state.containers) {
+        containers[name] = own;
       }
     }
     props = {
