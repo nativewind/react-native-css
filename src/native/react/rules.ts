@@ -62,6 +62,8 @@ export function updateRules(
   inheritedContainers = state.inheritedContainers,
   forceUpdate = false,
   isRerender = true,
+  // Nothing the element's own styles read has changed, so only what it publishes is derived again
+  keepStyles = false,
 ): ComponentState {
   const configs = state.configs;
 
@@ -111,6 +113,22 @@ export function updateRules(
             if (Boolean(variables) !== Boolean(state.variables)) {
               warnVariableChange(source);
             }
+          }
+
+          if (keepStyles) {
+            return {
+              ...state,
+              currentProps,
+              inheritedVariables,
+              inheritedContainers,
+              variables,
+              // Not the fast guards, so testGuards also compares what the kept styles read
+              guards: [
+                ["a", config.source, source],
+                ["s", "style", NO_SPECIAL_STYLE],
+              ],
+              fastSource: undefined,
+            };
           }
 
           if (plan.ruleReads[1] !== plan.notifier.version) {
@@ -381,7 +399,13 @@ export function updateRules(
 
     if (canUseScalarGuards) {
       const hasRuleGuards = ruleGuards !== undefined && ruleGuards.length > 0;
-      if (isShallowTarget && !hadSpecialTarget && !hasRuleGuards) {
+      // Kept styles never use the fast guards, so testGuards also compares what they read
+      if (
+        !keepStyles &&
+        isShallowTarget &&
+        !hadSpecialTarget &&
+        !hasRuleGuards
+      ) {
         fastSource = config.source;
         fastSourceValue = source;
         fastStyleTarget =
@@ -410,7 +434,8 @@ export function updateRules(
     }
 
     if (process.env.NODE_ENV !== "production") {
-      if (isRerender) {
+      // Kept styles mean the element's own props and rules are unchanged, so it can't have added or removed anything
+      if (isRerender && !keepStyles) {
         const pressable = activeFamily.has(weakKey);
 
         if (Boolean(variables) !== Boolean(state.variables)) {
@@ -432,7 +457,9 @@ export function updateRules(
     }
   }
 
-  if (forceUpdate) {
+  const inheritedChanged = inheritedVariables !== state.inheritedVariables;
+
+  if (forceUpdate && !keepStyles) {
     state = {
       ...state,
       guards,
@@ -519,6 +546,19 @@ export function updateRules(
     }
   }
 
+  if (keepStyles) {
+    return {
+      ...state,
+      currentProps,
+      inheritedVariables,
+      inheritedContainers,
+      variables,
+      containers,
+      guards,
+      fastSource,
+    };
+  }
+
   // Generate a StyleObservable for this unique set of rules / variables.
   // Style guards are read lazily by testGuards() on subsequent renders, avoiding
   // an extra stylesObs.get() and array copy during updateRules().
@@ -526,8 +566,10 @@ export function updateRules(
 
   // If these are the same styles with no inline variables, we can skip the update.
   // A forced update still returns a new state, which is what makes the commit effect run again.
+  // Kept styles can be older than what the element publishes, so matching styles don't mean its variables match.
   if (
     state.stylesObs === stylesObs &&
+    !inheritedChanged &&
     !inlineVariables.size &&
     !publishedChanged &&
     interactions === (state.interactions ?? 0)

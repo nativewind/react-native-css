@@ -368,7 +368,7 @@ export function useNativeCss(
       }
     }
 
-    if (
+    const stale =
       // A hidden element observes nothing, so a rule change can't have reached its state
       (controller._reads === undefined &&
         !readsAreCurrent(baseState.ruleReads)) ||
@@ -377,7 +377,13 @@ export function useNativeCss(
         originalProps,
         inheritedVariables,
         inheritedContainers,
-      )
+      );
+
+    if (
+      stale ||
+      // What an element publishes is a copy of what it inherited, including variables it doesn't read
+      (baseState.variables &&
+        inheritedVariables !== baseState.inheritedVariables)
     ) {
       // Single-pass pure derived state: compute nextState and render immediately
       // instead of calling setState() during render and returning <Fragment />.
@@ -394,6 +400,8 @@ export function useNativeCss(
             inheritedVariables,
             inheritedContainers,
             true,
+            true,
+            !stale,
           );
     } else {
       state = baseState;
