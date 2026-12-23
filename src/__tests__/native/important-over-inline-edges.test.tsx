@@ -7,6 +7,24 @@ import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 import { styled } from "react-native-css/native";
 
+type Payload = Record<string, unknown> | null;
+interface Styled {
+  style: unknown;
+}
+
+// React Native has no types for these
+const { create, diff } = jest.requireActual<{
+  create: (props: Styled, attributes: Styled) => Payload;
+  diff: (before: Styled, after: Styled, attributes: Styled) => Payload;
+}>(
+  "react-native/Libraries/ReactNative/ReactFabricPublicInstance/ReactNativeAttributePayload",
+);
+const attributes: Styled = {
+  style: jest.requireActual<{ default: unknown }>(
+    "react-native/Libraries/Components/View/ReactNativeStyleAttributes",
+  ).default,
+};
+
 const CSS = `
 .px-0\\! { padding-inline: 0 !important; }
 .px-4 { padding-inline: 16px; }
@@ -20,6 +38,9 @@ const CSS = `
 .inset-0\\! { inset: 0 !important; }
 .border-0\\! { border-width: 0 !important; }
 .border-red\\! { border-color: red !important; }
+.border-y-red\\! { border-block-color: red !important; }
+.border-t-red\\! { border-top-color: red !important; }
+.opacity\\! { opacity: 0.5 !important; }
 .rounded-none\\! { border-radius: 0 !important; }
 .gap-0\\! { gap: 0 !important; }
 .px-var\\! { padding-inline: var(--space) !important; }
@@ -36,13 +57,6 @@ afterEach(() => {
 function styleOf(element: React.ReactElement, prop = "style") {
   render(element);
   return StyleSheet.flatten(screen.getByTestId(testID).props[prop]) as object;
-}
-
-/** The style an app gets, without the keys that were unset */
-function set(style: object) {
-  return Object.fromEntries(
-    Object.entries(style).filter(([, value]) => value !== undefined),
-  );
 }
 
 test.each<[string, object, object]>([
@@ -91,6 +105,17 @@ test.each<[string, object, object]>([
   ["border-0!", { borderStartWidth: 1, borderTopWidth: 2 }, { borderWidth: 0 }],
   ["border-red!", { borderBlockColor: "blue" }, { borderColor: "#f00" }],
   [
+    "border-y-red!",
+    { borderBlockColor: "blue" },
+    { borderTopColor: "#f00", borderBottomColor: "#f00" },
+  ],
+  // The bottom edge still needs it
+  [
+    "border-t-red!",
+    { borderBlockColor: "blue" },
+    { borderBlockColor: "blue", borderTopColor: "#f00" },
+  ],
+  [
     "rounded-none!",
     {
       borderTopStartRadius: 1,
@@ -107,22 +132,76 @@ test.each<[string, object, object]>([
     <View testID={testID} className={className} style={inline} />,
   );
 
-  expect(set(style)).toStrictEqual(expected);
+  expect(style).toStrictEqual(expected);
   expect(inline).toStrictEqual(copy);
 });
 
-// An unset key has to be there, as undefined, for React Native to drop the inline value
-test("the inline key is unset in the layer above it", () => {
-  const inline = [{ paddingLeft: 10 }, [{ paddingTop: 5 }]];
+test("only the layer that loses a key is copied", () => {
+  const kept = { paddingTop: 5 };
+  const inline = [{ paddingLeft: 10, opacity: 1 }, [kept]];
 
   render(<View testID={testID} className="px-0!" style={inline} />);
 
-  expect(screen.getByTestId(testID).props.style).toStrictEqual([
-    ...inline,
-    { paddingHorizontal: 0, paddingLeft: undefined },
+  const style = screen.getByTestId(testID).props.style as unknown[][];
+  expect(style).toStrictEqual([
+    { opacity: 1 },
+    [{ paddingTop: 5 }],
+    { paddingHorizontal: 0 },
   ]);
-  expect(inline).toStrictEqual([{ paddingLeft: 10 }, [{ paddingTop: 5 }]]);
+  expect(style[1]?.[0]).toBe(kept);
+  expect(inline).toStrictEqual([
+    { paddingLeft: 10, opacity: 1 },
+    [{ paddingTop: 5 }],
+  ]);
 });
+
+/** What the native view holds after React Native sends it an update */
+function update(held: object, payload: object | null) {
+  return Object.fromEntries(
+    Object.entries({ ...held, ...payload }).filter(
+      ([, value]) => value !== null && value !== undefined,
+    ),
+  );
+}
+
+// React Native sends an update by comparing the old layers with the new ones
+test.each<[string, object]>([
+  ["an object", { paddingLeft: 10, borderTopColor: "blue" }],
+  ["an array", [{ paddingLeft: 10 }, { borderBlockColor: "blue" }]],
+])(
+  "the native view follows !important classes toggled over %s",
+  (_, inline) => {
+    const classNames = ["", "px-4", "px-0!", "opacity!", "border-y-red!"];
+    classNames.push(
+      ...classNames.flatMap((a) => classNames.map((b) => `${a} ${b}`)),
+    );
+    const element = (className: string) => (
+      <View testID={testID} className={className} style={inline} />
+    );
+    const style = () => ({
+      style: screen.getByTestId(testID).props.style as unknown,
+    });
+
+    for (const from of classNames) {
+      for (const to of classNames) {
+        const { rerender, unmount } = render(element(from));
+        const before = style();
+        rerender(element(to));
+        const after = style();
+        unmount();
+
+        expect([
+          from,
+          to,
+          update(
+            update({}, create(before, attributes)),
+            diff(before, after, attributes),
+          ),
+        ]).toStrictEqual([from, to, update({}, create(after, attributes))]);
+      }
+    }
+  },
+);
 
 test("the !important style is not edited for an element that shares it", () => {
   render(
@@ -165,7 +244,7 @@ test.each([
     <View testID={testID} className="pl-0!" style={inline} />,
   );
 
-  expect(set(style)).toStrictEqual(expected);
+  expect(style).toStrictEqual(expected);
 });
 
 test("a Pressable's callback style", () => {
@@ -177,7 +256,19 @@ test("a Pressable's callback style", () => {
     />,
   );
 
-  expect(set(style)).toStrictEqual({ paddingHorizontal: 0 });
+  expect(style).toStrictEqual({ paddingHorizontal: 0 });
+});
+
+test("a Pressable's callback style over a class", () => {
+  const style = styleOf(
+    <Pressable
+      testID={testID}
+      className="px-4 px-0!"
+      style={() => ({ paddingLeft: 10 })}
+    />,
+  );
+
+  expect(style).toStrictEqual({ paddingHorizontal: 0 });
 });
 
 test("contentContainerClassName over contentContainerStyle", () => {
@@ -190,11 +281,12 @@ test("contentContainerClassName over contentContainerStyle", () => {
     "contentContainerStyle",
   );
 
-  expect(set(style)).toStrictEqual({ paddingHorizontal: 0 });
+  expect(style).toStrictEqual({ paddingHorizontal: 0 });
 });
 
 test.each([
-  ["a string", { className: "style" }, "style"],
+  ["a prop name", { className: "style" }, "style"],
+  ["a string", { className: { target: "style" } }, "style"],
   [
     "a path",
     { className: { target: ["contentContainerStyle"] } },
@@ -219,7 +311,7 @@ test.each([
 
   const props = screen.getByTestId(testID).props;
   const value = prop === "inner" ? props.inner.style : props[prop];
-  expect(set(StyleSheet.flatten(value) as object)).toStrictEqual({
+  expect(StyleSheet.flatten(value)).toStrictEqual({
     paddingHorizontal: 0,
   });
 });

@@ -285,37 +285,57 @@ function withAliases(overrides: Record<string, readonly string[]>) {
   return result;
 }
 
-const leftIsStartUnsets = withAliases(leftIsStartOverrides);
-const leftIsEndUnsets = withAliases(leftIsEndOverrides);
+const leftIsStartBeaten = withAliases(leftIsStartOverrides);
+const leftIsEndBeaten = withAliases(leftIsEndOverrides);
+
+function isPlainObject(value: object) {
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
 
 /**
- * An !important style is layered over an inline style, which can't be edited: it's the app's object. So this returns the
- * !important style with each key under it that it overrides, but React Native would rank higher, set to undefined
+ * An !important style is layered over the style under it. This returns that style without the keys it overrides but
+ * React Native would rank higher. Only what loses a key is copied: an inline style is the app's object, and an animated
+ * style needs to keep its identity.
+ *
+ * Setting the keys to undefined in the layer above isn't enough. When a component updates, React Native skips a key
+ * that is undefined both before and after, so it would neither clear an inline value nor bring it back
  */
-export function unsetOverriddenEdges(
+export function withoutOverriddenEdges(
   under: unknown,
   important: Record<string, unknown>,
   leftIsEnd: boolean,
-  result = important,
-): Record<string, unknown> {
-  if (typeof under !== "object" || under === null) return result;
+): unknown {
+  if (typeof under !== "object" || under === null) return under;
   if (Array.isArray(under)) {
-    for (const layer of under) {
-      result = unsetOverriddenEdges(layer, important, leftIsEnd, result);
+    let layers: unknown[] | undefined;
+    for (let index = 0; index < under.length; index++) {
+      const layer: unknown = under[index];
+      const kept = withoutOverriddenEdges(layer, important, leftIsEnd);
+      if (kept !== layer) (layers ??= [...(under as unknown[])])[index] = kept;
     }
-    return result;
+    return layers ?? under;
   }
+  if (!isPlainObject(under)) return under;
 
-  const unsets = leftIsEnd ? leftIsEndUnsets : leftIsStartUnsets;
+  const beaten = leftIsEnd ? leftIsEndBeaten : leftIsStartBeaten;
+  let result: Record<string, unknown> | undefined;
   for (const key in important) {
-    const names = unsets[key];
+    const names = beaten[key];
     if (names === undefined) continue;
     for (const name of names) {
       if (name in under && !(name in important)) {
-        if (result === important) result = { ...important };
-        result[name] = undefined;
+        Reflect.deleteProperty((result ??= { ...under }), name);
       }
     }
   }
-  return result;
+  // It sets both edges, so it's only overridden once both are
+  if (
+    "borderBlockColor" in under &&
+    "borderTopColor" in important &&
+    "borderBottomColor" in important
+  ) {
+    Reflect.deleteProperty((result ??= { ...under }), "borderBlockColor");
+  }
+  return result ?? under;
 }

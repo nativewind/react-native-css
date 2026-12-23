@@ -2,7 +2,7 @@
 import type { InlineVariable, StyleRule } from "react-native-css/compiler";
 import {
   specificityCompareFn,
-  unsetOverriddenEdges,
+  withoutOverriddenEdges,
 } from "react-native-css/utilities";
 
 import { getInteractionHandler } from "../react/interaction";
@@ -256,11 +256,7 @@ function applyInteractions(
   }
 
   if (interactions & INTERACTION_ACTIVE) {
-    result.onPress = getInteractionHandler(
-      weakKey,
-      "onPress",
-      inline?.onPress,
-    );
+    result.onPress = getInteractionHandler(weakKey, "onPress", inline?.onPress);
     result.onPressIn = getInteractionHandler(
       weakKey,
       "onPressIn",
@@ -275,11 +271,7 @@ function applyInteractions(
 
   if (interactions & INTERACTION_FOCUS) {
     result.onBlur = getInteractionHandler(weakKey, "onBlur", inline?.onBlur);
-    result.onFocus = getInteractionHandler(
-      weakKey,
-      "onFocus",
-      inline?.onFocus,
-    );
+    result.onFocus = getInteractionHandler(weakKey, "onFocus", inline?.onFocus);
   }
 
   if (interactions & INTERACTION_LAYOUT) {
@@ -579,12 +571,12 @@ function layerImportant(under: unknown, important: unknown): unknown {
   return isStyleCallback(under)
     ? (state: unknown) => layerImportant(under(state), important)
     : [
-        under,
-        unsetOverriddenEdges(
+        withoutOverriddenEdges(
           under,
           important as Record<string, unknown>,
           leftMeansEnd(),
         ),
+        important,
       ];
 }
 
@@ -664,15 +656,15 @@ function deepMergeConfig(
             result.style = right.style;
           } else {
             // Layered rather than flattened: a copy would merge an inline animated style's handle into a plain object
-            // React Native would let a narrower key underneath beat an !important one, so those are unset
-            const important = unsetOverriddenEdges(
+            // React Native would let a narrower key underneath beat an !important one, so those are left out
+            const under = withoutOverriddenEdges(
               left.style,
               right.style,
               leftMeansEnd(),
             );
-            result.style = Array.isArray(left.style)
-              ? [...left.style, important]
-              : [left.style, important];
+            result.style = Array.isArray(under)
+              ? [...under, right.style]
+              : [under, right.style];
           }
         }
       }
