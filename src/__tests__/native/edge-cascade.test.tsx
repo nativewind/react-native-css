@@ -1,6 +1,7 @@
 import { I18nManager, StyleSheet } from "react-native";
 
 import { render, screen } from "@testing-library/react-native";
+import { compile } from "react-native-css/compiler";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 import { styled } from "react-native-css/native";
@@ -149,6 +150,16 @@ function covers(form: Form, side: Side, { rtl, swap }: Direction): boolean {
   }
 }
 
+/** Start and end follow the element's direction, which the compiler can't know, so within one rule React Native's own order decides between one of them and left or right */
+function dependsOnDirection(earlier: Form, later: Form) {
+  const physical = (form: Form) => form === "left" || form === "right";
+  const logical = (form: Form) => form === "start" || form === "end";
+  return (
+    (physical(earlier) && logical(later)) ||
+    (logical(earlier) && physical(later))
+  );
+}
+
 const { isRTL, doLeftAndRightSwapInRTL } = I18nManager;
 function setDirection({ rtl, swap }: Direction) {
   I18nManager.isRTL = rtl;
@@ -197,6 +208,39 @@ describe.each<[string, Direction]>([
               .a { ${declare(family, earlier, one)} }
               .b { --two: ${two}; ${declare(family, later, write(two))}${important} }
             `);
+            for (const side of ["left", "right", "top"] as const) {
+              const expected = covers(later, side, direction)
+                ? twoOut
+                : covers(earlier, side, direction)
+                  ? oneOut
+                  : undefined;
+              const actual = readSide(family, style, side, direction) as Value;
+              if (actual !== expected) {
+                wrong.push(
+                  `${earlier} then ${later}: ${side} is ${String(actual)}, not ${String(expected)}`,
+                );
+              }
+            }
+          }
+        }
+
+        expect(wrong).toStrictEqual([]);
+      });
+
+      test.each([
+        ["static", (value: string) => value],
+        ["var()", () => "var(--two)"],
+      ])("the later %s declaration in one rule wins", (_, write) => {
+        setDirection(direction);
+        const wrong: string[] = [];
+
+        for (const earlier of FORMS) {
+          for (const later of FORMS) {
+            if (dependsOnDirection(earlier, later)) continue;
+            const style = styleOf(
+              `.a { --two: ${two}; ${declare(family, earlier, one)}; ${declare(family, later, write(two))} }`,
+              "a",
+            );
             for (const side of ["left", "right", "top"] as const) {
               const expected = covers(later, side, direction)
                 ? twoOut
@@ -317,6 +361,133 @@ test("an unset edge leaves nothing behind once it is replaced", () => {
     styleOf(".a { padding-left: unset } .b { padding-inline: 7px }"),
   ).toStrictEqual({ paddingHorizontal: 7 });
 });
+
+test.each([
+  [
+    "border-left-width: 3px; border: var(--seven) solid red",
+    { borderWidth: 7, borderStyle: "solid", borderColor: "red" },
+  ],
+  [
+    "border-top-left-radius: 3px; border-radius: var(--seven)",
+    { borderRadius: 7 },
+  ],
+  ["column-gap: 3px; gap: var(--seven)", { gap: 7 }],
+  ["padding-left: var(--seven); padding: 3px", { padding: 3 }],
+  [
+    "color: red; padding-left: var(--seven); padding-left: 3px",
+    { color: "#f00", paddingLeft: 3 },
+  ],
+  [
+    "padding-inline-start: 3px; padding: 5px 7px",
+    { paddingTop: 5, paddingBottom: 5, paddingLeft: 7, paddingRight: 7 },
+  ],
+  [
+    "padding-left: 3px; padding-inline: 5px 7px",
+    { paddingInlineStart: 5, paddingInlineEnd: 7 },
+  ],
+  [
+    "border-block-start: var(--seven) solid red; border-block: 2px solid blue",
+    {
+      borderTopWidth: 2,
+      borderBottomWidth: 2,
+      borderTopColor: "#00f",
+      borderBottomColor: "#00f",
+    },
+  ],
+])("in one rule, the later of `%s` wins", (declarations, expected) => {
+  expect(styleOf(`.a { --seven: 7px; ${declarations} }`, "a")).toStrictEqual(
+    expected,
+  );
+});
+
+test.each([
+  "padding-left: 3px; padding-left: var(--none)",
+  "padding-left: 3px; padding: var(--none)",
+  "border-width: 3px; border: var(--none)",
+  "border-inline-start-width: 3px; border-inline-width: var(--none)",
+])("a later variable that isn't set still replaces the edge: %s", (css) => {
+  expect(styleOf(`.a { ${css} }`, "a")).toStrictEqual({});
+});
+
+test.each([
+  [
+    "border: var(--seven) dashed red; border: 2px solid blue",
+    { borderWidth: 2, borderStyle: "solid", borderColor: "#00f" },
+  ],
+  [
+    "border-inline: var(--seven) solid red; border-inline: 2px solid blue",
+    {
+      borderStartWidth: 2,
+      borderEndWidth: 2,
+      borderStartColor: "#00f",
+      borderEndColor: "#00f",
+    },
+  ],
+  [
+    "border-block: var(--seven) solid red; border-block: 2px solid blue",
+    {
+      borderTopWidth: 2,
+      borderBottomWidth: 2,
+      borderTopColor: "#00f",
+      borderBottomColor: "#00f",
+    },
+  ],
+  [
+    "border-inline-width: var(--seven); border-inline-width: 2px",
+    { borderStartWidth: 2, borderEndWidth: 2 },
+  ],
+  [
+    "border-block-start: var(--seven) solid red; border-block-start-width: 2px; border-block-start-color: blue",
+    { borderTopWidth: 2, borderBlockStartColor: "#00f" },
+  ],
+  // The dashed style is still needed, so the whole border stays
+  [
+    "border: var(--seven) dashed red; border-width: 2px; border-color: blue",
+    { borderWidth: 7, borderStyle: "dashed", borderColor: "red" },
+  ],
+])("after another property, `%s`", (declarations, expected) => {
+  const css = `.a { color: green; ${declarations} } .b { --seven: 7px }`;
+  registerCSS(css, { inlineVariables: false });
+  render(<View testID={testID} className="a b" />);
+  expect(
+    StyleSheet.flatten(screen.getByTestId(testID).props.style as object),
+  ).toStrictEqual({ color: "#008000", ...expected });
+});
+
+test("the dark half of light-dark() keeps track of the edges before it", () => {
+  const rules = compile(
+    ".a { border-left-color: var(--a); border-inline-start-color: green; border-inline-end-color: light-dark(rgb(var(--r) 0 0), blue); }",
+    { inlineVariables: false },
+  ).stylesheet().s?.[0]?.[1];
+  expect(rules).toHaveLength(2);
+  expect(JSON.stringify(rules)).not.toContain("borderLeftColor");
+});
+
+test("an unset edge beside another edge still replaces an earlier rule's", () => {
+  expect(
+    styleOf(
+      ".a { padding-left: 3px; } .b { padding-left: unset; padding-top: 7px; }",
+      "a b",
+    ),
+  ).not.toHaveProperty("paddingLeft", 3);
+});
+
+test("later edges win in a keyframe", () => {
+  expect(
+    compile(
+      "@keyframes k { to { padding-left: 3px; padding-inline: 7px; } } .a { animation: k 1s; }",
+    ).stylesheet().k,
+  ).toStrictEqual([["k", [["to", [{ paddingHorizontal: 7 }]]]]]);
+});
+
+test.each(["& toString", "& constructor", "& __proto__"])(
+  "a class mapped to `%s` compiles",
+  (mapping) => {
+    expect(() =>
+      compile(`.a { @nativeMapping { color: ${mapping}; } color: red; }`),
+    ).not.toThrow();
+  },
+);
 
 test("a rule leaves the edges it does not set", () => {
   expect(

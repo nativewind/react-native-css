@@ -1,6 +1,11 @@
 import type { SelectorList } from "lightningcss";
 
-import { boxShorthands, markEdges } from "../utilities/edge-keys";
+import {
+  boxShorthands,
+  isReplaced,
+  markEdges,
+  writtenEdgeKeys,
+} from "../utilities/edge-keys";
 import { toRNProperty } from "../utilities/property-names";
 import { Specificity, specificityCompareFn } from "../utilities/specificity";
 import {
@@ -38,6 +43,10 @@ const staticDeclarations = new WeakMap<
   Record<string, StyleDescriptor>
 >();
 
+/** The edge keys written to each list of declarations, in order */
+const writtenEdges = new WeakMap<StyleDeclaration[], string[]>();
+/** Where the edge keys written after a declaration start in that list */
+const laterEdges = new WeakMap<StyleDeclaration, number>();
 const extraRules = new WeakMap<StyleRule, Partial<StyleRule>[]>();
 
 const keywords = new Set(["unset"]);
@@ -138,7 +147,11 @@ export class StylesheetBuilder {
     rule.aq &&= [...rule.aq];
     rule.c &&= [...rule.c];
     rule.cq &&= [...rule.cq];
-    rule.d &&= [...rule.d];
+    if (rule.d) {
+      const writes = writtenEdges.get(rule.d);
+      rule.d = [...rule.d];
+      if (writes) writtenEdges.set(rule.d, [...writes]);
+    }
     rule.m &&= [...rule.m];
     rule.p &&= { ...rule.p };
     rule.v &&= [...rule.v];
@@ -447,6 +460,48 @@ export class StylesheetBuilder {
     }
   }
 
+  /** React Native would still rank an earlier, narrower key of this rule first. The runtime only compares rules */
+  private removeOverridden(property: string, declarations: StyleDeclaration[]) {
+    const added = writtenEdgeKeys(property);
+    if (!added) return;
+
+    let writes = writtenEdges.get(declarations);
+    if (!writes) {
+      writes = [];
+      writtenEdges.set(declarations, writes);
+    }
+    writes.push(...added);
+
+    for (let index = declarations.length - 1; index >= 0; index--) {
+      const declaration = declarations[index];
+      if (Array.isArray(declaration)) {
+        const path = declaration[1];
+        const own =
+          typeof path === "string" ? writtenEdgeKeys(path) : undefined;
+        const from = laterEdges.get(declaration);
+        if (
+          from !== undefined &&
+          own?.every((key) => isReplaced(key, writes, from))
+        ) {
+          declarations.splice(index, 1);
+        }
+      } else if (declaration) {
+        for (const key of Object.keys(declaration)) {
+          if (
+            added.includes(key) ||
+            isReplaced(key, writes, writes.lastIndexOf(key) + 1)
+          ) {
+            Reflect.deleteProperty(declaration, key);
+          }
+        }
+        if (!Object.keys(declaration).length) {
+          declarations.splice(index, 1);
+          staticDeclarations.delete(declarations);
+        }
+      }
+    }
+  }
+
   private pushDescriptor(
     rawProperty: string,
     value: StyleDescriptor,
@@ -479,21 +534,27 @@ export class StylesheetBuilder {
       propPath = [propPath];
     }
 
+    if (typeof propPath === "string") {
+      this.removeOverridden(propPath, declarations);
+    }
+
     if (Array.isArray(propPath) || holdsStyleFunction(value)) {
       // It may split into its sides at runtime, so a later static side has to be applied after it
       if (typeof propPath === "string" && boxShorthands.has(propPath)) {
         staticDeclarations.delete(declarations);
       }
 
-      if (delayed) {
-        declarations.push([value, propPath, 1]);
-      } else {
-        declarations.push([value, propPath]);
-      }
+      const declaration: StyleDeclaration = delayed
+        ? [value, propPath, 1]
+        : [value, propPath];
+      declarations.push(declaration);
+      laterEdges.set(declaration, writtenEdges.get(declarations)?.length ?? 0);
     } else if (typeof value === "string" && keywords.has(value)) {
       // What follows starts a new record, as a later value of this property has to come after the keyword
       staticDeclarations.delete(declarations);
-      declarations.push([value, propPath]);
+      const declaration: StyleDeclaration = [value, propPath];
+      declarations.push(declaration);
+      laterEdges.set(declaration, writtenEdges.get(declarations)?.length ?? 0);
     } else if (typeof propPath === "string") {
       let staticDeclarationRecord = staticDeclarations.get(declarations);
       if (!staticDeclarationRecord) {

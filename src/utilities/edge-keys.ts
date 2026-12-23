@@ -15,10 +15,15 @@ interface EdgeKey {
   readonly overrides: number;
 }
 
-const edgeKeys: Record<string, EdgeKey> = {};
+/** No prototype, as a class can write any key, such as `toString` */
+function emptyTable<T>() {
+  return Object.create(null) as Record<string, T>;
+}
+
+const edgeKeys = emptyTable<EdgeKey>();
 /** The keys each key replaces, with a table for each of what left can mean. See leftMeansEnd in calculate-props.ts */
-const leftIsStartOverrides: Record<string, readonly string[]> = {};
-const leftIsEndOverrides: Record<string, readonly string[]> = {};
+const leftIsStartOverrides = emptyTable<readonly string[]>();
+const leftIsEndOverrides = emptyTable<readonly string[]>();
 let nextBit = 1;
 
 function takeBit(): number {
@@ -160,9 +165,12 @@ addKey("rowGap", gapBit, 0, []);
 addKey("columnGap", gapBit, 0, []);
 addKey("gap", 0, gapBit, ["rowGap", "columnGap"]);
 
+// Not an edge, but a var() in border sets it, so replacing the whole border has to replace this too
+addKey("borderStyle", 0, 0, []);
+
 /** The style keys a shorthand that expands at runtime writes, where they are not its own name */
-const runtimeShorthands: Record<string, readonly string[]> = {
-  border: ["borderWidth", "borderColor"],
+const runtimeShorthands = Object.assign(emptyTable<readonly string[]>(), {
+  border: ["borderWidth", "borderStyle", "borderColor"],
   borderInline: [
     "borderStartWidth",
     "borderEndWidth",
@@ -181,7 +189,7 @@ const runtimeShorthands: Record<string, readonly string[]> = {
   borderBlockStart: ["borderTopWidth", "borderBlockStartColor"],
   borderBlockEnd: ["borderBottomWidth", "borderBlockEndColor"],
   borderBlockWidth: ["borderTopWidth", "borderBottomWidth"],
-};
+});
 
 const boxSides = (name: string, suffix = "") => [
   `${name}Top${suffix}`,
@@ -241,6 +249,43 @@ export function removeSplitSides(
   }
 }
 
+/** The keys a declaration of this property writes */
+function writtenKeys(property: string): readonly string[] {
+  return runtimeShorthands[property] ?? [property];
+}
+
+/** The edge keys a declaration of this property writes, if any */
+export function writtenEdgeKeys(
+  property: string,
+): readonly string[] | undefined {
+  return (
+    runtimeShorthands[property] ??
+    (property in edgeKeys ? [property] : undefined)
+  );
+}
+
+/**
+ * Whether the edge keys a rule writes from an index on replace a key. Left is start or end depending on the element's
+ * direction, which only the runtime knows, so it has to be replaced both ways
+ */
+export function isReplaced(
+  key: string,
+  writes: readonly string[],
+  from: number,
+): boolean {
+  let leftIsStart = false;
+  let leftIsEnd = false;
+  for (let index = from; index < writes.length; index++) {
+    const later = writes[index];
+    if (later === undefined) break;
+    if (later === key) return true;
+    leftIsStart ||= !!leftIsStartOverrides[later]?.includes(key);
+    leftIsEnd ||= !!leftIsEndOverrides[later]?.includes(key);
+    if (leftIsStart && leftIsEnd) return true;
+  }
+  return false;
+}
+
 /** Records on a rule which kinds of edge key its declarations write and override. A rule that sets no edge keeps its short specificity */
 export function markEdges(rule: StyleRule) {
   let writes = 0;
@@ -250,8 +295,8 @@ export function markEdges(rule: StyleRule) {
     if (!Array.isArray(declaration)) {
       keys = Object.keys(declaration);
     } else if (typeof declaration[1] === "string") {
-      keys = runtimeShorthands[declaration[1]] ?? [
-        declaration[1],
+      keys = [
+        ...writtenKeys(declaration[1]),
         // Whether it splits is only known at runtime, so its sides count as written
         ...(boxShorthands.get(declaration[1]) ?? []),
       ];
@@ -337,8 +382,7 @@ const aliases: Record<string, string> = {
 
 /** The override tables with the aliases added */
 function withAliases(overrides: Record<string, readonly string[]>) {
-  // No prototype, as a style can hold any key, such as `toString`
-  const result = Object.create(null) as Record<string, readonly string[]>;
+  const result = emptyTable<readonly string[]>();
   for (const [key, overridden] of Object.entries(overrides)) {
     const beaten = [key, ...overridden];
     result[key] = [
