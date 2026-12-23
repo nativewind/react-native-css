@@ -5,6 +5,8 @@ import { colorScheme } from "react-native-css";
 import { View } from "react-native-css/components";
 import { registerCSS } from "react-native-css/jest";
 
+import * as rules from "../../native/react/rules";
+
 const Child = memo(() => <View testID="child" className="child" />);
 
 test("named attribute groups update memoized descendants and isolate siblings", () => {
@@ -143,6 +145,53 @@ describe("a group that changes while the rest of the rule is false", () => {
     expect(width()).toBe(80);
   });
 });
+
+test.each([
+  ["on its own", (rule: string) => rule, 80],
+  [
+    "behind a false media query",
+    (rule: string) => `@media (width > 100000px) { ${rule} }`,
+    40,
+  ],
+])(
+  "a group attribute %s only updates children that read it",
+  (_, wrap, selectedWidth) => {
+    registerCSS(`.group { container-name: group; } .child { width: 40px; }
+      ${wrap(`.group[aria-selected="true"][data-size="lg"] .child { width: 80px; }`)}`);
+    const app = (props: object) => (
+      <View className="group" {...props}>
+        <Child />
+      </View>
+    );
+    const updateRules = jest.spyOn(rules, "updateRules");
+    const childUpdates = () => {
+      const count = updateRules.mock.calls.filter(
+        ([, props]) => props?.testID === "child",
+      ).length;
+      updateRules.mockClear();
+      return count;
+    };
+
+    render(app({ "aria-selected": true, "dataSet": { size: "sm" } }));
+    expect(childUpdates()).toBeGreaterThan(0);
+
+    screen.rerender(
+      app({
+        "aria-selected": true,
+        "aria-label": "new",
+        "dataSet": { size: "sm", other: 1 },
+      }),
+    );
+    expect(childUpdates()).toBe(0);
+
+    screen.rerender(app({ "aria-selected": true, "dataSet": { size: "lg" } }));
+    expect(childUpdates()).toBeGreaterThan(0);
+    expect(screen.getByTestId("child").props.style).toStrictEqual({
+      width: selectedWidth,
+    });
+    updateRules.mockRestore();
+  },
+);
 
 test("a nearer group that changes is used when a farther group turns on", () => {
   registerCSS(`.outer { container-name: outer; } .inner { container-name: inner; }

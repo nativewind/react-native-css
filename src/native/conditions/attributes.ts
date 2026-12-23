@@ -21,14 +21,17 @@ export function guardAttributes(
   guards: RenderGuard[],
 ) {
   for (const query of queries) {
-    const type = query[0];
-    const prop = query[1];
-    const value =
-      props && type === "a"
-        ? props[prop]
-        : (props?.dataSet as Record<string, unknown> | undefined)?.[prop];
-    guards.push([type, prop, value]);
+    guards.push([query[0], query[1], readAttribute(query, props)]);
   }
+}
+
+export function readAttribute(
+  query: AttributeQuery,
+  props: Record<string, unknown> | undefined | null,
+): unknown {
+  return query[0] === "a"
+    ? props?.[query[1]]
+    : (props?.dataSet as Record<string, unknown> | undefined)?.[query[1]];
 }
 
 function testAttribute(

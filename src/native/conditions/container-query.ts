@@ -42,7 +42,7 @@ export function guardContainers(
 ) {
   for (const query of queries) {
     const name = query.n ?? DEFAULT_CONTAINER_NAME;
-    guards.push(["c", name, inheritedContainers[name]]);
+    guards.push(["c", name, inheritedContainers[name], query.a]);
   }
 }
 

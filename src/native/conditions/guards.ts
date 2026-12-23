@@ -1,5 +1,8 @@
 /* eslint-disable */
-import type { StyleDescriptor } from "react-native-css/compiler";
+import type {
+  AttributeQuery,
+  StyleDescriptor,
+} from "react-native-css/compiler";
 import { registeredInheritance } from "react-native-css/native-internal";
 
 import type { ComponentState } from "../react/useNativeCss";
@@ -8,6 +11,7 @@ import {
   type ContainerContextValue,
   type VariableContextValue,
 } from "../reactivity";
+import { readAttribute } from "./attributes";
 
 export const INLINE_RULE_SYMBOL = Symbol("react-native-css.inlineRule");
 export const NO_SPECIAL_STYLE = Symbol("react-native-css.noSpecialStyle");
@@ -41,7 +45,34 @@ export type RenderGuard =
   | ["d", string, any]
   | ["v", string, StyleDescriptor]
   | ["n", string, StyleDescriptor]
-  | ["c", string, ContainerContextValue[string] | undefined];
+  | [
+      "c",
+      string,
+      ContainerContextValue[string] | undefined,
+      AttributeQuery[] | undefined,
+    ];
+
+/**
+ * A container publishes a new object on every render, so compare only what the
+ * query reads: which container it is, and the attributes it tests.
+ */
+function containerChanged(
+  before: ContainerContextValue[string] | undefined,
+  after: ContainerContextValue[string] | undefined,
+  attributes: AttributeQuery[] | undefined,
+): boolean {
+  if (before === after) return false;
+  if (before?.key !== after?.key) return true;
+  if (!attributes) return false;
+  for (const query of attributes) {
+    if (
+      readAttribute(query, before?.props) !== readAttribute(query, after?.props)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function testGuardList(
   guards: RenderGuard[] | undefined,
@@ -89,7 +120,11 @@ function testGuardList(
         break;
       case "c":
         // Containers
-        if (inheritedContainers[guard[1]] !== guard[2]) return true;
+        if (
+          containerChanged(guard[2], inheritedContainers[guard[1]], guard[3])
+        ) {
+          return true;
+        }
         break;
       default:
         guard satisfies never;
