@@ -31,7 +31,11 @@ import {
   type VariableContextValue,
 } from "../reactivity";
 import { animatedComponentFamily } from "../reanimated";
-import { getStyledProps, stylesFamily } from "../styles";
+import {
+  getSingleConfigStyledProps,
+  getStyledProps,
+  stylesFamily,
+} from "../styles";
 import { updateRules } from "./rules";
 
 export type Config = {
@@ -279,12 +283,12 @@ export function useNativeCss(
   const source = config && originalProps?.[config.source];
   const isUnstyled =
     (source === undefined || source === "") &&
-    !hasSpecialStyleEntry(originalProps?.style) &&
     configs.length === 1 &&
     (config!.target === "style" ||
       (Array.isArray(config!.target) &&
         config!.target.length === 1 &&
-        config!.target[0] === "style"));
+        config!.target[0] === "style")) &&
+    !hasSpecialStyleEntry(originalProps?.style);
 
   const holderHook = useState<ControllerHolder>(
     isUnstyled ? UNSTYLED_HOLDER : createController,
@@ -303,10 +307,14 @@ export function useNativeCss(
       // Merged as usual, without any state: there are no computed styles
       return createElement(
         type,
-        getStyledProps(
-          { configs } as ComponentState,
+        getSingleConfigStyledProps(
+          undefined,
+          config!.source,
+          "style",
+          Array.isArray(config!.target),
+          undefined,
+          false,
           originalProps,
-          type === Image ? adaptImageProps : undefined,
         ),
       );
     }

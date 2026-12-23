@@ -8,6 +8,7 @@ import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
 import { vars } from "react-native-css/native";
 
+import { INLINE_RULE_SYMBOL } from "../../native/react/rules";
 import * as useNativeCssModule from "../../native/react/useNativeCss";
 import { stylesFamily } from "../../native/styles";
 
@@ -175,41 +176,68 @@ test("an inline style alone is passed through as it is, without reading any cont
   expect(received[0]).toBe(style);
 });
 
-test("an element can move between an inline style, a className and vars()", () => {
-  registerCSS(`
-    .box { padding: 8px; }
-    .label { color: var(--fg, black); }
-  `);
+test("an element can move between an inline style and a className", () => {
+  registerCSS(`.box { padding: 8px; }`);
+  stylesFamily.clear();
   const ref = createRef<RNView>();
   const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
-  const box = (props: { className?: string; style?: object }) => (
-    <View ref={ref} testID="box" {...props}>
-      <Text testID="label" className="label" />
-    </View>
+  const box = (props: { className?: string; style: object }) => (
+    <View ref={ref} testID="box" {...props} />
   );
-  const styleOf = (id: string): unknown => screen.getByTestId(id).props.style;
+  const style = (): unknown => screen.getByTestId("box").props.style;
 
   try {
     const tree = render(box({ style: { flex: 1 } }));
     const instance = ref.current;
+    expect(style()).toStrictEqual({ flex: 1 });
+    expect(stylesFamily.size()).toBe(0);
 
     tree.rerender(box({ className: "box", style: { flex: 1 } }));
-    expect(styleOf("box")).toStrictEqual([{ padding: 8 }, { flex: 1 }]);
+    expect(style()).toStrictEqual([{ padding: 8 }, { flex: 1 }]);
 
     tree.rerender(box({ style: { flex: 2 } }));
-    expect(styleOf("box")).toStrictEqual({ flex: 2 });
+    expect(style()).toStrictEqual({ flex: 2 });
     expect(ref.current).toBe(instance);
     expect(log).not.toHaveBeenCalled();
-
-    tree.rerender(box({ style: [{ flex: 3 }, vars({ "--fg": "red" })] }));
-    expect(styleOf("box")).toStrictEqual([{ flex: 3 }]);
-    expect(styleOf("label")).toStrictEqual({ color: "red" });
-
-    // Too deeply nested to publish, but still kept off the component
-    tree.rerender(box({ style: [[{ flex: 4 }, vars({ "--fg": "blue" })]] }));
-    expect(styleOf("box")).toStrictEqual([[{ flex: 4 }]]);
-    expect(styleOf("label")).toStrictEqual({ color: "black" });
   } finally {
     log.mockRestore();
   }
+});
+
+const labelled = (style: object) => (
+  <View testID="box" style={style}>
+    <Text testID="label" className="label" />
+  </View>
+);
+
+test.each([
+  ["vars()", vars({ "--fg": "red" }), {}, "red"],
+  ["an inline rule", { [INLINE_RULE_SYMBOL]: "box" }, { padding: 8 }, "black"],
+])(
+  "an element with only an inline style can gain %s",
+  (_, special, boxStyle, labelColor) => {
+    registerCSS(`
+      .box { padding: 8px; }
+      .label { color: var(--fg, black); }
+    `);
+
+    const tree = render(labelled({ flex: 1 }));
+    expect(screen.getByTestId("label")).toHaveStyle({ color: "black" });
+
+    tree.rerender(labelled([{ flex: 1 }, special]));
+    expect(screen.getByTestId("box")).toHaveStyle({ flex: 1, ...boxStyle });
+    expect(screen.getByTestId("label")).toHaveStyle({ color: labelColor });
+  },
+);
+
+test("vars() nested too deeply to publish is still kept off the component", () => {
+  registerCSS(`.label { color: var(--fg, black); }`);
+  stylesFamily.clear();
+
+  render(labelled([[{ flex: 1 }, vars({ "--fg": "blue" })]]));
+
+  expect(screen.getByTestId("box").props.style).toStrictEqual([[{ flex: 1 }]]);
+  expect(screen.getByTestId("label").props.style).toStrictEqual({
+    color: "black",
+  });
 });

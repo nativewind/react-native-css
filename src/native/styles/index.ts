@@ -291,8 +291,9 @@ function applyInteractions(
 // Fast path for single-config components without !important or nativeStyleMapping.
 // Shares target-prop merging with deepMergeConfig via mergeInlineTargetStyle();
 // keep non-target prop copy semantics in sync with mergeDefinedProps().
-function getSingleConfigStyledProps(
-  state: ComponentState,
+export function getSingleConfigStyledProps(
+  // Undefined for an element with only an inline style, which has no state
+  state: ComponentState | undefined,
   source: string,
   target: string,
   isArrayTarget: boolean,
@@ -302,7 +303,7 @@ function getSingleConfigStyledProps(
 ) {
   if (!inline) {
     const result = left ? { ...left } : {};
-    if (state.interactions) {
+    if (state?.interactions) {
       applyInteractions(state, result, inline);
     }
     return result;
@@ -314,7 +315,7 @@ function getSingleConfigStyledProps(
   // Zero-copy fast path for unstyled wrapped components without className/style/interactions
   if (
     !left &&
-    !state.interactions &&
+    !state?.interactions &&
     rawRight === undefined &&
     (!skipSource || !(source in inline))
   ) {
@@ -380,7 +381,7 @@ function getSingleConfigStyledProps(
     }
   }
 
-  if (state.interactions) {
+  if (state?.interactions) {
     applyInteractions(state, result, inline);
   }
 
