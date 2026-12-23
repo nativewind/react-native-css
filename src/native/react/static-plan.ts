@@ -6,7 +6,11 @@ import type {
   StyleRuleSet,
 } from "react-native-css/compiler";
 import { StyleCollection } from "react-native-css/native-internal";
-import { Specificity, specificityCompareFn } from "react-native-css/utilities";
+import {
+  dependsOnDirection,
+  Specificity,
+  specificityCompareFn,
+} from "react-native-css/utilities";
 
 import { testMediaQuery } from "../conditions/media-query";
 import {
@@ -333,11 +337,18 @@ export function getStaticClassPlan(
 
   let hashA = 0;
   let hashB = 0;
+  let writtenEdges = 0;
   for (const rule of rules) {
+    if (rule.s.length > Specificity.EdgeWrites) {
+      writtenEdges |= rule.s[Specificity.EdgeWrites] ?? 0;
+    }
     const h = mix32(hashKeyFamily(rule));
     hashA = (hashA + h) | 0;
     hashB = (hashB + mixHashB(h)) | 0;
   }
+
+  // The element's direction is an inherited variable
+  usesVariables ||= dependsOnDirection(writtenEdges);
 
   let rev = 0;
   let plan: StaticClassPlan | undefined = undefined;

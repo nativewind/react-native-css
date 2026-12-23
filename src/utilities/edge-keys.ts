@@ -25,6 +25,8 @@ const edgeKeys = emptyTable<EdgeKey>();
 const leftIsStartOverrides = emptyTable<readonly string[]>();
 const leftIsEndOverrides = emptyTable<readonly string[]>();
 let nextBit = 1;
+/** The bits of the physical keys on the inline axis. The bit above each stands for its logical keys */
+let physicalInlineBits = 0;
 
 function takeBit(): number {
   const bit = nextBit;
@@ -64,6 +66,21 @@ function addPairs(pairs: readonly Pair[]): number {
   return physicalBit | logicalBit;
 }
 
+/** Pairs whose logical key depends on which way the element reads */
+function addInlinePairs(pairs: readonly Pair[]): number {
+  physicalInlineBits |= nextBit;
+  return addPairs(pairs);
+}
+
+/** Whether one set of written keys has a physical key, and the other the logical kind that may name the same edge */
+export function dependsOnDirection(writes: number, others = writes): boolean {
+  return (
+    ((((writes >>> 1) & others) | ((others >>> 1) & writes)) &
+      physicalInlineBits) !==
+    0
+  );
+}
+
 interface EdgeFamily {
   readonly all: string;
   /** The inline and block axis keys, for a family that has them */
@@ -82,7 +99,7 @@ function addFamily(family: EdgeFamily) {
   const { all, axes, inline, logicalInline, block, logicalBlock } = family;
   const [left, right] = inline;
   const [start, end] = logicalInline;
-  const inlineBits = addPairs([
+  const inlineBits = addInlinePairs([
     [left, start, end],
     [right, end, start],
   ]);
@@ -156,7 +173,7 @@ const corners: readonly Pair[] = [
 addKey(
   "borderRadius",
   0,
-  addPairs(corners),
+  addInlinePairs(corners),
   corners.flatMap(([physical, logical]) => [physical, logical]),
 );
 

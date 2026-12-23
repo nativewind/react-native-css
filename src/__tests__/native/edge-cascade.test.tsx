@@ -1,10 +1,10 @@
 import { I18nManager, StyleSheet } from "react-native";
 
-import { render, screen } from "@testing-library/react-native";
+import { act, render, screen } from "@testing-library/react-native";
 import { compile } from "react-native-css/compiler";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
-import { styled } from "react-native-css/native";
+import { colorScheme, styled } from "react-native-css/native";
 
 type Style = Record<string, unknown>;
 type Value = string | number | undefined;
@@ -511,4 +511,174 @@ test("a rule that stops matching gives the earlier edge back", () => {
   expect(screen.getByTestId(testID).props.style).toStrictEqual({
     paddingLeft: 3,
   });
+});
+
+// start and end follow the element's direction, unless the app is right-to-left and React Native swaps left and right
+describe.each<[string, Direction, "rtl" | "ltr", boolean]>([
+  ["rtl in a left-to-right app", { rtl: false, swap: true }, "rtl", true],
+  ["ltr in a left-to-right app", { rtl: false, swap: true }, "ltr", false],
+  ["ltr in a right-to-left app", { rtl: true, swap: true }, "ltr", false],
+  [
+    "ltr in a right-to-left app that keeps left physical",
+    { rtl: true, swap: false },
+    "ltr",
+    false,
+  ],
+  [
+    "rtl in a right-to-left app that keeps left physical",
+    { rtl: true, swap: false },
+    "rtl",
+    true,
+  ],
+])("an element reading %s", (_, app, value, leftIsEnd) => {
+  // The physical side that is paddingInlineStart, and the one that isn't
+  const [startSide, endSide] = leftIsEnd
+    ? ["Right", "Left"]
+    : ["Left", "Right"];
+
+  test.each(["own", "parent's", "later rule's"])(
+    "with the %s direction class",
+    (source) => {
+      setDirection(app);
+      const padding = `.ps { padding-inline-start: 10px } .start { padding-${startSide.toLowerCase()}: 0 } .end { padding-${endSide.toLowerCase()}: 0 }`;
+      const direction = `.dir { direction: ${value} }`;
+      registerCSS(
+        source === "later rule's"
+          ? `${padding} ${direction}`
+          : `${direction} ${padding}`,
+      );
+
+      const styleFor = (side: "start" | "end") => {
+        const className = `ps ${side}`;
+        const { unmount } = render(
+          source === "parent's" ? (
+            <View className="dir">
+              <View testID={testID} className={className} />
+            </View>
+          ) : (
+            <View testID={testID} className={`dir ${className}`} />
+          ),
+        );
+        const style = StyleSheet.flatten(
+          screen.getByTestId(testID).props.style as Style,
+        ) as Style;
+        unmount();
+        delete style.direction;
+        return style;
+      };
+
+      // Rendered twice, as the second use of a className takes the cached path
+      for (let i = 0; i < 2; i++) {
+        expect(styleFor("start")).toStrictEqual({
+          [`padding${startSide}`]: 0,
+        });
+        expect(styleFor("end")).toStrictEqual({
+          paddingInlineStart: 10,
+          [`padding${endSide}`]: 0,
+        });
+      }
+    },
+  );
+});
+
+test.each([
+  ["a plain", ""],
+  // A press handler keeps the element off the cached className path
+  ["a pressable", ".box:active { opacity: 0.5 }"],
+])("%s element follows a change to its parent's direction", (_, extra) => {
+  registerCSS(`
+    .rtl { direction: rtl }
+    .ps { padding-inline-start: 10px }
+    .pl0 { padding-left: 0 }
+    ${extra}
+  `);
+  const tree = (parent: string) => (
+    <View className={parent}>
+      <View testID={testID} className="box ps pl0" />
+    </View>
+  );
+  const style = () => screen.getByTestId(testID).props.style as unknown;
+
+  const view = render(tree("ltr"));
+  expect(style()).toStrictEqual({ paddingLeft: 0 });
+  view.rerender(tree("rtl"));
+  expect(style()).toStrictEqual({ paddingInlineStart: 10, paddingLeft: 0 });
+  view.rerender(tree("ltr"));
+  expect(style()).toStrictEqual({ paddingLeft: 0 });
+});
+
+test("a direction under a media query is followed as the query changes", () => {
+  registerCSS(`
+    @media (prefers-color-scheme: dark) { .rtl { direction: rtl } }
+    .ps { padding-inline-start: 10px }
+    .pl0 { padding-left: 0 }
+  `);
+  act(() => {
+    colorScheme.set("light");
+  });
+  render(
+    <View className="rtl">
+      <View testID={testID} className="ps pl0" />
+    </View>,
+  );
+  const style = () => screen.getByTestId(testID).props.style as unknown;
+
+  expect(style()).toStrictEqual({ paddingLeft: 0 });
+  act(() => {
+    colorScheme.set("dark");
+  });
+  expect(style()).toStrictEqual({ paddingInlineStart: 10, paddingLeft: 0 });
+  act(() => {
+    colorScheme.set("light");
+  });
+  expect(style()).toStrictEqual({ paddingLeft: 0 });
+});
+
+test("an !important edge follows the direction over a normal one", () => {
+  registerCSS(`
+    .rtl { direction: rtl }
+    .ps { padding-inline-start: 10px }
+    .pl0 { padding-left: 0 !important }
+    .pr0 { padding-right: 0 !important }
+  `);
+  const styleFor = (className: string) => {
+    const { unmount } = render(<View testID={testID} className={className} />);
+    const style = StyleSheet.flatten(
+      screen.getByTestId(testID).props.style as Style,
+    );
+    unmount();
+    return style;
+  };
+
+  expect(styleFor("rtl ps pl0")).toStrictEqual({
+    direction: "rtl",
+    paddingInlineStart: 10,
+    paddingLeft: 0,
+  });
+  expect(styleFor("rtl ps pr0")).toStrictEqual({
+    direction: "rtl",
+    paddingRight: 0,
+  });
+});
+
+test("a side after a shorthand split at runtime follows the direction", () => {
+  registerCSS(
+    `.rtl { direction: rtl }
+     .ltr { direction: ltr }
+     .a { --two: 1px 2px; margin-inline: var(--two); margin-left: 3px }`,
+    { inlineVariables: false },
+  );
+  const tree = (direction: string) => (
+    <View className={direction}>
+      <View testID={testID} className="a" />
+    </View>
+  );
+  render(tree("rtl"));
+  const style = () =>
+    StyleSheet.flatten(screen.getByTestId(testID).props.style as object);
+
+  expect(style()).toStrictEqual({ marginInlineStart: 1, marginLeft: 3 });
+
+  screen.rerender(tree("ltr"));
+  expect(style()).toStrictEqual({ marginInlineEnd: 2, marginLeft: 3 });
 });

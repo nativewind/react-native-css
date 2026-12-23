@@ -9,6 +9,7 @@ import type {
 } from "react-native-css/compiler";
 import {
   boxShorthands,
+  dependsOnDirection,
   removeOverriddenEdges,
   removeSplitSides,
   Specificity as S,
@@ -24,9 +25,15 @@ import {
 import { hasMissingToken, splitBoxShorthand } from "./box-shorthand";
 import { resolveValue, type ResolveValueOptions } from "./resolve";
 
-// Right-to-left, React Native lays left out as start and right as end, unless the app turned that off with I18nManager.swapLeftAndRightInRTL(false)
-function leftMeansEnd(): boolean {
-  return I18nManager.isRTL && I18nManager.doLeftAndRightSwapInRTL === false;
+// What the `direction` property sets, for the element and its descendants
+const elementDirection: StyleDescriptor = [{}, "var", "__rn-css-direction"];
+
+// Right-to-left, React Native lays left out as start and right as end on every element, unless the app turned that off with I18nManager.swapLeftAndRightInRTL(false). Otherwise start and end follow the element's direction
+function leftMeansEnd(get: Getter, options: ResolveValueOptions): boolean {
+  const appIsRTL = I18nManager.isRTL;
+  if (appIsRTL && I18nManager.doLeftAndRightSwapInRTL !== false) return false;
+  const direction: unknown = resolveValue(elementDirection, get, options);
+  return direction === undefined ? appIsRTL : direction === "rtl";
 }
 
 // In a right-to-left app React Native swaps left for start on every element, whatever its own direction. Otherwise
@@ -100,12 +107,21 @@ export function calculateProps(
 
     if (specificity !== undefined && specificity.length > S.EdgeWrites) {
       if ((writtenEdges & specificity[S.EdgeOverrides]!) !== 0) {
-        removeOverriddenEdges(target, rule.d, leftMeansEnd());
+        // Only a physical key against a logical one needs the direction
+        const leftIsEnd =
+          dependsOnDirection(writtenEdges, specificity[S.EdgeWrites]!) &&
+          leftMeansEnd(get, {
+            inlineVariables,
+            inheritedVariables,
+            renderGuards: guards,
+            calculateProps,
+          });
+        removeOverriddenEdges(target, rule.d, leftIsEnd);
         if (isImportant && normal) {
           // The !important style is layered over the normal one, so what it overrides has to go from there too
           const normalTarget = getDeepPath(normal, ruleTarget);
           if (normalTarget) {
-            removeOverriddenEdges(normalTarget, rule.d, leftMeansEnd());
+            removeOverriddenEdges(normalTarget, rule.d, leftIsEnd);
           }
         }
       }
@@ -344,12 +360,19 @@ export function applyDeclarations(
   let startedList: unknown;
   // The sides a split shorthand wrote, which can outrank a later declaration
   let splitSides: Set<string> | undefined;
+  let leftIsEnd: boolean | undefined;
 
   for (const declaration of declarations) {
     target = originalTarget;
 
     if (splitSides !== undefined) {
-      removeSplitSides(target, declaration, leftMeansEnd(), splitSides);
+      leftIsEnd ??= leftMeansEnd(get, {
+        inlineVariables,
+        inheritedVariables,
+        renderGuards: guards,
+        calculateProps,
+      });
+      removeSplitSides(target, declaration, leftIsEnd, splitSides);
     }
 
     if (!Array.isArray(declaration)) {
@@ -441,7 +464,8 @@ export function applyDeclarations(
       } else {
         // Whatever it writes, even nothing, it replaces what these declarations wrote before it
         delete target[prop];
-        removeOverriddenEdges(target, [declaration], leftMeansEnd());
+        // A shorthand sets both start and end, so the direction makes no difference
+        removeOverriddenEdges(target, [declaration], false);
         if (
           !hasMissingToken(declaration[0], value, get, options) &&
           splitBoxShorthand(target, prop, sides, value)

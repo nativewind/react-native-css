@@ -1,7 +1,11 @@
 /* eslint-disable */
 import type { InlineVariable, StyleRule } from "react-native-css/compiler";
 import { StyleCollection } from "react-native-css/native-internal";
-import { Specificity, specificityCompareFn } from "react-native-css/utilities";
+import {
+  dependsOnDirection,
+  Specificity,
+  specificityCompareFn,
+} from "react-native-css/utilities";
 
 import { testRule } from "../conditions";
 import { DEFAULT_CONTAINER_NAME } from "../conditions/container-query";
@@ -216,6 +220,7 @@ export function updateRules(
   const rules = new Set<StyleRule | InlineVariable | VariableContextValue>();
 
   let usesVariables = false;
+  let writtenEdges = 0;
 
   let variables: VariableContextValue | undefined;
   // Each variable the rules set, with the rule its value came from
@@ -394,6 +399,11 @@ export function updateRules(
         rule = getRuleVariation(rule)(config);
       }
 
+      // Most rules set no edge and have a shorter specificity. Hermes is slow to read past the end of an array
+      if (rule.s.length > Specificity.EdgeWrites) {
+        writtenEdges |= rule.s[Specificity.EdgeWrites] ?? 0;
+      }
+
       // Add the rule to the set and update the hash
       rules.add(rule);
     }
@@ -516,7 +526,13 @@ export function updateRules(
     };
   }
 
-  if (usesVariables || variables || inlineVariables.size) {
+  if (
+    usesVariables ||
+    variables ||
+    inlineVariables.size ||
+    // The element's direction is an inherited variable
+    dependsOnDirection(writtenEdges)
+  ) {
     rules.add(inheritedVariables);
 
     if (inlineVariables.size) {
