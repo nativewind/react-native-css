@@ -247,3 +247,112 @@ export function removeOverriddenEdges(
     }
   }
 }
+
+/**
+ * Names React Native also reads for an edge, which only a hand-written style uses, by the key each one is beaten along
+ * with. React Native ranks each at least as high as that key
+ */
+const aliases: Record<string, string> = {
+  paddingStart: "paddingInlineStart",
+  paddingEnd: "paddingInlineEnd",
+  paddingInline: "paddingHorizontal",
+  paddingBlock: "paddingVertical",
+  marginStart: "marginInlineStart",
+  marginEnd: "marginInlineEnd",
+  marginHorizontal: "marginInline",
+  marginVertical: "marginBlock",
+  start: "insetInlineStart",
+  end: "insetInlineEnd",
+  borderBlockColor: "borderColor",
+  borderTopStartRadius: "borderStartStartRadius",
+  borderTopEndRadius: "borderStartEndRadius",
+  borderBottomStartRadius: "borderEndStartRadius",
+  borderBottomEndRadius: "borderEndEndRadius",
+};
+
+/** The override tables with the aliases added */
+function withAliases(overrides: Record<string, readonly string[]>) {
+  // No prototype, as a style can hold any key, such as `toString`
+  const result = Object.create(null) as Record<string, readonly string[]>;
+  for (const [key, overridden] of Object.entries(overrides)) {
+    const beaten = [key, ...overridden];
+    result[key] = [
+      ...overridden,
+      ...Object.keys(aliases).filter((alias) =>
+        beaten.includes(aliases[alias] ?? ""),
+      ),
+    ];
+  }
+  return result;
+}
+
+const leftIsStartBeaten = withAliases(leftIsStartOverrides);
+const leftIsEndBeaten = withAliases(leftIsEndOverrides);
+
+function isPlainObject(value: object) {
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+/**
+ * Whether an !important style overrides a key when left is end. Left is start or end depending on the direction of the
+ * element, so a key can only go if it's overridden both ways: `padding-left` may not be the edge `paddingStart` sets
+ */
+function isBeatenWhenLeftIsEnd(name: string, important: object) {
+  for (const key in important) {
+    if (leftIsEndBeaten[key]?.includes(name)) return true;
+  }
+  return false;
+}
+
+/**
+ * An !important style is layered over the style under it. This returns that style without the keys it overrides but
+ * React Native would rank higher. Only what loses a key is copied: an inline style is the app's object, and an animated
+ * style needs to keep its identity.
+ *
+ * Setting the keys to undefined in the layer above isn't enough. When a component updates, React Native skips a key
+ * that is undefined both before and after, so it would neither clear an inline value nor bring it back
+ */
+export function withoutOverriddenEdges(
+  under: unknown,
+  important: unknown,
+  leftIsAlwaysStart: boolean,
+): unknown {
+  if (typeof under !== "object" || under === null) return under;
+  // A class can also target a prop that isn't a style, such as a colour
+  if (typeof important !== "object" || important === null) return under;
+  if (Array.isArray(under)) {
+    let layers: unknown[] | undefined;
+    for (let index = 0; index < under.length; index++) {
+      const layer: unknown = under[index];
+      const kept = withoutOverriddenEdges(layer, important, leftIsAlwaysStart);
+      if (kept !== layer) (layers ??= [...(under as unknown[])])[index] = kept;
+    }
+    return layers ?? under;
+  }
+  if (!isPlainObject(under)) return under;
+
+  let result: Record<string, unknown> | undefined;
+  for (const key in important) {
+    const names = leftIsStartBeaten[key];
+    if (names === undefined) continue;
+    for (const name of names) {
+      if (
+        name in under &&
+        !(name in important) &&
+        (leftIsAlwaysStart || isBeatenWhenLeftIsEnd(name, important))
+      ) {
+        Reflect.deleteProperty((result ??= { ...under }), name);
+      }
+    }
+  }
+  // It sets both edges, so it's only overridden once both are
+  if (
+    "borderBlockColor" in under &&
+    ("borderTopColor" in important || "borderBlockStartColor" in important) &&
+    ("borderBottomColor" in important || "borderBlockEndColor" in important)
+  ) {
+    Reflect.deleteProperty((result ??= { ...under }), "borderBlockColor");
+  }
+  return result ?? under;
+}
