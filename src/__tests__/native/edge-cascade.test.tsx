@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { I18nManager, StyleSheet } from "react-native";
 
 import { act, render, screen } from "@testing-library/react-native";
@@ -587,24 +588,86 @@ test.each([
   ["a pressable", ".box:active { opacity: 0.5 }"],
 ])("%s element follows a change to its parent's direction", (_, extra) => {
   registerCSS(`
+    .ltr { direction: ltr }
     .rtl { direction: rtl }
     .ps { padding-inline-start: 10px }
     .pl0 { padding-left: 0 }
     ${extra}
   `);
+  let mounts = 0;
+  function Child() {
+    useEffect(() => {
+      mounts++;
+    }, []);
+    return <View testID={testID} className="box ps pl0" />;
+  }
   const tree = (parent: string) => (
     <View className={parent}>
-      <View testID={testID} className="box ps pl0" />
+      <Child />
     </View>
   );
   const style = () => screen.getByTestId(testID).props.style as unknown;
 
+  // The second use of a className takes the cached path
+  render(tree("ltr")).unmount();
+  mounts = 0;
   const view = render(tree("ltr"));
   expect(style()).toStrictEqual({ paddingLeft: 0 });
   view.rerender(tree("rtl"));
   expect(style()).toStrictEqual({ paddingInlineStart: 10, paddingLeft: 0 });
   view.rerender(tree("ltr"));
   expect(style()).toStrictEqual({ paddingLeft: 0 });
+  expect(mounts).toBe(1);
+});
+
+// React Native never gets a style from these, so the views stay in the app's direction
+test.each([":root", "*"])("a direction on %s changes nothing", (selector) => {
+  registerCSS(`
+    ${selector} { direction: rtl }
+    .ps { padding-inline-start: 10px }
+    .pl0 { padding-left: 0 }
+  `);
+  render(<View testID={testID} className="ps pl0" />);
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    paddingLeft: 0,
+  });
+});
+
+test("a corner follows the element's direction", () => {
+  registerCSS(`
+    .rtl { direction: rtl }
+    .ss { border-start-start-radius: 10px }
+    .tl { border-top-left-radius: 0 }
+    .tr { border-top-right-radius: 0 }
+  `);
+  const { rerender } = render(<View testID={testID} className="rtl ss tl" />);
+  const style = () => screen.getByTestId(testID).props.style as unknown;
+  expect(style()).toStrictEqual({
+    direction: "rtl",
+    borderStartStartRadius: 10,
+    borderTopLeftRadius: 0,
+  });
+  rerender(<View testID={testID} className="rtl ss tr" />);
+  expect(style()).toStrictEqual({ direction: "rtl", borderTopRightRadius: 0 });
+});
+
+test("an element only follows the direction if it decides an edge", () => {
+  registerCSS(
+    `.rtl { direction: rtl }
+     .ltr { direction: ltr }
+     .a { --two: 1px 2px; margin-inline: var(--two); color: red }`,
+    { inlineVariables: false },
+  );
+  const tree = (direction: string) => (
+    <View className={direction}>
+      <View testID={testID} className="a" />
+    </View>
+  );
+  render(tree("ltr"));
+  const style = () => screen.getByTestId(testID).props.style as unknown;
+  const before = style();
+  screen.rerender(tree("rtl"));
+  expect(style()).toBe(before);
 });
 
 test("a direction under a media query is followed as the query changes", () => {

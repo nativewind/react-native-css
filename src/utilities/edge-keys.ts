@@ -247,8 +247,8 @@ export const boxShorthands: ReadonlyMap<string, readonly string[]> = new Map([
 export function removeSplitSides(
   target: Record<string, unknown>,
   declaration: StyleDeclaration,
-  leftIsEnd: boolean,
   splitSides: Set<string>,
+  leftIsEnd: () => boolean,
 ) {
   let keys: readonly string[];
   if (!Array.isArray(declaration)) {
@@ -259,9 +259,14 @@ export function removeSplitSides(
     return;
   }
 
-  const overrides = leftIsEnd ? leftIsEndOverrides : leftIsStartOverrides;
+  const isSplit = (key: string) => splitSides.has(key);
   for (const key of keys) {
-    removeKeys(target, overrides[key], splitSides);
+    const start = leftIsStartOverrides[key];
+    const end = leftIsEndOverrides[key];
+    // Asking for the direction makes the element follow it, so only ask when it decides what goes
+    const usesDirection =
+      start !== end && [start, end].some((side) => side?.some(isSplit));
+    removeKeys(target, usesDirection && leftIsEnd() ? end : start, splitSides);
     splitSides.delete(key);
   }
 }

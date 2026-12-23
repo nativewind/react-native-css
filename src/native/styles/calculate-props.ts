@@ -25,14 +25,23 @@ import {
 import { hasMissingToken, splitBoxShorthand } from "./box-shorthand";
 import { resolveValue, type ResolveValueOptions } from "./resolve";
 
-// What the `direction` property sets, for the element and its descendants
-const elementDirection: StyleDescriptor = [{}, "var", "__rn-css-direction"];
+// The variable the `direction` property sets beside the style, for the element and its descendants
+const DIRECTION = "__rn-css-direction";
 
 // Right-to-left, React Native lays left out as start and right as end on every element, unless the app turned that off with I18nManager.swapLeftAndRightInRTL(false). Otherwise start and end follow the element's direction
-function leftMeansEnd(get: Getter, options: ResolveValueOptions): boolean {
+function leftMeansEnd(
+  inlineVariables: InlineVariable,
+  inheritedVariables: VariableContextValue | undefined,
+  guards: RenderGuard[],
+): boolean {
   const appIsRTL = I18nManager.isRTL;
   if (appIsRTL && I18nManager.doLeftAndRightSwapInRTL !== false) return false;
-  const direction: unknown = resolveValue(elementDirection, get, options);
+  // Not read as a var() would be: a direction on :root or * sets the variable, but React Native never gets the style
+  let direction: unknown = inlineVariables[DIRECTION];
+  if (direction === undefined && inheritedVariables) {
+    direction = inheritedVariables[DIRECTION];
+    guards.push(["v", DIRECTION, inheritedVariables[DIRECTION]]);
+  }
   return direction === undefined ? appIsRTL : direction === "rtl";
 }
 
@@ -110,12 +119,7 @@ export function calculateProps(
         // Only a physical key against a logical one needs the direction
         const leftIsEnd =
           dependsOnDirection(writtenEdges, specificity[S.EdgeWrites]!) &&
-          leftMeansEnd(get, {
-            inlineVariables,
-            inheritedVariables,
-            renderGuards: guards,
-            calculateProps,
-          });
+          leftMeansEnd(inlineVariables, inheritedVariables, guards);
         removeOverriddenEdges(target, rule.d, leftIsEnd);
         if (isImportant && normal) {
           // The !important style is layered over the normal one, so what it overrides has to go from there too
@@ -360,19 +364,14 @@ export function applyDeclarations(
   let startedList: unknown;
   // The sides a split shorthand wrote, which can outrank a later declaration
   let splitSides: Set<string> | undefined;
-  let leftIsEnd: boolean | undefined;
 
   for (const declaration of declarations) {
     target = originalTarget;
 
     if (splitSides !== undefined) {
-      leftIsEnd ??= leftMeansEnd(get, {
-        inlineVariables,
-        inheritedVariables,
-        renderGuards: guards,
-        calculateProps,
-      });
-      removeSplitSides(target, declaration, leftIsEnd, splitSides);
+      removeSplitSides(target, declaration, splitSides, () =>
+        leftMeansEnd(inlineVariables, inheritedVariables, guards),
+      );
     }
 
     if (!Array.isArray(declaration)) {
