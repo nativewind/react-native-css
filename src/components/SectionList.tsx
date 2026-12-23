@@ -12,11 +12,11 @@ import {
 
 import { copyComponentProperties } from "./copyComponentProperties";
 
-// The ScrollView inside the list is our wrapper, and resolves className and
-// contentContainerClassName itself
 const mapping: StyledConfiguration<typeof RNSectionList> = {
+  className: "style",
   ListFooterComponentClassName: "ListFooterComponentStyle",
   ListHeaderComponentClassName: "ListHeaderComponentStyle",
+  contentContainerClassName: "contentContainerStyle",
 };
 
 // `react-native-css/components` re-exports this name over react-native's class,
@@ -42,14 +42,13 @@ export const SectionList = copyComponentProperties(RNSectionList, function <
 let virtualizedSectionList: typeof RNSectionList | undefined;
 
 /**
- * Wraps React Native's VirtualizedSectionList, which takes the same props. It's
- * passed in, not imported, as react-native-web doesn't export it and some
- * bundlers reject an import of a missing name.
+ * Wraps React Native's VirtualizedSectionList, which has the same class names to
+ * map. It's passed in, not imported, as react-native-web doesn't export it and
+ * some bundlers reject an import of a missing name.
+ *
+ * @internal
  */
-export function wrapVirtualizedSectionList(
-  type: typeof RNSectionList | undefined,
-) {
-  if (!type) return undefined;
+export function wrapVirtualizedSectionList(type: typeof RNSectionList) {
   return (virtualizedSectionList ??= copyComponentProperties(
     type,
     (props: StyledProps<SectionListProps<unknown>, typeof mapping>) =>

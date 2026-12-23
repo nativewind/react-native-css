@@ -94,9 +94,8 @@ module.exports = {
     return require("./TouchableWithoutFeedback").TouchableWithoutFeedback;
   },
   get VirtualizedSectionList() {
-    return require("./SectionList").wrapVirtualizedSectionList(
-      require("react-native").VirtualizedSectionList,
-    );
+    const type = require("react-native").VirtualizedSectionList;
+    return type && require("./SectionList").wrapVirtualizedSectionList(type);
   },
   get unstable_VirtualView() {
     return require("react-native").unstable_VirtualView;

@@ -165,9 +165,9 @@ test("KeyboardAvoidingView maps content classes through replacement, removal, an
   }
 });
 
-test("SectionList maps its header and footer class names, and leaves the rest to its ScrollView", () => {
+test("SectionList maps its class names", () => {
   registerCSS(
-    `.list { color: red; } .content { padding: 1px; } .header { padding: 2px; } .footer { padding: 3px; }`,
+    `.list { opacity: 0.9; } .content { padding: 1px; } .header { padding: 2px; } .footer { padding: 3px; }`,
   );
   const ref = createRef<RNSectionList>();
 
@@ -186,10 +186,8 @@ test("SectionList maps its header and footer class names, and leaves the rest to
   );
   const list = result.UNSAFE_getByType(RNSectionList);
 
-  expect(list.props.className).toBe("list");
-  expect(list.props.style).toBeUndefined();
-  expect(list.props.contentContainerClassName).toBe("content");
-  expect(list.props.contentContainerStyle).toBeUndefined();
+  expect(list.props.style).toStrictEqual({ opacity: 0.9 });
+  expect(list.props.contentContainerStyle).toStrictEqual({ padding: 1 });
   expect(list.props.ListHeaderComponentStyle).toStrictEqual([
     { padding: 2 },
     { opacity: 0.5 },
@@ -198,8 +196,10 @@ test("SectionList maps its header and footer class names, and leaves the rest to
   expect(typeof ref.current?.scrollToLocation).toBe("function");
 });
 
-test("VirtualizedSectionList maps its header and footer class names", () => {
-  registerCSS(`.header { padding: 2px; } .footer { padding: 3px; }`);
+test("VirtualizedSectionList maps its class names", () => {
+  registerCSS(
+    `.list { opacity: 0.9; } .header { padding: 2px; } .footer { padding: 3px; }`,
+  );
   // The entry apps load, where Jest would pick index.ts. React Native leaves
   // this component out of its types.
   const components = jest.requireActual<{
@@ -224,7 +224,7 @@ test("VirtualizedSectionList maps its header and footer class names", () => {
   );
   const props = result.getByTestId(testID).props as Record<string, unknown>;
 
-  expect(props.className).toBe("list");
+  expect(props.style).toStrictEqual({ opacity: 0.9 });
   expect(props.ListHeaderComponentStyle).toStrictEqual({ padding: 2 });
   expect(props.ListFooterComponentStyle).toStrictEqual({ padding: 3 });
   expect(typeof ref.current?.scrollToLocation).toBe("function");
