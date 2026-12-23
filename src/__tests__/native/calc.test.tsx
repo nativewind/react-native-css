@@ -240,9 +240,10 @@ test.each([
   ["calc(var(--angle) / 0)", undefined],
   // React Native throws on the plain number this gives
   ["calc(var(--angle) / 2deg)", undefined],
-  // React Native has no turn or grad, and the rest isn't used without it
+  // React Native has no turn or grad, so the compiler writes them in degrees
   ["calc(var(--angle) 0.25turn)", undefined],
-  ["calc(var(--angle) + 100grad)", undefined],
+  ["calc(var(--angle) + 100grad)", "96deg"],
+  ["calc(var(--angle) - 0.25turn)", "-84deg"],
   ["calc(var(--small) * 10000)", "5.7296deg"],
   ["calc(var(--small) + 6.1deg)", "6.1006deg"],
   ["calc(var(--decimal))", "6.1deg"],
@@ -372,5 +373,80 @@ test.each([
 
   expect(screen.getByTestId(testID).props.style).toStrictEqual({
     transform: [{ rotate: "12deg" }],
+  });
+});
+
+describe.each([
+  ["inlined variables", undefined],
+  ["kept variables", false],
+] as const)("calc() with times, %s", (_, inlineVariables) => {
+  const variables = `--angle: 6deg; --time: 2s; --second: 1s; --index: 3; --ratio: calc(var(--time) / var(--second))`;
+
+  function renderDeclaration(declaration: string) {
+    registerCSS(`.my-class { ${variables}; ${declaration}; }`, {
+      inlineVariables,
+    });
+    render(<View testID={testID} className="my-class" />);
+    return screen.getByTestId(testID).props.style as
+      | Record<string, unknown>
+      | undefined;
+  }
+
+  test.each([
+    "calc(var(--angle) * calc(var(--time) / var(--second)))",
+    "calc(var(--angle) * var(--ratio))",
+    "calc(var(--angle) * var(--time) / 1s)",
+  ])("times that cancel out beside an angle: %s", (value) => {
+    expect(renderDeclaration(`transform: rotate(${value})`)).toStrictEqual({
+      transform: [{ rotate: "12deg" }],
+    });
+  });
+
+  test.each([
+    "calc(var(--angle) * max(var(--time), 1s))",
+    "calc(var(--angle) * min(var(--time), 1s))",
+    "calc(var(--angle) * clamp(1s, var(--time), 3s))",
+    "calc(var(--angle) * max())",
+  ])("an invalid angle is dropped: %s", (value) => {
+    expect(renderDeclaration(`transform: rotate(${value})`)).toStrictEqual({
+      transform: [],
+    });
+  });
+});
+
+// React Native throws on a plain number in a rotate or a skew
+test.each([
+  "transform: rotate(calc(var(--number) * 1))",
+  "transform: rotate(calc(var(--time) / var(--second)))",
+  "transform: rotateX(calc(var(--time) / var(--second)))",
+  "transform: skewX(calc(var(--number) * 1))",
+  "rotate: calc(var(--number) * 1)",
+])("a plain number is no angle: %s", (declaration) => {
+  for (const inlineVariables of [undefined, false] as const) {
+    registerCSS(
+      `.my-class { --number: 2; --time: 2s; --second: 1s; ${declaration}; }`,
+      { inlineVariables },
+    );
+
+    render(<View testID={testID} className="my-class" />);
+
+    const style = screen.getByTestId(testID).props.style as
+      | Record<string, unknown>
+      | undefined;
+    expect(style?.transform ?? []).toStrictEqual([]);
+    screen.unmount();
+  }
+});
+
+// There is no inset outside a SafeAreaProvider
+test("max() skips a safe area inset that isn't there", () => {
+  registerCSS(
+    `.my-class { padding-bottom: max(env(safe-area-inset-bottom), 16px); }`,
+  );
+
+  render(<View testID={testID} className="my-class" />);
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    paddingBottom: 16,
   });
 });

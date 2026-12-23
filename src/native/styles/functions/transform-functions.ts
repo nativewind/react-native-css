@@ -22,7 +22,10 @@ export const rotate: StyleFunctionResolver = (resolveValue, descriptor) => {
   const operands = resolveOperands(resolveValue, descriptor[2]);
   const angle = operands[0];
 
-  return operands.length === 1 && isTransformComponent(angle)
+  // React Native throws on a plain number
+  return operands.length === 1 &&
+    typeof angle === "string" &&
+    isTransformComponent(angle)
     ? { rotate: angle }
     : null;
 };

@@ -492,6 +492,7 @@ test("a transform value the compiler cannot convert is ignored, with a warning",
         [
           {
             d: [
+              [[{}, "rotateZ", "0.9deg"], "rotate"],
               [
                 [
                   [{}, "scaleX", 2],
@@ -511,7 +512,6 @@ test("a transform value the compiler cannot convert is ignored, with a warning",
     values: {
       transform: ["1cap"],
       translate: ["calc()"],
-      rotate: ["1 grad"],
     },
   });
 });

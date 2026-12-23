@@ -36,6 +36,8 @@ function compare(
     }
   }
 
+  if (!numbers.length) return;
+
   const result = pick(numbers);
   return isLength && result !== undefined ? `${result}px` : result;
 }

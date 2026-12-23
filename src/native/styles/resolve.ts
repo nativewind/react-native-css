@@ -14,7 +14,7 @@ import {
 import type { RenderGuard } from "../conditions/guards";
 import { type Getter, type VariableContextValue } from "../reactivity";
 import type { calculateProps } from "./calculate-props";
-import { transformKeys } from "./defaults";
+import { angleKeys, transformKeys } from "./defaults";
 import * as functions from "./functions";
 import { gradient } from "./functions/gradient";
 import { lineHeight } from "./line-height";
@@ -326,7 +326,10 @@ export function resolveValue(
                   ? isTranslateComponent(resolved)
                   : isTransformComponent(resolved))
               ? null
-              : resolved;
+              : // React Native throws on a plain number for an angle
+                typeof resolved === "number" && angleKeys.has(name)
+                ? null
+                : resolved;
 
         return component === undefined || component === null
           ? null
