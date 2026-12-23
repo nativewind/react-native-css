@@ -476,14 +476,13 @@ export function useNativeCss(
     // Publish a new props snapshot even when this component's own rules did not
     // change. Descendants can depend on an ancestor attribute through a group.
     const weakKey = state.ruleEffect;
-    const containers = Object.fromEntries(
-      Object.entries(state.containers).map(([name, container]) => [
-        name,
-        container.key === weakKey
-          ? { key: container.key, props: originalProps }
-          : (inheritedContainers[name] ?? container),
-      ]),
-    );
+    // state.containers can hold names inherited when it was derived, so take only our own from it
+    const containers = { ...inheritedContainers };
+    for (const name in state.containers) {
+      if (state.containers[name]!.key === weakKey) {
+        containers[name] = { key: weakKey, props: originalProps };
+      }
+    }
     props = {
       value: containers,
       children: createElement(type, props),
