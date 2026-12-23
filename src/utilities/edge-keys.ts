@@ -247,3 +247,53 @@ export function removeOverriddenEdges(
     }
   }
 }
+
+/**
+ * Names React Native also reads for an edge, which only a hand-written style uses, by the key each one is beaten along
+ * with. React Native ranks each at least as high as that key
+ */
+const aliases: Record<string, string> = {
+  paddingStart: "paddingInlineStart",
+  paddingEnd: "paddingInlineEnd",
+  paddingInline: "paddingHorizontal",
+  paddingBlock: "paddingVertical",
+  marginStart: "marginInlineStart",
+  marginEnd: "marginInlineEnd",
+  marginHorizontal: "marginInline",
+  marginVertical: "marginBlock",
+  start: "insetInlineStart",
+  end: "insetInlineEnd",
+  borderHorizontalWidth: "borderWidth",
+  borderVerticalWidth: "borderWidth",
+  borderBlockColor: "borderColor",
+  borderTopStartRadius: "borderStartStartRadius",
+  borderTopEndRadius: "borderStartEndRadius",
+  borderBottomStartRadius: "borderEndStartRadius",
+  borderBottomEndRadius: "borderEndEndRadius",
+};
+
+/**
+ * An !important style is layered over an inline style, which can't be edited: it's the app's object. So this returns the
+ * !important style with each inline key it overrides, but React Native would rank higher, set to undefined
+ */
+export function unsetOverriddenEdges(
+  inline: object,
+  important: Record<string, unknown>,
+  leftIsEnd: boolean,
+) {
+  const overrides = leftIsEnd ? leftIsEndOverrides : leftIsStartOverrides;
+  const beaten: Record<string, true> = {};
+  for (const key in important) {
+    beaten[key] = true;
+    for (const overridden of overrides[key] ?? []) beaten[overridden] = true;
+  }
+
+  let result = important;
+  for (const key in inline) {
+    if (!(key in important) && beaten[aliases[key] ?? key]) {
+      if (result === important) result = { ...important };
+      result[key] = undefined;
+    }
+  }
+  return result;
+}

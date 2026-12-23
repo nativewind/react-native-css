@@ -1,6 +1,11 @@
 /* eslint-disable */
+import { StyleSheet } from "react-native";
+
 import type { InlineVariable, StyleRule } from "react-native-css/compiler";
-import { specificityCompareFn } from "react-native-css/utilities";
+import {
+  specificityCompareFn,
+  unsetOverriddenEdges,
+} from "react-native-css/utilities";
 
 import { getInteractionHandler } from "../react/interaction";
 import {
@@ -20,7 +25,7 @@ import {
   type Effect,
   type VariableContextValue,
 } from "../reactivity";
-import { calculateProps } from "./calculate-props";
+import { calculateProps, leftMeansEnd } from "./calculate-props";
 
 /**
  * Checks if the left style object has any properties that are not present in the right style object.
@@ -571,6 +576,21 @@ function composeStyleCallback(left: unknown, right: unknown): StyleCallback {
   ];
 }
 
+// The !important style to layer over `under`. React Native would let a narrower key in `under` beat it, so those are unset
+function overEdges(under: unknown, important: any): unknown {
+  const style = StyleSheet.flatten(under as object);
+  return style
+    ? unsetOverriddenEdges(style, important, leftMeansEnd())
+    : important;
+}
+
+// A callback's keys are only known once Pressable has called it
+function layerImportant(under: unknown, important: unknown): unknown {
+  return isStyleCallback(under)
+    ? (state: unknown) => layerImportant(under(state), important)
+    : [under, overEdges(under, important)];
+}
+
 // Shared inline target-prop merge used by both getSingleConfigStyledProps() and deepMergeConfig().
 function mergeInlineTargetStyle(
   leftHasTarget: boolean,
@@ -635,8 +655,8 @@ function deepMergeConfig(
       } else if (!rightIsInline && right?.style) {
         // Merging non-inline styles (e.g., important styles)
         if (left?.style) {
-          if (isStyleCallback(left.style) || isStyleCallback(right.style)) {
-            result.style = composeStyleCallback(left.style, right.style);
+          if (isStyleCallback(left.style)) {
+            result.style = layerImportant(left.style, right.style);
           } else if (
             typeof left.style === "object" &&
             !Array.isArray(left.style) &&
@@ -647,9 +667,10 @@ function deepMergeConfig(
             result.style = right.style;
           } else {
             // Layered rather than flattened: a copy would merge an inline animated style's handle into a plain object
+            const important = overEdges(left.style, right.style);
             result.style = Array.isArray(left.style)
-              ? [...left.style, right.style]
-              : [left.style, right.style];
+              ? [...left.style, important]
+              : [left.style, important];
           }
         }
       }
@@ -717,12 +738,7 @@ function deepMergeConfig(
       right[finalKey] !== undefined
     ) {
       // An !important value layers over the class's and the inline value rather than replacing both
-      const leftValue = left[finalKey];
-      const rightValue = right[finalKey];
-      result[finalKey] =
-        isStyleCallback(leftValue) || isStyleCallback(rightValue)
-          ? composeStyleCallback(leftValue, rightValue)
-          : [leftValue, rightValue];
+      result[finalKey] = layerImportant(left[finalKey], right[finalKey]);
     }
 
     return result;
@@ -762,10 +778,7 @@ function deepMergeConfig(
     }
   } else if (rawRight !== undefined) {
     if (leftHasTarget) {
-      result[target] =
-        isStyleCallback(left![target]) || isStyleCallback(rawRight)
-          ? composeStyleCallback(left![target], rawRight)
-          : [left![target], rawRight];
+      result[target] = layerImportant(left![target], rawRight);
     } else {
       result[target] = rawRight;
     }
