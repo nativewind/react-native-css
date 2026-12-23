@@ -10,7 +10,12 @@ import {
 } from "react";
 import { Text } from "react-native";
 
-import { act, render, renderAsync } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  renderAsync,
+} from "@testing-library/react-native";
 import { styled } from "react-native-css";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
@@ -983,6 +988,92 @@ test.each([
     } finally {
       await screen.unmountAsync();
       setViewport(originalWidth, originalHeight);
+    }
+  },
+);
+
+// The guards miss both changes, so only the contexts' identity shows them
+test.each([
+  [
+    "variables",
+    `.retry-before { --outer: red; }
+     .retry-after { --outer: green; }
+     .retry-outer { color: var(--outer); }`,
+    { color: "green", zIndex: 2 },
+  ],
+  [
+    "containers",
+    `.retry-old, .retry-new { container-name: middle; }
+     .retry-before { container-name: first; }
+     .retry-after { container-name: first second; }
+     @container second (min-width: 0px) { .retry-outer { color: green; } }`,
+    { color: "#008000", zIndex: 2 },
+  ],
+])(
+  "a render React retries after inherited %s change does not reuse the discarded attempt",
+  async (_context, css, expected) => {
+    registerCSS(`
+      .retry-old { --own: 1; }
+      .retry-new { --own: 2; }
+      .retry-outer { z-index: var(--own); }
+      ${css}
+    `);
+    let change!: (changed: boolean) => void;
+    let changeOuter!: (changed: boolean) => void;
+    let resolve!: () => void;
+    const pending = new Promise<void>((done) => {
+      resolve = done;
+    });
+    function Gate({ suspended }: { suspended: boolean }) {
+      if (suspended) use(pending);
+      return null;
+    }
+    function Sample() {
+      const [changed, setChanged] = useState(false);
+      const [outerChanged, setOuterChanged] = useState(false);
+      change = setChanged;
+      changeOuter = setOuterChanged;
+      return (
+        <View
+          testID="outer"
+          className={outerChanged ? "retry-after" : "retry-before"}
+        >
+          <Suspense fallback={null}>
+            <View className={changed ? "retry-new" : "retry-old"}>
+              <View testID="inner" className="retry-outer" />
+              <Gate suspended={changed} />
+            </View>
+          </Suspense>
+        </View>
+      );
+    }
+    const screen = await renderAsync(<Sample />);
+    const step = (run: () => void) =>
+      act(() => {
+        run();
+        return Promise.resolve();
+      });
+    try {
+      fireEvent(screen.getByTestId("outer"), "layout", {
+        nativeEvent: { layout: { width: 100, height: 100 } },
+      });
+      await step(() => {
+        startTransition(() => {
+          change(true);
+        });
+      });
+      await step(() => {
+        startTransition(() => {
+          changeOuter(true);
+        });
+      });
+      await step(resolve);
+      fireEvent(screen.getByTestId("outer"), "layout", {
+        nativeEvent: { layout: { width: 100, height: 100 } },
+      });
+      expect(screen.getByTestId("inner").props.style).toStrictEqual(expected);
+    } finally {
+      await screen.unmountAsync();
     }
   },
 );
