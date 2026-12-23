@@ -3068,6 +3068,9 @@ export function parseColorMix(
   ];
 }
 
+/** The properties that take an angle */
+const angleProperties = new Set(["filter", "rotate", "transform"]);
+
 export function parseCalcArguments(
   [...args]: TokenOrValue[],
   builder: StylesheetBuilder,
@@ -3096,7 +3099,12 @@ export function parseCalcArguments(
       case "length": {
         const value = parseLength(arg.value, builder);
         if (value !== undefined) {
-          parsed.push(value);
+          // Beside an angle a length is invalid, which the runtime can only tell while it has its unit
+          parsed.push(
+            typeof value === "number" && angleProperties.has(property)
+              ? `${value}px`
+              : value,
+          );
         }
         break;
       }

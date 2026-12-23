@@ -24,7 +24,7 @@ import {
   isTransformComponent,
   isTranslateComponent,
 } from "./transform-component";
-import { em, isCssTime, rem, TimeSymbol, vh, vw } from "./units";
+import { em, isCssTime, readDimension, rem, TimeSymbol, vh, vw } from "./units";
 import { varResolver } from "./variables";
 
 export type SimpleResolveValue = (
@@ -122,7 +122,7 @@ export function resolveValue(
         return null;
       } else if (value.endsWith("px")) {
         // Inline vars() might set a value with a px suffix
-        return parseFloat(value.slice(0, -2));
+        return readDimension(parseFloat(value));
       } else {
         return value;
       }
@@ -143,6 +143,7 @@ export function resolveValue(
           const ms = value[2];
           if (typeof ms !== "number") return;
           if (timeMode === 0) {
+            readDimension(ms);
             return castToArray ? [ms] : ms;
           }
           if (timeMode === 2) {

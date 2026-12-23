@@ -1,6 +1,19 @@
 import { vh as vhObs, vw as vwObs, type Getter } from "../reactivity";
 import type { StyleFunctionResolver } from "./resolve";
 
+/** How many lengths and times have resolved to a plain number, so calc() can tell whether an operand was one */
+export let dimensionReads = 0;
+
+export function readDimension(value: number): number {
+  dimensionReads++;
+  return value;
+}
+
+/** Forgets the reads since `count`, for a value worked out on the way that isn't part of the result */
+export function restoreDimensionReads(count: number) {
+  dimensionReads = count;
+}
+
 export const em: StyleFunctionResolver = (resolve, func) => {
   const value = func[2];
 
@@ -18,7 +31,7 @@ export const em: StyleFunctionResolver = (resolve, func) => {
     return;
   }
 
-  return round(value * emValue);
+  return readDimension(round(value * emValue));
 };
 
 // A viewport length is a percentage of the window's width or height (css-values-4 §6.1.2)
@@ -37,7 +50,7 @@ export const vw: StyleFunctionResolver = (_, func, get) => {
     return;
   }
 
-  return round(viewportLength("vw", value, get));
+  return readDimension(round(viewportLength("vw", value, get)));
 };
 
 export const vh: StyleFunctionResolver = (_, func, get) => {
@@ -47,7 +60,7 @@ export const vh: StyleFunctionResolver = (_, func, get) => {
     return;
   }
 
-  return round(viewportLength("vh", value, get));
+  return readDimension(round(viewportLength("vh", value, get)));
 };
 
 export const rem: StyleFunctionResolver = (resolve, func) => {
@@ -60,7 +73,7 @@ export const rem: StyleFunctionResolver = (resolve, func) => {
   const remValue = resolve([{}, "var", ["__rn-css-rem", 14]]);
 
   if (typeof remValue === "number") {
-    return round(value * remValue);
+    return readDimension(round(value * remValue));
   }
 
   return;

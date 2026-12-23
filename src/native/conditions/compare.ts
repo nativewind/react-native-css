@@ -8,7 +8,11 @@ import type {
 
 import type { Getter } from "../reactivity";
 import { resolveValue } from "../styles/resolve";
-import { viewportLength } from "../styles/units";
+import {
+  dimensionReads,
+  restoreDimensionReads,
+  viewportLength,
+} from "../styles/units";
 import { and, negate, or } from "./kleene";
 
 export type MediaInterval = Extract<
@@ -210,7 +214,9 @@ function resolveMediaLength(
       return value * 14;
     }
     return withInitialMediaRem(() => {
+      const readsBefore = dimensionReads;
       const resolved: unknown = resolveValue(descriptor, get, {});
+      restoreDimensionReads(readsBefore);
       return typeof resolved === "number" ? resolved : undefined;
     });
   }

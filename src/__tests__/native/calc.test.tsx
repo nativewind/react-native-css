@@ -284,3 +284,51 @@ test.each([
 
   expect(screen.getByTestId(testID).props.style ?? {}).toStrictEqual(style);
 });
+
+// CSS multiplies and divides an angle only by a number. A length or a time is one too by the time calc() reads it
+test.each([
+  ["rotate(calc(var(--angle) * 2px))", []],
+  ["rotate(calc(var(--angle) / 2px))", []],
+  ["rotate(calc(var(--angle) * 1vw))", []],
+  ["rotate(calc(var(--angle) * var(--time)))", []],
+  // The second read of a variable is cached
+  [
+    "rotate(calc(var(--angle) * var(--time))) skewX(calc(var(--angle) * var(--time)))",
+    [],
+  ],
+  [
+    "translateX(calc(var(--length) + 2px)) rotate(calc(var(--angle) * var(--number)))",
+    [{ translateX: 6 }, { rotate: "12deg" }],
+  ],
+])("an angle and another unit: %s", (value, transform) => {
+  registerCSS(
+    `.my-class {
+        --angle: 6deg;
+        --time: 2s;
+        --length: 4px;
+        --number: 2;
+        transform: ${value};
+      }`,
+    { inlineVariables: false },
+  );
+
+  render(<View testID={testID} className="my-class" />);
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({ transform });
+});
+
+test("an angle times a number that depends on a media query in rem", () => {
+  registerCSS(
+    `:root { font-size: 16px; --number: 1 }
+     @media (width >= 500px) { :root { font-size: 18px } }
+     @media (width >= 20rem) { :root { --number: 2 } }
+     .my-class { --angle: 6deg; transform: rotate(calc(var(--angle) * var(--number))) }`,
+    { inlineVariables: false },
+  );
+
+  render(<View testID={testID} className="my-class" />);
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    transform: [{ rotate: "12deg" }],
+  });
+});

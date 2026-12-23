@@ -1,5 +1,5 @@
 import type { StyleFunctionResolver } from "../resolve";
-import { isCssTime, TimeSymbol } from "../units";
+import { dimensionReads, isCssTime, TimeSymbol } from "../units";
 
 interface Value {
   value: number;
@@ -14,6 +14,7 @@ interface Value {
 const precedence: Record<string, number> = { "+": 1, "-": 1, "*": 2, "/": 2 };
 
 export const calc: StyleFunctionResolver = (resolveValue, func) => {
+  const readsBefore = dimensionReads;
   const tokens = resolveValue(func[2]);
 
   if (!Array.isArray(tokens)) {
@@ -61,6 +62,8 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
       } else {
         const degrees = toDegrees(t);
         if (degrees === undefined) return undefined; // invalid token
+        // A length or a time is a plain number by now, and neither combines with an <angle>
+        if (dimensionReads !== readsBefore) return undefined;
         output.push({ value: degrees, isPercent: false, unit: "deg" });
       }
     } else if (isCssTime(t)) {
