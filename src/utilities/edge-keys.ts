@@ -1,0 +1,249 @@
+import type { StyleDeclaration, StyleRule } from "../compiler/compiler.types";
+import { Specificity } from "./specificity";
+
+/**
+ * React Native ranks the style keys that set the same edge by how specific they are, not by which was written last:
+ * `paddingLeft` beats a later `paddingHorizontal`. CSS lets the later declaration win, so a rule removes the keys it
+ * overrides from the rules before it.
+ *
+ * The compiler stores on each rule which kinds of key it writes and which kinds it overrides, so the runtime tests two
+ * integers per rule and looks up keys only when an earlier rule wrote one this rule overrides.
+ */
+
+interface EdgeKey {
+  readonly writes: number;
+  readonly overrides: number;
+}
+
+const edgeKeys: Record<string, EdgeKey> = {};
+/** The keys each key replaces, with a table for each of what left can mean. See leftMeansEnd in calculate-props.ts */
+const leftIsStartOverrides: Record<string, readonly string[]> = {};
+const leftIsEndOverrides: Record<string, readonly string[]> = {};
+let nextBit = 1;
+
+function takeBit(): number {
+  const bit = nextBit;
+  nextBit <<= 1;
+  return bit;
+}
+
+function addKey(
+  key: string,
+  writes: number,
+  overrides: number,
+  leftIsStart: readonly string[],
+  leftIsEnd = leftIsStart,
+) {
+  edgeKeys[key] = { writes, overrides };
+  leftIsStartOverrides[key] = leftIsStart;
+  leftIsEndOverrides[key] = leftIsEnd;
+}
+
+/** A physical key, and the logical key for the same edge when left is start and when left is end */
+type Pair = readonly [physical: string, leftIsStart: string, leftIsEnd: string];
+
+/** Each key of a pair replaces the other. Returns the bits that stand for all of them */
+function addPairs(pairs: readonly Pair[]): number {
+  const physicalBit = takeBit();
+  const logicalBit = takeBit();
+  for (const [physical, logical, flipped] of pairs) {
+    addKey(physical, physicalBit, logicalBit, [logical], [flipped]);
+    addKey(
+      logical,
+      logicalBit,
+      physicalBit,
+      [physical],
+      pairs.filter((pair) => pair[2] === logical).map((pair) => pair[0]),
+    );
+  }
+  return physicalBit | logicalBit;
+}
+
+interface EdgeFamily {
+  readonly all: string;
+  /** The inline and block axis keys, for a family that has them */
+  readonly axes?: readonly [string, string];
+  /** left, right */
+  readonly inline: readonly [string, string];
+  /** start, end */
+  readonly logicalInline: readonly [string, string];
+  /** top, bottom */
+  readonly block: readonly [string, string];
+  /** block start, block end */
+  readonly logicalBlock: readonly [string, string];
+}
+
+function addFamily(family: EdgeFamily) {
+  const { all, axes, inline, logicalInline, block, logicalBlock } = family;
+  const [left, right] = inline;
+  const [start, end] = logicalInline;
+  const inlineBits = addPairs([
+    [left, start, end],
+    [right, end, start],
+  ]);
+  const blockBits = addPairs([
+    [block[0], logicalBlock[0], logicalBlock[0]],
+    [block[1], logicalBlock[1], logicalBlock[1]],
+  ]);
+  const inlineKeys = [...inline, ...logicalInline];
+  const blockKeys = [...block, ...logicalBlock];
+
+  let axisBit = 0;
+  if (axes) {
+    axisBit = takeBit();
+    addKey(axes[0], axisBit, inlineBits, inlineKeys);
+    addKey(axes[1], axisBit, blockBits, blockKeys);
+  }
+
+  addKey(all, 0, axisBit | inlineBits | blockBits, [
+    ...(axes ?? []),
+    ...inlineKeys,
+    ...blockKeys,
+  ]);
+}
+
+// Only the keys the compiler emits: `padding-inline` becomes paddingHorizontal, `margin-inline` stays marginInline
+addFamily({
+  all: "padding",
+  axes: ["paddingHorizontal", "paddingVertical"],
+  inline: ["paddingLeft", "paddingRight"],
+  logicalInline: ["paddingInlineStart", "paddingInlineEnd"],
+  block: ["paddingTop", "paddingBottom"],
+  logicalBlock: ["paddingBlockStart", "paddingBlockEnd"],
+});
+addFamily({
+  all: "margin",
+  axes: ["marginInline", "marginBlock"],
+  inline: ["marginLeft", "marginRight"],
+  logicalInline: ["marginInlineStart", "marginInlineEnd"],
+  block: ["marginTop", "marginBottom"],
+  logicalBlock: ["marginBlockStart", "marginBlockEnd"],
+});
+addFamily({
+  all: "inset",
+  axes: ["insetInline", "insetBlock"],
+  inline: ["left", "right"],
+  logicalInline: ["insetInlineStart", "insetInlineEnd"],
+  block: ["top", "bottom"],
+  logicalBlock: ["insetBlockStart", "insetBlockEnd"],
+});
+addFamily({
+  all: "borderWidth",
+  inline: ["borderLeftWidth", "borderRightWidth"],
+  logicalInline: ["borderStartWidth", "borderEndWidth"],
+  block: ["borderTopWidth", "borderBottomWidth"],
+  logicalBlock: ["borderBlockStartWidth", "borderBlockEndWidth"],
+});
+addFamily({
+  all: "borderColor",
+  inline: ["borderLeftColor", "borderRightColor"],
+  logicalInline: ["borderStartColor", "borderEndColor"],
+  block: ["borderTopColor", "borderBottomColor"],
+  logicalBlock: ["borderBlockStartColor", "borderBlockEndColor"],
+});
+
+const corners: readonly Pair[] = [
+  ["borderTopLeftRadius", "borderStartStartRadius", "borderStartEndRadius"],
+  ["borderTopRightRadius", "borderStartEndRadius", "borderStartStartRadius"],
+  ["borderBottomLeftRadius", "borderEndStartRadius", "borderEndEndRadius"],
+  ["borderBottomRightRadius", "borderEndEndRadius", "borderEndStartRadius"],
+];
+addKey(
+  "borderRadius",
+  0,
+  addPairs(corners),
+  corners.flatMap(([physical, logical]) => [physical, logical]),
+);
+
+const gapBit = takeBit();
+addKey("rowGap", gapBit, 0, []);
+addKey("columnGap", gapBit, 0, []);
+addKey("gap", 0, gapBit, ["rowGap", "columnGap"]);
+
+/** The style keys a shorthand that expands at runtime writes, where they are not its own name */
+const runtimeShorthands: Record<string, readonly string[]> = {
+  border: ["borderWidth", "borderColor"],
+  borderInline: [
+    "borderStartWidth",
+    "borderEndWidth",
+    "borderStartColor",
+    "borderEndColor",
+  ],
+  borderInlineStart: ["borderStartWidth", "borderStartColor"],
+  borderInlineEnd: ["borderEndWidth", "borderEndColor"],
+  borderInlineWidth: ["borderStartWidth", "borderEndWidth"],
+  borderBlock: [
+    "borderTopWidth",
+    "borderBottomWidth",
+    "borderTopColor",
+    "borderBottomColor",
+  ],
+  borderBlockStart: ["borderTopWidth", "borderBlockStartColor"],
+  borderBlockEnd: ["borderBottomWidth", "borderBlockEndColor"],
+  borderBlockWidth: ["borderTopWidth", "borderBottomWidth"],
+};
+
+/** Records on a rule which kinds of edge key its declarations write and override. A rule that sets no edge keeps its short specificity */
+export function markEdges(rule: StyleRule) {
+  let writes = 0;
+  let overrides = 0;
+  for (const declaration of rule.d ?? []) {
+    let keys: readonly string[];
+    if (!Array.isArray(declaration)) {
+      keys = Object.keys(declaration);
+    } else if (typeof declaration[1] === "string") {
+      keys = runtimeShorthands[declaration[1]] ?? [declaration[1]];
+    } else {
+      continue;
+    }
+    for (const key of keys) {
+      const edge = edgeKeys[key];
+      if (edge) {
+        writes |= edge.writes;
+        overrides |= edge.overrides;
+      }
+    }
+  }
+
+  // A light-dark() half is cloned from a marked rule and given declarations of its own
+  if (rule.s.length > Specificity.EdgeWrites) {
+    rule.s.length = Specificity.EdgeWrites;
+  }
+  if (writes || overrides) {
+    for (let slot = 0; slot < Specificity.EdgeWrites; slot++) {
+      rule.s[slot] ??= 0;
+    }
+    rule.s.push(writes, overrides);
+  }
+}
+
+function removeKeys(
+  target: Record<string, unknown>,
+  keys: readonly string[] | undefined,
+) {
+  if (keys === undefined) return;
+  for (const key of keys) {
+    if (key in target) Reflect.deleteProperty(target, key);
+  }
+}
+
+/** Removes the keys a rule's declarations override from the style the rules before it wrote */
+export function removeOverriddenEdges(
+  target: Record<string, unknown>,
+  declarations: readonly StyleDeclaration[],
+  leftIsEnd: boolean,
+) {
+  const overrides = leftIsEnd ? leftIsEndOverrides : leftIsStartOverrides;
+  for (const declaration of declarations) {
+    if (!Array.isArray(declaration)) {
+      for (const key in declaration) removeKeys(target, overrides[key]);
+    } else if (typeof declaration[1] === "string") {
+      const expanded = runtimeShorthands[declaration[1]];
+      if (expanded === undefined) {
+        removeKeys(target, overrides[declaration[1]]);
+      } else {
+        for (const key of expanded) removeKeys(target, overrides[key]);
+      }
+    }
+  }
+}

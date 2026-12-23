@@ -532,7 +532,7 @@ test("simplifies rem", () => {
                 borderWidth: 142,
               },
             ],
-            s: [1, 1],
+            s: [1, 1, 0, 0, 0, 0, expect.any(Number)] as number[],
           },
         ],
       ],
