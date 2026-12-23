@@ -41,7 +41,7 @@ test.each(consumers)(
 // value, `CanvasText` — black in a light scheme and white in a dark one.
 describe.each([
   ["light", "#000000"],
-  ["dark", "#FFFFFF"],
+  ["dark", "#ffffff"],
 ] as const)("in a %s scheme", (scheme, seed) => {
   test.each(consumers)(
     `%s with no color above it paints ${seed}`,
@@ -77,19 +77,31 @@ test("no scheme preference takes the light seed", () => {
   });
 });
 
-test("the seed follows a scheme change on a mounted element", () => {
+test("the seed follows scheme changes on mounted elements", () => {
   colorScheme.set("light");
   registerCSS(`.c { color: currentcolor; }`);
-  render(<View testID={testID} className="c" />);
-  const element = screen.getByTestId(testID);
-
-  expect(element.props.style).toStrictEqual({ color: "#000000" });
+  // The second use of a className takes the cached plan
+  render(
+    <>
+      <View testID="first" className="c" />
+      <View testID="second" className="c" />
+    </>,
+  );
+  const colors = () =>
+    ["first", "second"].map(
+      (id): unknown => screen.getByTestId(id).props.style.color,
+    );
+  expect(colors()).toStrictEqual(["#000000", "#000000"]);
 
   act(() => {
     colorScheme.set("dark");
   });
+  expect(colors()).toStrictEqual(["#ffffff", "#ffffff"]);
 
-  expect(element.props.style).toStrictEqual({ color: "#FFFFFF" });
+  act(() => {
+    colorScheme.set("light");
+  });
+  expect(colors()).toStrictEqual(["#000000", "#000000"]);
 });
 
 test("an ancestor's color overrides the seed", () => {
@@ -156,31 +168,25 @@ test("a :root color set only in one scheme leaves the seed in the other", () => 
   expect(element.props.style).toStrictEqual({ color: "#eee" });
 });
 
-test("a :root color set only on Android leaves the seed on iOS", () => {
-  colorScheme.set("light");
-  registerCSS(`
-    @media android {
-      :root { color: platformColor("?attr/textColorPrimary"); }
-    }
-    .c { color: currentcolor; }
-  `);
-  const os = jest.replaceProperty(Platform, "OS", "ios");
-  const { unmount } = render(<View testID={testID} className="c" />);
-  expect(screen.getByTestId(testID).props.style).toStrictEqual({
-    color: "#000000",
+describe("a :root color set only on Android", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
-  unmount();
 
-  os.replaceValue("android");
-  registerCSS(`
-    @media android {
-      :root { color: platformColor("?attr/textColorPrimary"); }
-    }
-    .c { color: currentcolor; }
-  `);
-  render(<View testID={testID} className="c" />);
-  expect(screen.getByTestId(testID).props.style).toStrictEqual({
-    color: { semantic: ["?attr/textColorPrimary"] },
+  test.each([
+    ["ios", "#000000"],
+    ["android", { semantic: ["?attr/textColorPrimary"] }],
+  ] as const)("on %s", (os, color) => {
+    jest.replaceProperty(Platform, "OS", os);
+    colorScheme.set("light");
+    registerCSS(`
+      @media android {
+        :root { color: platformColor("?attr/textColorPrimary"); }
+      }
+      .c { color: currentcolor; }
+    `);
+    render(<View testID={testID} className="c" />);
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({ color });
   });
-  os.restore();
 });

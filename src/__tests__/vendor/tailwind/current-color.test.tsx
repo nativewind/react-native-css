@@ -20,7 +20,7 @@ const utilities: [className: string, prop: (string | number)[]][] = [
 
 describe.each([
   ["light", "#000000", "rgba(0, 0, 0, 1)"],
-  ["dark", "#FFFFFF", "rgba(255, 255, 255, 1)"],
+  ["dark", "#ffffff", "rgba(255, 255, 255, 1)"],
 ] as const)("in a %s scheme", (scheme, seed, mixedSeed) => {
   test.each(utilities)(`%s paints ${seed}`, async (className, prop) => {
     colorScheme.set(scheme);

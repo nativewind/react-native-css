@@ -66,7 +66,7 @@ declare global {
 
 // color's initial value, CanvasText, is concrete: Android paints no color from ?attr/textColorPrimary, and iOS resolves a border's, outline's or shadow's PlatformColor against the system appearance (react/react-native#57836)
 export const INITIAL_COLOR: VariableValue[] = [
-  ["#FFFFFF", [["=", "prefers-color-scheme", "dark"]]],
+  ["#ffffff", [["=", "prefers-color-scheme", "dark"]]],
   ["#000000"],
 ];
 
