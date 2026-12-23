@@ -9,6 +9,7 @@ import {
   INLINE_RULE_SYMBOL,
   NO_SPECIAL_STYLE,
   type RenderGuard,
+  sameGuards,
 } from "../conditions/guards";
 import { getDeepPath } from "../objects";
 import {
@@ -557,10 +558,19 @@ export function updateRules(
     !publishedChanged &&
     interactions === (state.interactions ?? 0)
   ) {
-    return !forceUpdate && readSameObservables(state.ruleReads, ruleReads)
+    return !forceUpdate &&
+      readSameObservables(state.ruleReads, ruleReads) &&
+      fastSource === state.fastSource &&
+      sameGuards(state.guards, guards)
       ? state
       : {
           ...state,
+          // New CSS can change what the rules depend on without changing which of them match
+          guards,
+          fastSource,
+          fastSourceValue,
+          fastStyleTarget,
+          isPlanState: false,
           ruleReads,
         };
   }

@@ -14,7 +14,7 @@ import {
   type ContainerContextValue,
   type Getter,
 } from "../reactivity";
-import { testAttributes } from "./attributes";
+import { readAttribute, testAttributes } from "./attributes";
 import {
   compareMediaFeature,
   evaluateCondition,
@@ -42,7 +42,18 @@ export function guardContainers(
 ) {
   for (const query of queries) {
     const name = query.n ?? DEFAULT_CONTAINER_NAME;
-    guards.push(["c", name, inheritedContainers[name], query.a]);
+    const container = inheritedContainers[name];
+    guards.push(["c", name, container?.key]);
+    if (query.a) {
+      for (const attribute of query.a) {
+        guards.push([
+          "ca",
+          name,
+          attribute,
+          readAttribute(attribute, container?.props),
+        ]);
+      }
+    }
   }
 }
 

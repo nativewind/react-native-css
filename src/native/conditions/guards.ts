@@ -45,33 +45,25 @@ export type RenderGuard =
   | ["d", string, any]
   | ["v", string, StyleDescriptor]
   | ["n", string, StyleDescriptor]
-  | [
-      "c",
-      string,
-      ContainerContextValue[string] | undefined,
-      AttributeQuery[] | undefined,
-    ];
+  // A container publishes a new object on every render, so these hold only what a query reads from it
+  | ["c", string, WeakKey | undefined]
+  | ["ca", string, AttributeQuery, unknown];
 
-/**
- * A container publishes a new object on every render, so compare only what the
- * query reads: which container it is, and the attributes it tests.
- */
-function containerChanged(
-  before: ContainerContextValue[string] | undefined,
-  after: ContainerContextValue[string] | undefined,
-  attributes: AttributeQuery[] | undefined,
+/** Whether two passes over an element's rules recorded the same guards */
+export function sameGuards(
+  a: RenderGuard[] | undefined,
+  b: RenderGuard[] | undefined,
 ): boolean {
-  if (before === after) return false;
-  if (before?.key !== after?.key) return true;
-  if (!attributes) return false;
-  for (const query of attributes) {
-    if (
-      readAttribute(query, before?.props) !== readAttribute(query, after?.props)
-    ) {
-      return true;
+  const length = a?.length ?? 0;
+  if (length !== (b?.length ?? 0)) return false;
+  for (let i = 0; i < length; i++) {
+    const x = a![i]!;
+    const y = b![i]!;
+    if (x[0] !== y[0] || x[1] !== y[1] || x[2] !== y[2] || x[3] !== y[3]) {
+      return false;
     }
   }
-  return false;
+  return true;
 }
 
 function testGuardList(
@@ -120,8 +112,13 @@ function testGuardList(
         break;
       case "c":
         // Containers
+        if (inheritedContainers[guard[1]]?.key !== guard[2]) return true;
+        break;
+      case "ca":
+        // Container attributes
         if (
-          containerChanged(guard[2], inheritedContainers[guard[1]], guard[3])
+          readAttribute(guard[2], inheritedContainers[guard[1]]?.props) !==
+          guard[3]
         ) {
           return true;
         }
