@@ -165,9 +165,12 @@ addKey("rowGap", gapBit, 0, []);
 addKey("columnGap", gapBit, 0, []);
 addKey("gap", 0, gapBit, ["rowGap", "columnGap"]);
 
+// Not an edge, but a var() in border sets it, so replacing the whole border has to replace this too
+addKey("borderStyle", 0, 0, []);
+
 /** The style keys a shorthand that expands at runtime writes, where they are not its own name */
 const runtimeShorthands = Object.assign(emptyTable<readonly string[]>(), {
-  border: ["borderWidth", "borderColor"],
+  border: ["borderWidth", "borderStyle", "borderColor"],
   borderInline: [
     "borderStartWidth",
     "borderEndWidth",
@@ -251,21 +254,31 @@ function writtenKeys(property: string): readonly string[] {
   return runtimeShorthands[property] ?? [property];
 }
 
-/** The edge keys a declaration of this property writes */
-export function writtenEdgeKeys(property: string): string[] {
-  return writtenKeys(property).filter((key) => key in edgeKeys);
+/** The edge keys a declaration of this property writes, if any */
+export function writtenEdgeKeys(
+  property: string,
+): readonly string[] | undefined {
+  return (
+    runtimeShorthands[property] ??
+    (property in edgeKeys ? [property] : undefined)
+  );
 }
 
 /**
- * Whether a key is replaced by those written after it, given all the keys its rule writes in order. Left is start or
- * end depending on the element's direction, which only the runtime knows, so it has to be replaced both ways
+ * Whether the edge keys a rule writes from an index on replace a key. Left is start or end depending on the element's
+ * direction, which only the runtime knows, so it has to be replaced both ways
  */
-export function isReplaced(key: string, writes: readonly string[]): boolean {
+export function isReplaced(
+  key: string,
+  writes: readonly string[],
+  from: number,
+): boolean {
   let leftIsStart = false;
   let leftIsEnd = false;
-  for (let index = writes.length - 1; index >= 0; index--) {
+  for (let index = from; index < writes.length; index++) {
     const later = writes[index];
-    if (later === undefined || later === key) return false;
+    if (later === undefined) break;
+    if (later === key) return true;
     leftIsStart ||= !!leftIsStartOverrides[later]?.includes(key);
     leftIsEnd ||= !!leftIsEndOverrides[later]?.includes(key);
     if (leftIsStart && leftIsEnd) return true;

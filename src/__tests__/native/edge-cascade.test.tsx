@@ -409,6 +409,60 @@ test.each([
   expect(styleOf(`.a { ${css} }`, "a")).toStrictEqual({});
 });
 
+test.each([
+  [
+    "border: var(--seven) dashed red; border: 2px solid blue",
+    { borderWidth: 2, borderStyle: "solid", borderColor: "#00f" },
+  ],
+  [
+    "border-inline: var(--seven) solid red; border-inline: 2px solid blue",
+    {
+      borderStartWidth: 2,
+      borderEndWidth: 2,
+      borderStartColor: "#00f",
+      borderEndColor: "#00f",
+    },
+  ],
+  [
+    "border-block: var(--seven) solid red; border-block: 2px solid blue",
+    {
+      borderTopWidth: 2,
+      borderBottomWidth: 2,
+      borderTopColor: "#00f",
+      borderBottomColor: "#00f",
+    },
+  ],
+  [
+    "border-inline-width: var(--seven); border-inline-width: 2px",
+    { borderStartWidth: 2, borderEndWidth: 2 },
+  ],
+  [
+    "border-block-start: var(--seven) solid red; border-block-start-width: 2px; border-block-start-color: blue",
+    { borderTopWidth: 2, borderBlockStartColor: "#00f" },
+  ],
+  // The dashed style is still needed, so the whole border stays
+  [
+    "border: var(--seven) dashed red; border-width: 2px; border-color: blue",
+    { borderWidth: 7, borderStyle: "dashed", borderColor: "red" },
+  ],
+])("after another property, `%s`", (declarations, expected) => {
+  const css = `.a { color: green; ${declarations} } .b { --seven: 7px }`;
+  registerCSS(css, { inlineVariables: false });
+  render(<View testID={testID} className="a b" />);
+  expect(
+    StyleSheet.flatten(screen.getByTestId(testID).props.style as object),
+  ).toStrictEqual({ color: "#008000", ...expected });
+});
+
+test("the dark half of light-dark() keeps track of the edges before it", () => {
+  const rules = compile(
+    ".a { border-left-color: var(--a); border-inline-start-color: green; border-inline-end-color: light-dark(rgb(var(--r) 0 0), blue); }",
+    { inlineVariables: false },
+  ).stylesheet().s?.[0]?.[1];
+  expect(rules).toHaveLength(2);
+  expect(JSON.stringify(rules)).not.toContain("borderLeftColor");
+});
+
 test("an unset edge beside another edge still replaces an earlier rule's", () => {
   expect(
     styleOf(
