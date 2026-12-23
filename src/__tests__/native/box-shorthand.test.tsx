@@ -1,6 +1,7 @@
 import { I18nManager, PlatformColor, StyleSheet } from "react-native";
 
 import { render, screen } from "@testing-library/react-native";
+import { vars } from "react-native-css";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 
@@ -177,6 +178,21 @@ test("percentages and colours", () => {
       `.a { --platform: platformColor(label); border-color: var(--platform) red }`,
     ),
   ).toStrictEqual(box("border", [label, "red", label, "red"], "Color"));
+});
+
+test("a colour with a slash before its alpha", () => {
+  const color = "rgb(255 0 0 / 0.5)";
+  const expected = box("border", [color, "blue", color, "blue"], "Color");
+  expect(
+    styleOf(`.a { --red: 255; border-color: rgb(var(--red) 0 0 / 0.5) blue }`),
+  ).toStrictEqual(expected);
+  expect(
+    StyleSheet.flatten(
+      styleOf(`.a { border-color: var(--c) blue }`, "a", {
+        style: vars({ "--c": color }),
+      }) as object,
+    ),
+  ).toStrictEqual(expected);
 });
 
 test("a single value stays on the shorthand", () => {

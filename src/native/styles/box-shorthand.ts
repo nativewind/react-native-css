@@ -26,12 +26,12 @@ export function hasMissingToken(
   });
 }
 
-/** A length, keyword or colour, which may be an object such as PlatformColor. The `/` of an elliptical radius is none of these */
+/** A length, keyword or colour, which may be an object such as PlatformColor. The `/` of an elliptical radius, or a ratio such as `2 / 3`, is none of these, but a colour can have one before its alpha */
 function isSideValue(value: unknown): boolean {
   return typeof value === "object"
     ? value !== null && !Array.isArray(value)
     : typeof value === "number" ||
-        (typeof value === "string" && !value.includes("/"));
+        (typeof value === "string" && !/^[-\d. ]*\//.test(value));
 }
 
 /** Writes two to four values onto the sides as CSS assigns them, and returns whether it did. A list the property can't take writes nothing */
