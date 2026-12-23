@@ -22,8 +22,14 @@ import {
 import { resolveValue } from "./resolve";
 
 // Right-to-left, React Native lays left out as start and right as end, unless the app turned that off with I18nManager.swapLeftAndRightInRTL(false)
-export function leftMeansEnd(): boolean {
+function leftMeansEnd(): boolean {
   return I18nManager.isRTL && I18nManager.doLeftAndRightSwapInRTL === false;
+}
+
+// In a right-to-left app React Native swaps left for start on every element, whatever its own direction. Otherwise
+// that depends on the element's `direction`, which it can also get from a parent
+export function leftIsAlwaysStart(): boolean {
+  return I18nManager.isRTL && I18nManager.doLeftAndRightSwapInRTL !== false;
 }
 
 export function calculateProps(

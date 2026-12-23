@@ -23,7 +23,7 @@ import {
   type Effect,
   type VariableContextValue,
 } from "../reactivity";
-import { calculateProps, leftMeansEnd } from "./calculate-props";
+import { calculateProps, leftIsAlwaysStart } from "./calculate-props";
 
 /**
  * Checks if the left style object has any properties that are not present in the right style object.
@@ -582,7 +582,7 @@ function layerImportant(under: unknown, important: unknown): unknown {
         withoutOverriddenEdges(
           under,
           important,
-          leftMeansEnd(),
+          leftIsAlwaysStart(),
         ),
         important,
       ];
@@ -668,7 +668,7 @@ function deepMergeConfig(
             const under = withoutOverriddenEdges(
               left.style,
               right.style,
-              leftMeansEnd(),
+              leftIsAlwaysStart(),
             );
             result.style = Array.isArray(under)
               ? [...under, right.style]

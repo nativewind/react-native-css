@@ -295,6 +295,17 @@ function isPlainObject(value: object) {
 }
 
 /**
+ * Whether an !important style overrides a key when left is end. Left is start or end depending on the direction of the
+ * element, so a key can only go if it's overridden both ways: `padding-left` may not be the edge `paddingStart` sets
+ */
+function isBeatenWhenLeftIsEnd(name: string, important: object) {
+  for (const key in important) {
+    if (leftIsEndBeaten[key]?.includes(name)) return true;
+  }
+  return false;
+}
+
+/**
  * An !important style is layered over the style under it. This returns that style without the keys it overrides but
  * React Native would rank higher. Only what loses a key is copied: an inline style is the app's object, and an animated
  * style needs to keep its identity.
@@ -305,7 +316,7 @@ function isPlainObject(value: object) {
 export function withoutOverriddenEdges(
   under: unknown,
   important: unknown,
-  leftIsEnd: boolean,
+  leftIsAlwaysStart: boolean,
 ): unknown {
   if (typeof under !== "object" || under === null) return under;
   // A class can also target a prop that isn't a style, such as a colour
@@ -314,20 +325,23 @@ export function withoutOverriddenEdges(
     let layers: unknown[] | undefined;
     for (let index = 0; index < under.length; index++) {
       const layer: unknown = under[index];
-      const kept = withoutOverriddenEdges(layer, important, leftIsEnd);
+      const kept = withoutOverriddenEdges(layer, important, leftIsAlwaysStart);
       if (kept !== layer) (layers ??= [...(under as unknown[])])[index] = kept;
     }
     return layers ?? under;
   }
   if (!isPlainObject(under)) return under;
 
-  const beaten = leftIsEnd ? leftIsEndBeaten : leftIsStartBeaten;
   let result: Record<string, unknown> | undefined;
   for (const key in important) {
-    const names = beaten[key];
+    const names = leftIsStartBeaten[key];
     if (names === undefined) continue;
     for (const name of names) {
-      if (name in under && !(name in important)) {
+      if (
+        name in under &&
+        !(name in important) &&
+        (leftIsAlwaysStart || isBeatenWhenLeftIsEnd(name, important))
+      ) {
         Reflect.deleteProperty((result ??= { ...under }), name);
       }
     }

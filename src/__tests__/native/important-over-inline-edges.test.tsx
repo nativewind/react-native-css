@@ -42,6 +42,9 @@ const CSS = `
 .border-t-red\\! { border-top-color: red !important; }
 .border-bs-red\\! { border-block-start-color: red !important; }
 .border-b-blue\\! { border-bottom-color: blue !important; }
+.rtl { direction: rtl; }
+.border-x-red\\! { border-inline-color: red !important; }
+.rounded-t-0\\! { border-top-left-radius: 0 !important; border-top-right-radius: 0 !important; }
 .opacity\\! { opacity: 0.5 !important; }
 .rounded-none\\! { border-radius: 0 !important; }
 .gap-0\\! { gap: 0 !important; }
@@ -115,6 +118,17 @@ test.each<[string, object, object]>([
     "border-bs-red! border-b-blue!",
     { borderBlockColor: "green" },
     { borderBlockStartColor: "#f00", borderBottomColor: "#00f" },
+  ],
+  // Both sides are covered, whichever one is start
+  [
+    "border-x-red!",
+    { borderLeftColor: "blue" },
+    { borderStartColor: "#f00", borderEndColor: "#f00" },
+  ],
+  [
+    "rounded-t-0!",
+    { borderTopStartRadius: 8 },
+    { borderTopLeftRadius: 0, borderTopRightRadius: 0 },
   ],
   // The bottom edge still needs it
   [
@@ -264,23 +278,45 @@ test.each<[string, object, object]>([
   },
 );
 
-test.each([
-  [true, { paddingStart: 1, paddingEnd: 2 }, { paddingLeft: 0, paddingEnd: 2 }],
+// Without the swap, left is start or end by the element's own direction, which only React Native knows
+test.each<[string, boolean, boolean, object]>([
+  ["left-to-right", false, true, { paddingStart: 1, paddingEnd: 2 }],
+  ["right-to-left, swapped", true, true, { paddingEnd: 2 }],
   [
+    "right-to-left, not swapped",
+    true,
     false,
     { paddingStart: 1, paddingEnd: 2 },
-    { paddingLeft: 0, paddingStart: 1 },
   ],
-])("right-to-left with swapLeftAndRightInRTL(%p)", (swap, inline, expected) => {
-  I18nManager.isRTL = true;
+])("pl-0! over an inline start and end, %s", (_, isRTL, swap, kept) => {
+  I18nManager.isRTL = isRTL;
   I18nManager.doLeftAndRightSwapInRTL = swap;
+  const inline = { paddingStart: 1, paddingEnd: 2 };
 
-  const style = styleOf(
-    <View testID={testID} className="pl-0!" style={inline} />,
-  );
-
-  expect(style).toStrictEqual(expected);
+  expect(
+    styleOf(<View testID={testID} className="pl-0!" style={inline} />),
+  ).toStrictEqual({ ...kept, paddingLeft: 0 });
 });
+
+test.each(["inline", "class", "parent"])(
+  "pl-0! keeps the right padding an inline paddingStart sets, with rtl from its %s",
+  (source) => {
+    const rtl = { direction: "rtl" } as const;
+    render(
+      <View style={source === "parent" ? rtl : undefined}>
+        <View
+          testID={testID}
+          className={source === "class" ? "rtl pl-0!" : "pl-0!"}
+          style={{ ...(source === "inline" && rtl), paddingStart: 10 }}
+        />
+      </View>,
+    );
+
+    expect(
+      StyleSheet.flatten(screen.getByTestId(testID).props.style),
+    ).toMatchObject({ paddingLeft: 0, paddingStart: 10 });
+  },
+);
 
 test("a Pressable's callback style", () => {
   const style = styleOf(
