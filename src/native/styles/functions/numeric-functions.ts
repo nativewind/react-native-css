@@ -1,39 +1,41 @@
 import type { StyleFunctionResolver } from "../resolve";
 
 export const max: StyleFunctionResolver = (resolveValue, value) => {
-  const args = resolveValue(value[2]);
-
-  if (!Array.isArray(args) || args.some((arg) => typeof arg !== "number")) {
-    return;
-  }
-
-  return Math.max(...(args as number[]));
+  return compare(resolveValue(value[2]), (args) => Math.max(...args));
 };
 
 export const min: StyleFunctionResolver = (resolveValue, value) => {
-  const args = resolveValue(value[2]);
-
-  if (!Array.isArray(args) || args.some((arg) => typeof arg !== "number")) {
-    return;
-  }
-
-  return Math.min(...(args as number[]));
+  return compare(resolveValue(value[2]), (args) => Math.min(...args));
 };
 
 export const clamp: StyleFunctionResolver = (resolveValue, value) => {
-  const args = resolveValue(value[2]);
+  return compare(resolveValue(value[2]), ([minimum, preferred, maximum]) =>
+    minimum === undefined || preferred === undefined || maximum === undefined
+      ? undefined
+      : Math.max(minimum, Math.min(preferred, maximum)),
+  );
+};
 
+/** Inside line-height a length arrives as a "21px" string, and the result is one too. Everywhere else it's a number */
+function compare(
+  args: unknown,
+  pick: (numbers: number[]) => number | undefined,
+) {
   if (!Array.isArray(args)) return;
 
-  const [minimum, preferred, maximum] = args as unknown[];
-
-  if (
-    typeof minimum !== "number" ||
-    typeof preferred !== "number" ||
-    typeof maximum !== "number"
-  ) {
-    return;
+  let isLength = false;
+  const numbers: number[] = [];
+  for (const arg of args as unknown[]) {
+    if (typeof arg === "number") {
+      numbers.push(arg);
+    } else if (typeof arg === "string" && arg.endsWith("px")) {
+      isLength = true;
+      numbers.push(parseFloat(arg));
+    } else {
+      return;
+    }
   }
 
-  return Math.max(minimum, Math.min(preferred, maximum));
-};
+  const result = pick(numbers);
+  return isLength && result !== undefined ? `${result}px` : result;
+}

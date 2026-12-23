@@ -1392,6 +1392,15 @@ export function parseUnparsed(
     );
     // `0` and `false` are values, not absences
     if (args === undefined) return;
+    // A list is no line height, so its lengths need no unit
+    if (
+      property.startsWith("--") &&
+      Array.isArray(args) &&
+      args.length > 1 &&
+      !isStyleFunction(args)
+    ) {
+      return args.map(dropLengthUnit);
+    }
     if (Array.isArray(args) && args.length === 1) {
       return args[0];
     } else if (
@@ -1497,7 +1506,7 @@ export function parseUnparsed(
       }
     }
     case "length":
-      return parseLength(tokenOrValue.value, builder);
+      return keepLengthUnit(parseLength(tokenOrValue.value, builder), property);
     case "angle":
       return parseAngle(tokenOrValue.value, builder);
     case "token":
@@ -1536,7 +1545,10 @@ export function parseUnparsed(
         case "percentage":
           return `${round(tokenOrValue.value.value * 100)}%`;
         case "dimension":
-          return parseDimension(tokenOrValue.value, builder);
+          return keepLengthUnit(
+            parseDimension(tokenOrValue.value, builder),
+            property,
+          );
         case "comma":
           return CommaSeparator as unknown as StyleDescriptor;
         case "delim": {
@@ -1631,6 +1643,28 @@ export function absoluteLengthToPx(length: {
     );
   }
   return undefined;
+}
+
+// A number in a line height multiplies the font size, so where a length can still reach one at runtime it keeps its unit: in line-height itself, and in custom and registered properties. A zero does too, since calc() only adds a length to a length
+export function keepLengthUnit(
+  value: StyleDescriptor,
+  property: string,
+): StyleDescriptor {
+  return typeof value === "number" &&
+    (property === "line-height" ||
+      property === "@property" ||
+      property.startsWith("--"))
+    ? `${value}px`
+    : value;
+}
+
+function dropLengthUnit(value: StyleDescriptor): StyleDescriptor {
+  if (typeof value === "string" && /^-?[\d.]+px$/.test(value)) {
+    return parseFloat(value);
+  }
+  return Array.isArray(value) && !isStyleFunction(value)
+    ? value.map(dropLengthUnit)
+    : value;
 }
 
 export function parseLength(
@@ -3097,7 +3131,7 @@ export function parseCalcArguments(
         break;
       }
       case "length": {
-        const value = parseLength(arg.value, builder);
+        const value = keepLengthUnit(parseLength(arg.value, builder), property);
         if (value !== undefined) {
           // Beside an angle a length is invalid, which the runtime can only tell while it has its unit
           parsed.push(

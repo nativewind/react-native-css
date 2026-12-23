@@ -223,7 +223,7 @@ describe("issue #536: static :root font-size parsing", () => {
       :root { font-size: 12pt; }
       .a { width: var(--gap); }
     `).stylesheet();
-    expect(sheet.vp).toStrictEqual([["gap", false, 16]]);
+    expect(sheet.vp).toStrictEqual([["gap", false, "16px"]]);
   });
 });
 
@@ -254,7 +254,7 @@ describe("issue #524: dynamic :root font-size via var() and @media", () => {
 
     expect(sheet.vr).toEqual(
       expect.arrayContaining([
-        ["size", [[16]]],
+        ["size", [["16px"]]],
         ["__rn-css-em", [[[{}, "var", "size", 1]]]],
         ["__rn-css-rem", [[[{}, "var", "size", 1]]]],
       ]),

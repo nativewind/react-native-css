@@ -753,3 +753,41 @@ describe("Typography - Content", () => {
     });
   });
 });
+
+// Tailwind keeps line-height in a var() once a utility that sets the font size also reads --tw-leading
+describe.each([undefined, false] as const)(
+  "Typography - Line Height with a unit, inlineVariables: %s",
+  (inlineVariables) => {
+    const extraCss = `@theme {
+      --text-body: 17px;
+      --text-body--line-height: 22px;
+      --text-prose: 17px;
+      --text-prose--line-height: 1.5rem;
+      --text-ratio: 17px;
+      --text-ratio--line-height: 1.3;
+    }`;
+
+    test.each([
+      ["text-base leading-6 md:text-lg", 15.75, 21],
+      ["text-base leading-[22px] md:text-lg", 15.75, 22],
+      ["text-body", 17, 22],
+      ["text-prose", 17, 21],
+      ["text-ratio", 17, 22.1],
+      ["text-lg", 15.75, 24.5],
+      ["text-lg leading-6", 15.75, 21],
+      ["text-lg/6", 15.75, 21],
+      ["text-base md:text-lg", 15.75, 24.5],
+      ["text-base leading-tight md:text-lg", 15.75, 19.69],
+      ["text-base/6 md:text-lg/7", 15.75, 24.5],
+    ])("%s", async (className, fontSize, lineHeight) => {
+      expect(
+        await renderSimple({
+          className,
+          sourceInline: className.split(" "),
+          inlineVariables,
+          extraCss,
+        }),
+      ).toStrictEqual({ props: { style: { fontSize, lineHeight } } });
+    });
+  },
+);

@@ -24,7 +24,17 @@ import {
   isTransformComponent,
   isTranslateComponent,
 } from "./transform-component";
-import { em, isCssTime, readDimension, rem, TimeSymbol, vh, vw } from "./units";
+import {
+  dimensionReads,
+  em,
+  isCssTime,
+  readDimension,
+  rem,
+  restoreDimensionReads,
+  TimeSymbol,
+  vh,
+  vw,
+} from "./units";
 import { varResolver } from "./variables";
 
 export type SimpleResolveValue = (
@@ -74,13 +84,90 @@ const resolveAnimation: StyleFunctionResolver = (
   return shorthands.animation(resolveWithTime, value, get, options);
 };
 
+// While a line height resolves, a length stays a "21px" string, as only there does a number mean something else
+let keepLengths = false;
+
+const resolveLineHeight: StyleFunctionResolver = (
+  resolve,
+  func,
+  get,
+  options,
+) => {
+  let value: unknown;
+  keepLengths = true;
+  try {
+    value = resolveValue(func[2], get, options);
+  } finally {
+    keepLengths = false;
+  }
+  return lineHeight(value, resolve);
+};
+
+/** A variable's value can depend on a media query. Its length is a number even while a line height reads the variable, and isn't part of the variable's value */
+export function resolveOutsideLineHeight(
+  value: StyleDescriptor,
+  get: Getter,
+  options: ResolveValueOptions,
+): unknown {
+  const previous = keepLengths;
+  const readsBefore = dimensionReads;
+  keepLengths = false;
+  try {
+    return resolveValue(value, get, options);
+  } finally {
+    keepLengths = previous;
+    restoreDimensionReads(readsBefore);
+  }
+}
+
+/** Lengths and times are plain numbers by the time calc() reads them, so an angle beside one is worked out again with their units, which have to cancel out */
+const resolveCalc: StyleFunctionResolver = (resolve, func, get, options) => {
+  const readsBefore = dimensionReads;
+  const value: unknown = functions.calc(resolve, func, get, options);
+
+  if (
+    dimensionReads === readsBefore ||
+    typeof value !== "string" ||
+    !value.endsWith("deg") ||
+    (keepLengths && timeMode === 1)
+  ) {
+    return value;
+  }
+
+  // Variables cache what they resolve to, and only this calc() can use a <time> object
+  const inlineVariables = options.inlineVariables;
+  const typedOptions: ResolveValueOptions = {
+    ...options,
+    inlineVariables: inlineVariables ? { ...inlineVariables } : undefined,
+  };
+  const previousKeepLengths = keepLengths;
+  const previousTimeMode = timeMode;
+  keepLengths = true;
+  timeMode = 1;
+  try {
+    return functions.calc(
+      (descriptor) => resolveValue(descriptor, get, typedOptions),
+      func,
+      get,
+      typedOptions,
+    );
+  } finally {
+    keepLengths = previousKeepLengths;
+    timeMode = previousTimeMode;
+  }
+};
+
+/** The functions that tell a length from a number among their own operands */
+const typedFunctions = new Set(["calc", "clamp", "max", "min"]);
+
 const functionResolvers = {
   ...shorthands,
   "animation": resolveAnimation,
   ...functions,
+  "calc": resolveCalc,
   "linear-gradient": gradient,
   "radial-gradient": gradient,
-  lineHeight,
+  "lineHeight": resolveLineHeight,
   em,
   rem,
   vh,
@@ -121,8 +208,8 @@ export function resolveValue(
       if (value === "unset") {
         return null;
       } else if (value.endsWith("px")) {
-        // Inline vars() might set a value with a px suffix
-        return readDimension(parseFloat(value));
+        // A custom property's length, or an inline vars() value with a px suffix
+        return keepLengths ? value : readDimension(parseFloat(value));
       } else {
         return value;
       }
@@ -174,7 +261,24 @@ export function resolveValue(
           throw new Error(`Unknown function: ${name}`);
         }
 
-        if (timeMode === 1 && name !== "calc") {
+        if (keepLengths && !typedFunctions.has(name)) {
+          // The arguments are plain numbers to any other function, and a length among them makes its result one
+          const readsBefore = dimensionReads;
+          keepLengths = false;
+          try {
+            value = fn(
+              simpleResolve,
+              value as StyleFunction,
+              get,
+              options,
+            ) as StyleDescriptor;
+          } finally {
+            keepLengths = true;
+          }
+          if (typeof value === "number" && dimensionReads !== readsBefore) {
+            value = `${value}px`;
+          }
+        } else if (timeMode === 1 && name !== "calc") {
           // A function's arguments are plain numbers to it, and a <time> among them makes its result a <time>. calc() types its own operands
           const prevNestedTimeResolved = nestedTimeResolved;
           const prevInline = options.inlineVariables;

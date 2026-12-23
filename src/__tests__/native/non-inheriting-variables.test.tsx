@@ -490,7 +490,7 @@ test("a re-registration without an initial value clears the earlier one", () => 
     ${initialValueRegistration}
     ${initialValueConsumer}
   `);
-  expect(registeredInitialValues("my-var").get()).toBe(3);
+  expect(registeredInitialValues("my-var").get()).toBe("3px");
 
   registerCSS(registrationWithoutInitialValue);
 
@@ -530,7 +530,7 @@ test("resetVariableRegistries retracts a registered initial value", () => {
     ${initialValueRegistration}
     ${initialValueConsumer}
   `);
-  expect(registeredInitialValues("my-var").get()).toBe(3);
+  expect(registeredInitialValues("my-var").get()).toBe("3px");
 
   resetVariableRegistries();
 
@@ -541,7 +541,7 @@ test("a registration lasts for its test", () => {
   registerCSS(initialValueRegistration);
 
   expect(registeredInheritance("my-var").get()).toBe(false);
-  expect(registeredInitialValues("my-var").get()).toBe(3);
+  expect(registeredInitialValues("my-var").get()).toBe("3px");
 });
 
 test("a registration does not outlive its test", () => {
@@ -573,7 +573,7 @@ test("a second copy of the module shares the registered initial values", () => {
 
   expect(secondCopy.registeredInitialValues).toBe(registeredInitialValues);
   expect(secondCopy.registeredInitialValues("tw-ring-offset-width").get()).toBe(
-    0,
+    "0px",
   );
 });
 

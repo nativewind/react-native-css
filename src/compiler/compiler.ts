@@ -27,6 +27,7 @@ import type {
 import { isComputationallyIndependent } from "./computational-independence";
 import { parseContainerCondition } from "./container-query";
 import {
+  keepLengthUnit,
   parseAngle,
   parseColor,
   parseDeclaration,
@@ -641,7 +642,9 @@ function parsePropertyInitialValue(
 ): StyleDescriptor {
   switch (component.type) {
     case "length":
-      return parseLength(component.value, builder);
+    case "length-percentage":
+      // As a custom property's length, which a line height must tell from a number
+      return keepLengthUnit(parseLength(component.value, builder), "@property");
     case "number":
     case "integer":
       return round(component.value);
@@ -651,8 +654,6 @@ function parsePropertyInitialValue(
       return parseColor(component.value, builder);
     case "angle":
       return parseAngle(component.value, builder);
-    case "length-percentage":
-      return parseLength(component.value, builder);
     case "token-list":
       return reduceParseUnparsed(component.value, builder, "@property", false);
     case "custom-ident":

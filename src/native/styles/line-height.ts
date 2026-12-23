@@ -1,7 +1,10 @@
-import type { StyleFunctionResolver } from "./resolve";
+import type { SimpleResolveValue } from "./resolve";
 
-export const lineHeight: StyleFunctionResolver = (resolve, func) => {
-  const value = resolve(func[2]);
+/** A length, "21px", is the line height itself. A number multiplies the font size */
+export function lineHeight(value: unknown, resolve: SimpleResolveValue) {
+  if (typeof value === "string" && value.endsWith("px")) {
+    return parseFloat(value);
+  }
 
   if (typeof value !== "number") {
     return;
@@ -18,7 +21,7 @@ export const lineHeight: StyleFunctionResolver = (resolve, func) => {
   }
 
   return round(value * emValue);
-};
+}
 
 function round(number: number) {
   return Math.round((number + Number.EPSILON) * 100) / 100;
