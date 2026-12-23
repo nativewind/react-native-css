@@ -1,17 +1,17 @@
-import { createRef } from "react";
+import { createRef, useEffect } from "react";
 import {
   Button as RNButton,
   KeyboardAvoidingView as RNKeyboardAvoidingView,
   SectionList as RNSectionList,
   TextInput as RNTextInput,
+  View as RNView,
   StyleSheet,
-  View,
   type ButtonProps,
   type TextInputProps,
 } from "react-native";
 
 import { render } from "@testing-library/react-native";
-import { SectionList } from "react-native-css/components";
+import { SectionList, View } from "react-native-css/components";
 import { copyComponentProperties } from "react-native-css/components/copyComponentProperties";
 import { KeyboardAvoidingView } from "react-native-css/components/KeyboardAvoidingView";
 import { TextInput } from "react-native-css/components/TextInput";
@@ -165,10 +165,8 @@ test("KeyboardAvoidingView maps content classes through replacement, removal, an
   }
 });
 
-test("SectionList maps its class names", () => {
-  registerCSS(
-    `.list { opacity: 0.9; } .content { padding: 1px; } .header { padding: 2px; } .footer { padding: 3px; }`,
-  );
+test("SectionList applies its header and footer classes, and leaves the rest to its ScrollView", () => {
+  registerCSS(`.header { padding: 2px; } .footer { padding: 3px; }`);
   const ref = createRef<RNSectionList>();
 
   const result = render(
@@ -179,27 +177,80 @@ test("SectionList maps its class names", () => {
       contentContainerClassName="content"
       ListHeaderComponent={<View />}
       ListHeaderComponentClassName="header"
-      ListHeaderComponentStyle={{ opacity: 0.5 }}
-      ListFooterComponent={<View />}
+      ListHeaderComponentStyle={{ flexGrow: 1 }}
+      ListFooterComponent={View}
       ListFooterComponentClassName="footer"
     />,
   );
-  const list = result.UNSAFE_getByType(RNSectionList);
+  const { props } = result.UNSAFE_getByType(RNSectionList);
 
-  expect(list.props.style).toStrictEqual({ opacity: 0.9 });
-  expect(list.props.contentContainerStyle).toStrictEqual({ padding: 1 });
-  expect(list.props.ListHeaderComponentStyle).toStrictEqual([
+  expect(props.className).toBe("list");
+  expect(props.style).toBeUndefined();
+  expect(props.contentContainerClassName).toBe("content");
+  expect(props.contentContainerStyle).toBeUndefined();
+  expect(props.ListHeaderComponentStyle).toStrictEqual([
     { padding: 2 },
-    { opacity: 0.5 },
+    { flexGrow: 1 },
   ]);
-  expect(list.props.ListFooterComponentStyle).toStrictEqual({ padding: 3 });
+  expect(props.ListFooterComponentStyle).toStrictEqual({ padding: 3 });
   expect(typeof ref.current?.scrollToLocation).toBe("function");
 });
 
-test("VirtualizedSectionList maps its class names", () => {
+test("a SectionList header class reaches the header and not the rows", () => {
   registerCSS(
-    `.list { opacity: 0.9; } .header { padding: 2px; } .footer { padding: 3px; }`,
+    `.header { padding: 2px; } .red { color: red; } .current { border-color: currentColor; }`,
   );
+  let mounts = 0;
+  function Row() {
+    useEffect(() => {
+      mounts++;
+    }, []);
+    return <View testID="row" className="current" />;
+  }
+  const list = (className: string) => (
+    <SectionList
+      sections={[{ data: [1] }]}
+      renderItem={() => <Row />}
+      ListHeaderComponent={<View testID="header" className="current" />}
+      ListHeaderComponentClassName={className}
+    />
+  );
+
+  const result = render(list("header"));
+  const instance = result.UNSAFE_getByType(RNSectionList).instance as unknown;
+  const row = result.getByTestId("row").props.style as unknown;
+  result.rerender(list("header red"));
+
+  expect(result.getByTestId("header").props.style).toStrictEqual({
+    borderColor: "#f00",
+  });
+  expect(result.getByTestId("row").props.style).toStrictEqual(row);
+  expect(result.UNSAFE_getByType(RNSectionList).instance).toBe(instance);
+  expect(mounts).toBe(1);
+});
+
+test("a SectionList header class with a transition goes on a View of ours", () => {
+  registerCSS(
+    `.header { padding: 2px; transition-property: opacity; transition-duration: 1s; }`,
+  );
+  const result = render(
+    <SectionList
+      sections={[]}
+      ListHeaderComponent={<RNView testID="header" />}
+      ListHeaderComponentClassName="header"
+    />,
+  );
+  const { props } = result.UNSAFE_getByType(RNSectionList);
+
+  expect(props.ListHeaderComponentStyle).toBeUndefined();
+  expect(result.UNSAFE_getByType(View).props).toMatchObject({
+    className: "header",
+  });
+  expect(result.getByTestId("header")).toBeTruthy();
+});
+
+test("VirtualizedSectionList applies its header and footer classes", () => {
+  registerCSS(`.header { padding: 2px; } .footer { padding: 3px; }`);
   // The entry apps load, where Jest would pick index.ts. React Native leaves
   // this component out of its types.
   const components = jest.requireActual<{
@@ -224,7 +275,7 @@ test("VirtualizedSectionList maps its class names", () => {
   );
   const props = result.getByTestId(testID).props as Record<string, unknown>;
 
-  expect(props.style).toStrictEqual({ opacity: 0.9 });
+  expect(props.className).toBe("list");
   expect(props.ListHeaderComponentStyle).toStrictEqual({ padding: 2 });
   expect(props.ListFooterComponentStyle).toStrictEqual({ padding: 3 });
   expect(typeof ref.current?.scrollToLocation).toBe("function");
