@@ -263,8 +263,6 @@ const aliases: Record<string, string> = {
   marginVertical: "marginBlock",
   start: "insetInlineStart",
   end: "insetInlineEnd",
-  borderHorizontalWidth: "borderWidth",
-  borderVerticalWidth: "borderWidth",
   borderBlockColor: "borderColor",
   borderTopStartRadius: "borderStartStartRadius",
   borderTopEndRadius: "borderStartEndRadius",
@@ -272,27 +270,51 @@ const aliases: Record<string, string> = {
   borderBottomEndRadius: "borderEndEndRadius",
 };
 
+/** The override tables with the aliases added */
+function withAliases(overrides: Record<string, readonly string[]>) {
+  const result: Record<string, readonly string[]> = {};
+  for (const [key, overridden] of Object.entries(overrides)) {
+    const beaten = [key, ...overridden];
+    result[key] = [
+      ...overridden,
+      ...Object.keys(aliases).filter((alias) =>
+        beaten.includes(aliases[alias] ?? ""),
+      ),
+    ];
+  }
+  return result;
+}
+
+const leftIsStartUnsets = withAliases(leftIsStartOverrides);
+const leftIsEndUnsets = withAliases(leftIsEndOverrides);
+
 /**
  * An !important style is layered over an inline style, which can't be edited: it's the app's object. So this returns the
- * !important style with each inline key it overrides, but React Native would rank higher, set to undefined
+ * !important style with each key under it that it overrides, but React Native would rank higher, set to undefined
  */
 export function unsetOverriddenEdges(
-  inline: object,
+  under: unknown,
   important: Record<string, unknown>,
   leftIsEnd: boolean,
-) {
-  const overrides = leftIsEnd ? leftIsEndOverrides : leftIsStartOverrides;
-  const beaten: Record<string, true> = {};
-  for (const key in important) {
-    beaten[key] = true;
-    for (const overridden of overrides[key] ?? []) beaten[overridden] = true;
+  result = important,
+): Record<string, unknown> {
+  if (typeof under !== "object" || under === null) return result;
+  if (Array.isArray(under)) {
+    for (const layer of under) {
+      result = unsetOverriddenEdges(layer, important, leftIsEnd, result);
+    }
+    return result;
   }
 
-  let result = important;
-  for (const key in inline) {
-    if (!(key in important) && beaten[aliases[key] ?? key]) {
-      if (result === important) result = { ...important };
-      result[key] = undefined;
+  const unsets = leftIsEnd ? leftIsEndUnsets : leftIsStartUnsets;
+  for (const key in important) {
+    const names = unsets[key];
+    if (names === undefined) continue;
+    for (const name of names) {
+      if (name in under && !(name in important)) {
+        if (result === important) result = { ...important };
+        result[name] = undefined;
+      }
     }
   }
   return result;

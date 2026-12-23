@@ -88,11 +88,7 @@ test.each<[string, object, object]>([
     { marginEnd: 2, marginInlineStart: 0 },
   ],
   ["inset-0!", { start: 1, end: 2 }, { inset: 0 }],
-  [
-    "border-0!",
-    { borderStartWidth: 1, borderHorizontalWidth: 2, borderVerticalWidth: 3 },
-    { borderWidth: 0 },
-  ],
+  ["border-0!", { borderStartWidth: 1, borderTopWidth: 2 }, { borderWidth: 0 }],
   ["border-red!", { borderBlockColor: "blue" }, { borderColor: "#f00" }],
   [
     "rounded-none!",

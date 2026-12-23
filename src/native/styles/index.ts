@@ -1,6 +1,4 @@
 /* eslint-disable */
-import { StyleSheet } from "react-native";
-
 import type { InlineVariable, StyleRule } from "react-native-css/compiler";
 import {
   specificityCompareFn,
@@ -576,19 +574,18 @@ function composeStyleCallback(left: unknown, right: unknown): StyleCallback {
   ];
 }
 
-// The !important style to layer over `under`. React Native would let a narrower key in `under` beat it, so those are unset
-function overEdges(under: unknown, important: any): unknown {
-  const style = StyleSheet.flatten(under as object);
-  return style
-    ? unsetOverriddenEdges(style, important, leftMeansEnd())
-    : important;
-}
-
 // A callback's keys are only known once Pressable has called it
 function layerImportant(under: unknown, important: unknown): unknown {
   return isStyleCallback(under)
     ? (state: unknown) => layerImportant(under(state), important)
-    : [under, overEdges(under, important)];
+    : [
+        under,
+        unsetOverriddenEdges(
+          under,
+          important as Record<string, unknown>,
+          leftMeansEnd(),
+        ),
+      ];
 }
 
 // Shared inline target-prop merge used by both getSingleConfigStyledProps() and deepMergeConfig().
@@ -667,7 +664,12 @@ function deepMergeConfig(
             result.style = right.style;
           } else {
             // Layered rather than flattened: a copy would merge an inline animated style's handle into a plain object
-            const important = overEdges(left.style, right.style);
+            // React Native would let a narrower key underneath beat an !important one, so those are unset
+            const important = unsetOverriddenEdges(
+              left.style,
+              right.style,
+              leftMeansEnd(),
+            );
             result.style = Array.isArray(left.style)
               ? [...left.style, important]
               : [left.style, important];
