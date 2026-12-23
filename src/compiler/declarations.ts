@@ -1788,7 +1788,7 @@ export function parseLength(
   return;
 }
 
-export function parseAngle(angle: Angle | number, builder: StylesheetBuilder) {
+export function parseAngle(angle: Angle | number, _builder: StylesheetBuilder) {
   if (typeof angle === "number") {
     return `${angle}deg`;
   }
@@ -1797,8 +1797,13 @@ export function parseAngle(angle: Angle | number, builder: StylesheetBuilder) {
     case "deg":
     case "rad":
       return `${angle.value}${angle.type}`;
+    // React Native reads only deg and rad
+    case "turn":
+      return `${round(angle.value * 360)}deg`;
+    case "grad":
+      return `${round(angle.value * 0.9)}deg`;
     default:
-      builder.addWarning("value", `${angle.value} ${angle.type}`);
+      angle satisfies never;
       return undefined;
   }
 }
@@ -3144,7 +3149,6 @@ export function parseCalcArguments(
       }
       case "angle": {
         const value = parseAngle(arg.value, builder);
-        // Leaving out a turn or grad would change what the rest means
         if (value === undefined) {
           return undefined;
         }
@@ -3152,9 +3156,12 @@ export function parseCalcArguments(
         parsed.push(value);
         break;
       }
+      case "time":
+        // Times can cancel out in any property, which the runtime works out
+        parsed.push([{}, "time", parseTime(arg.value)]);
+        break;
       case "color":
       case "url":
-      case "time":
       case "resolution":
       case "dashed-ident":
         break;

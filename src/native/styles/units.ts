@@ -9,6 +9,14 @@ export function readDimension(value: number): number {
   return value;
 }
 
+/** How many of those were times */
+export let timeReads = 0;
+
+export function readTime(value: number): number {
+  timeReads++;
+  return readDimension(value);
+}
+
 /** Forgets the reads since `count`, for a value worked out on the way that isn't part of the result */
 export function restoreDimensionReads(count: number) {
   dimensionReads = count;
@@ -87,6 +95,18 @@ export interface CssTime {
 
 export function isCssTime(value: unknown): value is CssTime {
   return typeof value === "object" && value !== null && TimeSymbol in value;
+}
+
+// The compiler writes an <angle> as a string, "6deg" or "0.1rad"
+export function toDegrees(token: string): number | undefined {
+  const unit = token.slice(-3);
+  if (token.length === 3 || (unit !== "deg" && unit !== "rad")) return;
+
+  // Number() rejects the "g" that "10grad" leaves here
+  const value = Number(token.slice(0, -3));
+  if (!Number.isFinite(value)) return;
+
+  return unit === "deg" ? value : (value * 180) / Math.PI;
 }
 
 function round(number: number) {

@@ -14,13 +14,14 @@ import {
 import type { RenderGuard } from "../conditions/guards";
 import { type Getter, type VariableContextValue } from "../reactivity";
 import type { calculateProps } from "./calculate-props";
-import { transformKeys } from "./defaults";
+import { angleKeys, transformKeys } from "./defaults";
 import * as functions from "./functions";
 import { gradient } from "./functions/gradient";
 import { lineHeight } from "./line-height";
 import { scaleFactor } from "./scale-factor";
 import * as shorthands from "./shorthands";
 import {
+  angleComponent,
   isTransformComponent,
   isTranslateComponent,
 } from "./transform-component";
@@ -29,8 +30,10 @@ import {
   em,
   isCssTime,
   readDimension,
+  readTime,
   rem,
   restoreDimensionReads,
+  timeReads,
   TimeSymbol,
   vh,
   vw,
@@ -120,21 +123,24 @@ export function resolveOutsideLineHeight(
   }
 }
 
-/** Lengths and times are plain numbers by the time calc() reads them, so an angle beside one is worked out again with their units, which have to cancel out */
-const resolveCalc: StyleFunctionResolver = (resolve, func, get, options) => {
+/** Lengths and times are plain numbers by the time calc(), min(), max() and clamp() read them, so an angle beside one, or anything with a time, is worked out again with its units */
+const resolveMath: StyleFunctionResolver = (resolve, func, get, options) => {
+  const math = functions[func[1] as "calc" | "clamp" | "max" | "min"];
   const readsBefore = dimensionReads;
-  const value: unknown = functions.calc(resolve, func, get, options);
+  const timesBefore = timeReads;
+  const value: unknown = math(resolve, func, get, options);
+
+  const isAngle = typeof value === "string" && value.endsWith("deg");
 
   if (
     dimensionReads === readsBefore ||
-    typeof value !== "string" ||
-    !value.endsWith("deg") ||
+    (timeReads === timesBefore && !isAngle) ||
     (keepLengths && timeMode === 1)
   ) {
     return value;
   }
 
-  // Variables cache what they resolve to, and only this calc() can use a <time> object
+  // Variables cache what they resolve to, and only this function can use a <time> object
   const inlineVariables = options.inlineVariables;
   const typedOptions: ResolveValueOptions = {
     ...options,
@@ -142,10 +148,12 @@ const resolveCalc: StyleFunctionResolver = (resolve, func, get, options) => {
   };
   const previousKeepLengths = keepLengths;
   const previousTimeMode = timeMode;
-  keepLengths = true;
+  let typed: unknown;
+  // Only beside an angle. A length can be a plain number already, such as one written in a calc() or set by vars()
+  keepLengths ||= isAngle;
   timeMode = 1;
   try {
-    return functions.calc(
+    typed = math(
       (descriptor) => resolveValue(descriptor, get, typedOptions),
       func,
       get,
@@ -155,6 +163,13 @@ const resolveCalc: StyleFunctionResolver = (resolve, func, get, options) => {
     keepLengths = previousKeepLengths;
     timeMode = previousTimeMode;
   }
+
+  // Only a line height reads a length with its unit, and it takes no time
+  if (keepLengths) return isCssTime(typed) ? undefined : typed;
+  if (isCssTime(typed)) return typed[TimeSymbol];
+  return typeof typed === "string" && typed.endsWith("px")
+    ? parseFloat(typed)
+    : typed;
 };
 
 /** The functions that tell a length from a number among their own operands */
@@ -164,7 +179,10 @@ const functionResolvers = {
   ...shorthands,
   "animation": resolveAnimation,
   ...functions,
-  "calc": resolveCalc,
+  "calc": resolveMath,
+  "clamp": resolveMath,
+  "max": resolveMath,
+  "min": resolveMath,
   "linear-gradient": gradient,
   "radial-gradient": gradient,
   "lineHeight": resolveLineHeight,
@@ -230,7 +248,7 @@ export function resolveValue(
           const ms = value[2];
           if (typeof ms !== "number") return;
           if (timeMode === 0) {
-            readDimension(ms);
+            readTime(ms);
             return castToArray ? [ms] : ms;
           }
           if (timeMode === 2) {
@@ -278,8 +296,8 @@ export function resolveValue(
           if (typeof value === "number" && dimensionReads !== readsBefore) {
             value = `${value}px`;
           }
-        } else if (timeMode === 1 && name !== "calc") {
-          // A function's arguments are plain numbers to it, and a <time> among them makes its result a <time>. calc() types its own operands
+        } else if (timeMode === 1 && !typedFunctions.has(name)) {
+          // A function's arguments are plain numbers to it, and a <time> among them makes its result a <time>. The typed functions type their own
           const prevNestedTimeResolved = nestedTimeResolved;
           const prevInline = options.inlineVariables;
           const nestedOptions: ResolveValueOptions = {
@@ -321,12 +339,16 @@ export function resolveValue(
         const component =
           name === "scaleX" || name === "scaleY" || name === "scale"
             ? scaleFactor(resolved)
-            : typeof resolved === "string" &&
-                !(name === "translateX" || name === "translateY"
-                  ? isTranslateComponent(resolved)
-                  : isTransformComponent(resolved))
-              ? null
-              : resolved;
+            : // An Animated value is an object too, and has to stay
+              angleKeys.has(name) &&
+                (typeof resolved !== "object" || Array.isArray(resolved))
+              ? angleComponent(resolved)
+              : typeof resolved === "string" &&
+                  !(name === "translateX" || name === "translateY"
+                    ? isTranslateComponent(resolved)
+                    : isTransformComponent(resolved))
+                ? null
+                : resolved;
 
         return component === undefined || component === null
           ? null

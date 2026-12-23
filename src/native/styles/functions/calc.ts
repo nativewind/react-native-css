@@ -1,5 +1,5 @@
 import type { StyleFunctionResolver } from "../resolve";
-import { isCssTime, TimeSymbol } from "../units";
+import { isCssTime, TimeSymbol, toDegrees } from "../units";
 
 interface Value {
   value: number;
@@ -99,11 +99,6 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
       if (!a || !b) return undefined;
 
       const res: Value = { value: 0, isPercent: false, unit: 0 };
-      // A dimension combines only with a <number> or its own kind: no percentages
-      if ((a.unit || b.unit) && (a.isPercent || b.isPercent)) {
-        return undefined;
-      }
-
       switch (t) {
         case "+":
         case "-": {
@@ -124,8 +119,6 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
         }
         case "/": {
           if (b.value === 0) return undefined;
-          // <angle> / <angle> is a <number>, but React Native throws on one in rotate() or skewX()
-          if (b.unit === DEG) return undefined;
           res.unit = a.unit - b.unit;
           if (a.isPercent && b.isPercent) {
             // % / % → plain number ratio
@@ -147,6 +140,8 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
   // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
   const final = stack[0]!;
   if (final.isPercent) {
+    // A dimension beside a percentage has to cancel out
+    if (final.unit !== 0) return undefined;
     return `${final.value * 100}%`;
   }
   if (final.unit === DEG) {
@@ -160,18 +155,6 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
   }
   return final.unit === 0 ? final.value : undefined; // <time>² is no value
 };
-
-// The compiler writes an <angle> as a string, "6deg" or "0.1rad"
-function toDegrees(token: string): number | undefined {
-  const unit = token.slice(-3);
-  if (token.length === 3 || (unit !== "deg" && unit !== "rad")) return;
-
-  // Number() rejects the "g" that "10grad" leaves here
-  const value = Number(token.slice(0, -3));
-  if (Number.isNaN(value)) return;
-
-  return unit === "deg" ? value : (value * 180) / Math.PI;
-}
 
 function round(number: number) {
   return Math.round((number + Number.EPSILON) * 10000) / 10000;

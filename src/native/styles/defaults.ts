@@ -17,6 +17,15 @@ export const transformKeys = new Set([
   "transformOrigin",
 ]);
 
+// rotate has its own resolver
+export const angleKeys = new Set([
+  "rotateX",
+  "rotateY",
+  "rotateZ",
+  "skewX",
+  "skewY",
+]);
+
 export const defaultValues: Record<string, any> = {
   backgroundColor: "transparent",
   borderBottomColor: "transparent",
