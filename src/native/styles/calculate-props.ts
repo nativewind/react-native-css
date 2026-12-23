@@ -20,8 +20,8 @@ import {
   type Getter,
   type VariableContextValue,
 } from "../reactivity";
-import { splitBoxShorthand } from "./box-shorthand";
-import { resolveValue } from "./resolve";
+import { hasMissingToken, splitBoxShorthand } from "./box-shorthand";
+import { resolveValue, type ResolveValueOptions } from "./resolve";
 
 // Right-to-left, React Native lays left out as start and right as end, unless the app turned that off with I18nManager.swapLeftAndRightInRTL(false)
 function leftMeansEnd(): boolean {
@@ -412,7 +412,7 @@ export function applyDeclarations(
         continue;
       }
 
-      value = resolveValue(value, get, {
+      const options: ResolveValueOptions = {
         inlineVariables:
           slot === -2 && rules
             ? collectInlineVariables(rules, baseInlineVariables)
@@ -420,18 +420,23 @@ export function applyDeclarations(
         inheritedVariables,
         renderGuards: guards,
         calculateProps,
-      });
+      };
+      value = resolveValue(value, get, options);
+
+      // React Native takes no list for these, so one that only the runtime sees is split into its sides
+      let sides: readonly string[] | undefined;
+      if (Array.isArray(value) && typeof propPath === "string") {
+        sides = boxShorthands.get(propPath);
+        if (sides && hasMissingToken(declaration[0], value, get, options)) {
+          value = undefined;
+        }
+      }
 
       // A runtime value that resolves to nothing removes the property, as css-variables-1 §3.1 resets one a var() leaves without a value
       if (value === undefined && declaration[2]) {
         delete target[prop];
         continue;
       }
-
-      // React Native takes no list for these, so one that only the runtime sees is split into its sides
-      const sides = Array.isArray(value)
-        ? boxShorthands.get(prop as string)
-        : undefined;
 
       if (sides === undefined) {
         applyValue(target, prop, value);

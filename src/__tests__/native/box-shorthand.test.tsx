@@ -88,6 +88,29 @@ test("values written beside a variable are split too", () => {
   });
 });
 
+test.each([
+  "padding: var(--one) var(--unset)",
+  "padding: 0px 0px 0px var(--unset)",
+  "padding: var(--unset) var(--two)",
+  "padding: env(safe-area-inset-top) 2px",
+  "--nested: var(--unset) 2px; padding: var(--nested)",
+])("a missing value doesn't move the others: %s", (css) => {
+  expect(styleOf(`.a { ${css} }`)).not.toHaveProperty("paddingTop");
+  expect(styleOf(`.a { padding-left: 9px; ${css} }`)).toHaveProperty(
+    "paddingLeft",
+    9,
+  );
+});
+
+test("a component's own prop isn't split", () => {
+  registerCSS(
+    `${root} .a { @nativeMapping { padding: gap; } padding: var(--two) }`,
+    { inlineVariables: false },
+  );
+  render(<View testID={testID} className="a" />);
+  expect(screen.getByTestId(testID).props).toHaveProperty("gap", [1, 2]);
+});
+
 test("auto keeps its side", () => {
   expect(
     styleOf(`.a { margin-inline: auto var(--one); inset: auto var(--one) }`),
