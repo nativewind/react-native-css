@@ -10,6 +10,7 @@ import type {
 import {
   boxShorthands,
   removeOverriddenEdges,
+  removeSplitSides,
   Specificity as S,
 } from "react-native-css/utilities";
 
@@ -341,14 +342,14 @@ export function applyDeclarations(
   // A list these declarations write replaces the one an earlier rule declared, so each starts a new list.
   // A list's entries are written together, so remembering the last one started is enough
   let startedList: unknown;
-  // Set once a shorthand is split, as the sides it wrote outrank a later, wider declaration
-  let split = false;
+  // The sides a split shorthand wrote, which can outrank a later declaration
+  let splitSides: Set<string> | undefined;
 
   for (const declaration of declarations) {
     target = originalTarget;
 
-    if (split) {
-      removeOverriddenEdges(target, [declaration], leftMeansEnd());
+    if (splitSides !== undefined) {
+      removeSplitSides(target, declaration, leftMeansEnd(), splitSides);
     }
 
     if (!Array.isArray(declaration)) {
@@ -440,14 +441,13 @@ export function applyDeclarations(
       } else {
         // Whatever it writes, even nothing, it replaces what these declarations wrote before it
         delete target[prop];
-        if (!split) {
-          removeOverriddenEdges(target, [declaration], leftMeansEnd());
-        }
+        removeOverriddenEdges(target, [declaration], leftMeansEnd());
         if (
           !hasMissingToken(declaration[0], value, get, options) &&
           splitBoxShorthand(target, prop, sides, value)
         ) {
-          split = true;
+          splitSides ??= new Set();
+          for (const side of sides) splitSides.add(side);
         }
       }
     }

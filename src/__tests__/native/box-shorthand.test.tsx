@@ -327,6 +327,34 @@ test("a later side in the same rule keeps its value", () => {
   ).toStrictEqual({ color: "#f00", ...box("padding", [1, 2, 1, 5]) });
 });
 
+// Which side start is depends on the element's direction, so both have to stay
+test.each(["gap: var(--one) 2px", "padding: var(--two)"])(
+  "%s leaves other sides of its rule alone",
+  (shorthand) => {
+    const css = (later: string) =>
+      `.a { --ten: 10px; --five: 5px; ${shorthand}; ${later} } .b { direction: rtl }`;
+    const start = "padding-inline-start: var(--ten)";
+    const left = "padding-left: var(--five)";
+
+    for (const later of [`${start}; ${left}`, `${left}; ${start}`]) {
+      expect(styleOf(css(later), "a b")).toMatchObject({
+        paddingInlineStart: 10,
+        paddingLeft: 5,
+      });
+    }
+    expect(
+      styleOf(
+        `.a { --ten: 10px; --five: 5px; ${start}; gap: var(--one) 2px; ${left} }`,
+      ),
+    ).toStrictEqual({
+      rowGap: 3,
+      columnGap: 2,
+      paddingInlineStart: 10,
+      paddingLeft: 5,
+    });
+  },
+);
+
 test("a split shorthand in a keyframe", () => {
   registerCSS(
     `${root} @keyframes grow { to { padding: var(--two); padding-left: 5px } }
