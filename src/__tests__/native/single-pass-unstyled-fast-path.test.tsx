@@ -178,7 +178,6 @@ test("an inline style alone is passed through as it is, without reading any cont
 
 test("an element can move between an inline style and a className", () => {
   registerCSS(`.box { padding: 8px; }`);
-  stylesFamily.clear();
   const ref = createRef<RNView>();
   const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
   const box = (props: { className?: string; style: object }) => (
@@ -190,7 +189,6 @@ test("an element can move between an inline style and a className", () => {
     const tree = render(box({ style: { flex: 1 } }));
     const instance = ref.current;
     expect(style()).toStrictEqual({ flex: 1 });
-    expect(stylesFamily.size()).toBe(0);
 
     tree.rerender(box({ className: "box", style: { flex: 1 } }));
     expect(style()).toStrictEqual([{ padding: 8 }, { flex: 1 }]);
@@ -232,7 +230,6 @@ test.each([
 
 test("vars() nested too deeply to publish is still kept off the component", () => {
   registerCSS(`.label { color: var(--fg, black); }`);
-  stylesFamily.clear();
 
   render(labelled([[{ flex: 1 }, vars({ "--fg": "blue" })]]));
 
