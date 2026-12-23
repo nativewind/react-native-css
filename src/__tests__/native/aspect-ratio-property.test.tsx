@@ -8,6 +8,10 @@ test.each([
     "aspect-ratio: 16 / 9; aspect-ratio: auto; aspect-ratio: 4 / 3",
     { aspectRatio: "4/3" },
   ],
+  [
+    "opacity: 0.4; aspect-ratio: auto; aspect-ratio: 4 / 3",
+    { opacity: 0.4, aspectRatio: "4/3" },
+  ],
   ["aspect-ratio: auto 4 / 3", { aspectRatio: "4/3" }],
 ])("%s", (declarations, style) => {
   registerCSS(`.my-class { ${declarations} }`);
