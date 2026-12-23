@@ -434,7 +434,8 @@ export function updateRules(
     }
 
     if (process.env.NODE_ENV !== "production") {
-      if (isRerender) {
+      // Kept styles mean the element's own props and rules are unchanged, so it can't have added or removed anything
+      if (isRerender && !keepStyles) {
         const pressable = activeFamily.has(weakKey);
 
         if (Boolean(variables) !== Boolean(state.variables)) {
@@ -456,7 +457,9 @@ export function updateRules(
     }
   }
 
-  if (forceUpdate) {
+  const inheritedChanged = inheritedVariables !== state.inheritedVariables;
+
+  if (forceUpdate && !keepStyles) {
     state = {
       ...state,
       guards,
@@ -563,8 +566,10 @@ export function updateRules(
 
   // If these are the same styles with no inline variables, we can skip the update.
   // A forced update still returns a new state, which is what makes the commit effect run again.
+  // Kept styles can be older than what the element publishes, so matching styles don't mean its variables match.
   if (
     state.stylesObs === stylesObs &&
+    !inheritedChanged &&
     !inlineVariables.size &&
     !publishedChanged &&
     interactions === (state.interactions ?? 0)

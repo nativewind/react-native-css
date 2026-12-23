@@ -1,5 +1,11 @@
-import { memo, use, useEffect } from "react";
-import type { ViewProps } from "react-native";
+import {
+  memo,
+  use,
+  useEffect,
+  type ComponentProps,
+  type ComponentType,
+} from "react";
+import { View as RNView, type ViewProps } from "react-native";
 
 import { act, render, screen } from "@testing-library/react-native";
 import { colorScheme, styled, vars } from "react-native-css";
@@ -902,5 +908,72 @@ test.each(["mid", "mid pressable"])(
       colorScheme.set("dark");
     });
     expect(color()).toBe("green");
+    act(() => {
+      colorScheme.set("light");
+    });
   },
 );
+
+const TwoClasses = styled(RNView, {
+  className: "style",
+  extraClassName: "extraStyle",
+} as never) as ComponentType<
+  ViewProps & { className?: string; extraClassName?: string }
+>;
+
+test.each<[string, (value: string) => ComponentProps<typeof TwoClasses>]>([
+  ["class", (value) => ({ className: `own ${value}` })],
+  ["attribute", (value) => ({ "className": "own", "aria-label": value })],
+  ["second class", (value) => ({ className: "own", extraClassName: value })],
+])(
+  "a publishing element whose %s changes as an ancestor returns to earlier variables",
+  (_, middleProps) => {
+    registerCSS(`
+      ${publisherCSS}
+      .own[aria-label="special"] { opacity: 0.5 }
+    `);
+
+    const app = (color: "red" | "green", value: string) => (
+      <View className={color}>
+        <TwoClasses {...middleProps(value)}>
+          <View testID={testID} className="leaf" />
+        </TwoClasses>
+      </View>
+    );
+    const color = (): unknown => screen.getByTestId(testID).props.style.color;
+
+    // A class used twice is cached, and then publishes the same object each time
+    render(app("red", "a")).unmount();
+    render(app("red", "a")).unmount();
+
+    const { rerender } = render(app("red", "a"));
+    rerender(app("green", "a"));
+    expect(color()).toBe("green");
+
+    rerender(app("red", "b"));
+    expect(color()).toBe("red");
+  },
+);
+
+test("an ancestor's changed variable doesn't warn that a publishing element added or removed one", () => {
+  registerCSS(publisherCSS);
+  const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+
+  const style = vars({ "--inline": 1 });
+  const app = (color: string) => (
+    <VariableContextProvider value={{ "--outer": color }}>
+      <View style={style}>
+        <TwoClasses extraClassName="own">
+          <View testID={testID} className="leaf" />
+        </TwoClasses>
+      </View>
+    </VariableContextProvider>
+  );
+
+  const { rerender } = render(app("red"));
+  rerender(app("green"));
+
+  expect(screen.getByTestId(testID).props.style.color).toBe("green");
+  expect(log).not.toHaveBeenCalled();
+  log.mockRestore();
+});
