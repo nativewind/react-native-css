@@ -1,16 +1,20 @@
 import type { StyleFunctionResolver } from "../resolve";
-import { isCssTime, TimeSymbol } from "../units";
+import { dimensionReads, isCssTime, TimeSymbol } from "../units";
 
 interface Value {
   value: number;
   isPercent: boolean;
-  /** A <time> (css-values-4 §10.9 types); reaches calc() only inside the animation shorthand */
-  isTime: boolean;
+  /**
+   * The dimension of a value that has one (css-values-4 §10.9 types). An <angle>
+   * is held in degrees; a <time> reaches calc() only inside the animation shorthand
+   */
+  unit: "deg" | "time" | undefined;
 }
 
 const precedence: Record<string, number> = { "+": 1, "-": 1, "*": 2, "/": 2 };
 
 export const calc: StyleFunctionResolver = (resolveValue, func) => {
+  const readsBefore = dimensionReads;
   const tokens = resolveValue(func[2]);
 
   if (!Array.isArray(tokens)) {
@@ -23,7 +27,7 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
 
   for (const t of tokens) {
     if (typeof t === "number") {
-      output.push({ value: round(t), isPercent: false, isTime: false });
+      output.push({ value: round(t), isPercent: false, unit: undefined });
     } else if (typeof t === "string") {
       if (t.endsWith("%")) {
         const num = parseFloat(t.slice(0, -1));
@@ -31,7 +35,7 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
         output.push({
           value: round(num / 100),
           isPercent: true,
-          isTime: false,
+          unit: undefined,
         });
       } else if (t === "+" || t === "-" || t === "*" || t === "/") {
         while (
@@ -56,13 +60,17 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
         }
         if (ops.pop() !== "(") return undefined; // mismatched parens
       } else {
-        return undefined; // invalid token
+        const degrees = toDegrees(t);
+        if (degrees === undefined) return undefined; // invalid token
+        // A length or a time is a plain number by now, and neither combines with an <angle>
+        if (dimensionReads !== readsBefore) return undefined;
+        output.push({ value: degrees, isPercent: false, unit: "deg" });
       }
     } else if (isCssTime(t)) {
       output.push({
         value: round(t[TimeSymbol]),
         isPercent: false,
-        isTime: true,
+        unit: "time",
       });
     } else {
       return undefined;
@@ -85,9 +93,9 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
       const a = stack.pop();
       if (!a || !b) return undefined;
 
-      const res: Value = { value: 0, isPercent: false, isTime: false };
-      // A <time> combines only with a <number>: no percentages, no <time> * <time>
-      if ((a.isTime || b.isTime) && (a.isPercent || b.isPercent)) {
+      const res: Value = { value: 0, isPercent: false, unit: undefined };
+      // A dimension combines only with a <number> or its own kind: no percentages
+      if ((a.unit || b.unit) && (a.isPercent || b.isPercent)) {
         return undefined;
       }
 
@@ -95,26 +103,28 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
         case "+":
         case "-": {
           if (a.isPercent !== b.isPercent) return undefined; // cannot mix
-          if (a.isTime !== b.isTime) return undefined; // <time> + <number>
+          if (a.unit !== b.unit) return undefined; // <time> + <number>, <angle> + <time>
           res.isPercent = a.isPercent;
-          res.isTime = a.isTime;
+          res.unit = a.unit;
           res.value =
             t === "+" ? round(a.value + b.value) : round(a.value - b.value);
           break;
         }
         case "*": {
           if (a.isPercent && b.isPercent) return undefined; // ambiguous
-          if (a.isTime && b.isTime) return undefined; // <time>² is no <time>
+          if (a.unit && b.unit) return undefined; // <time>² is no <time>, nor <angle>² an <angle>
           res.isPercent = a.isPercent || b.isPercent;
-          res.isTime = a.isTime || b.isTime;
+          res.unit = a.unit ?? b.unit;
           res.value = round(a.value * b.value);
           break;
         }
         case "/": {
           if (b.value === 0) return undefined;
-          if (b.isTime && !a.isTime) return undefined; // <number> / <time>
+          if (b.unit && a.unit !== b.unit) return undefined; // <number> / <time>, <angle> / <time>
+          // <angle> / <angle> is a <number>, but React Native throws on one in rotate() or skewX()
+          if (b.unit === "deg") return undefined;
           // <time> / <number> is a <time>, and <time> / <time> a <number>
-          res.isTime = a.isTime && !b.isTime;
+          res.unit = b.unit ? undefined : a.unit;
           if (a.isPercent && b.isPercent) {
             // % / % → plain number ratio
             res.isPercent = false;
@@ -137,8 +147,23 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
   if (final.isPercent) {
     return `${final.value * 100}%`;
   }
-  return final.isTime ? { [TimeSymbol]: final.value } : final.value;
+  if (final.unit === "deg") {
+    return `${round(final.value)}deg`;
+  }
+  return final.unit === "time" ? { [TimeSymbol]: final.value } : final.value;
 };
+
+// The compiler writes an <angle> as a string, "6deg" or "0.1rad"
+function toDegrees(token: string): number | undefined {
+  const unit = token.slice(-3);
+  if (token.length === 3 || (unit !== "deg" && unit !== "rad")) return;
+
+  // Number() rejects the "g" that "10grad" leaves here
+  const value = Number(token.slice(0, -3));
+  if (Number.isNaN(value)) return;
+
+  return unit === "deg" ? value : (value * 180) / Math.PI;
+}
 
 function round(number: number) {
   return Math.round((number + Number.EPSILON) * 10000) / 10000;

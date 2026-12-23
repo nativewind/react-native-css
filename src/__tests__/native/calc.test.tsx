@@ -224,3 +224,111 @@ test("dynamic clamp prefers the minimum when bounds cross and follows new values
     expect(screen.getByTestId(testID).props.style.width).toBe(expected);
   }
 });
+
+test.each([
+  ["calc(var(--angle) * -1)", "-6deg"],
+  ["calc(-1 * var(--angle))", "-6deg"],
+  ["calc(var(--angle) + 4deg)", "10deg"],
+  ["calc((var(--angle) - 2deg) / 2)", "2deg"],
+  ["calc(var(--half-turn) + 90deg)", "270deg"],
+  ["calc(calc(var(--angle) * 2) * -1)", "-12deg"],
+  // Invalid: an <angle> only adds to an <angle> and only multiplies a <number>
+  ["calc(var(--angle) + 5)", undefined],
+  ["calc(var(--angle) * var(--angle))", undefined],
+  ["calc(var(--angle) * 50%)", undefined],
+  ["calc(2 / var(--angle))", undefined],
+  ["calc(var(--angle) / 0)", undefined],
+  // React Native throws on the plain number this gives
+  ["calc(var(--angle) / 2deg)", undefined],
+  // React Native has no turn or grad, and the rest isn't used without it
+  ["calc(var(--angle) 0.25turn)", undefined],
+  ["calc(var(--angle) + 100grad)", undefined],
+  ["calc(var(--small) * 10000)", "5.7296deg"],
+  ["calc(var(--small) + 6.1deg)", "6.1006deg"],
+  ["calc(var(--decimal))", "6.1deg"],
+])("angle: %s", (value, rotate) => {
+  registerCSS(
+    `.my-class {
+        --angle: 6deg;
+        --half-turn: 3.141592653589793rad;
+        --small: 0.00001rad;
+        --decimal: 6.1deg;
+        transform: rotate(${value});
+      }`,
+    { inlineVariables: false },
+  );
+
+  render(<View testID={testID} className="my-class" />);
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    transform: rotate === undefined ? [] : [{ rotate }],
+  });
+});
+
+// React Native throws on an angle in a translate
+test.each([
+  ["transform: translateX(calc(var(--angle) * 2))", { transform: [] }],
+  ["transform: translateY(var(--angle))", { transform: [] }],
+  ["transform: translate(calc(var(--angle) * 2), 4px)", { transform: [] }],
+  ["translate: calc(var(--angle) * 2) 4px", {}],
+  [
+    "transform: translateX(calc(var(--percent) * 2))",
+    { transform: [{ translateX: "50%" }] },
+  ],
+])("translate by an angle: %s", (declaration, style) => {
+  registerCSS(`.my-class { --angle: 6deg; --percent: 25%; ${declaration}; }`, {
+    inlineVariables: false,
+  });
+
+  render(<View testID={testID} className="my-class" />);
+
+  expect(screen.getByTestId(testID).props.style ?? {}).toStrictEqual(style);
+});
+
+// CSS multiplies and divides an angle only by a number. A length or a time is one too by the time calc() reads it
+test.each([
+  ["rotate(calc(var(--angle) * 2px))", []],
+  ["rotate(calc(var(--angle) / 2px))", []],
+  ["rotate(calc(var(--angle) * 1vw))", []],
+  ["rotate(calc(var(--angle) * var(--time)))", []],
+  // The second read of a variable is cached
+  [
+    "rotate(calc(var(--angle) * var(--time))) skewX(calc(var(--angle) * var(--time)))",
+    [],
+  ],
+  [
+    "translateX(calc(var(--length) + 2px)) rotate(calc(var(--angle) * var(--number)))",
+    [{ translateX: 6 }, { rotate: "12deg" }],
+  ],
+])("an angle and another unit: %s", (value, transform) => {
+  registerCSS(
+    `.my-class {
+        --angle: 6deg;
+        --time: 2s;
+        --length: 4px;
+        --number: 2;
+        transform: ${value};
+      }`,
+    { inlineVariables: false },
+  );
+
+  render(<View testID={testID} className="my-class" />);
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({ transform });
+});
+
+test("an angle times a number that depends on a media query in rem", () => {
+  registerCSS(
+    `:root { font-size: 16px; --number: 1 }
+     @media (width >= 500px) { :root { font-size: 18px } }
+     @media (width >= 20rem) { :root { --number: 2 } }
+     .my-class { --angle: 6deg; transform: rotate(calc(var(--angle) * var(--number))) }`,
+    { inlineVariables: false },
+  );
+
+  render(<View testID={testID} className="my-class" />);
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    transform: [{ rotate: "12deg" }],
+  });
+});
