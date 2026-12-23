@@ -836,23 +836,42 @@ describe("Layout - Top Right Bottom Left", () => {
   });
   test("inset-auto", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: {
-        values: { inset: ["auto", "auto", "auto", "auto"] },
-      },
+      props: { style: { inset: "auto" } },
     });
   });
   test("inset-x-auto", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { values: { "inset-inline": ["auto", "auto"] } },
+      props: { style: { insetInline: "auto" } },
     });
   });
   test("inset-y-auto", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { values: { "inset-block": ["auto", "auto"] } },
+      props: { style: { insetBlock: "auto" } },
     });
+  });
+  test("start-auto", async () => {
+    expect(await renderCurrentTest()).toStrictEqual({
+      props: { style: { insetInlineStart: "auto" } },
+    });
+  });
+  test("end-auto", async () => {
+    expect(await renderCurrentTest()).toStrictEqual({
+      props: { style: { insetInlineEnd: "auto" } },
+    });
+  });
+  test("md:inset-auto resets inset-0", async () => {
+    // md is 48rem, and a rem is 14px
+    act(() => {
+      dimensions.set({ ...dimensions.get(), width: 671 });
+    });
+    await render(<View testID="view" className="inset-0 md:inset-auto" />);
+    const view = screen.getByTestId("view");
+    expect(view.props.style).toStrictEqual({ inset: 0 });
+
+    act(() => {
+      dimensions.set({ ...dimensions.get(), width: 672 });
+    });
+    expect(view.props.style).toStrictEqual({ inset: "auto" });
   });
   test("top-auto", async () => {
     expect(await renderCurrentTest()).toStrictEqual({

@@ -512,3 +512,70 @@ test("a rule that stops matching gives the earlier edge back", () => {
     paddingLeft: 3,
   });
 });
+
+test.each([
+  ["inset: auto", ".a { inset: 0px } .b { inset: auto }", { inset: "auto" }],
+  [
+    "inset-inline: auto",
+    ".a { inset-inline: 0px } .b { inset-inline: auto }",
+    { insetInline: "auto" },
+  ],
+  [
+    "inset-block: auto",
+    ".a { inset-block: 0px } .b { inset-block: auto }",
+    { insetBlock: "auto" },
+  ],
+  [
+    "inset: auto 3px",
+    ".a { inset: 0px } .b { inset: auto 3px }",
+    { inset: 0, top: "auto", bottom: "auto", left: 3, right: 3 },
+  ],
+  [
+    "inset-inline: auto 3px",
+    ".b { inset-inline: auto 3px }",
+    { insetInlineStart: "auto", insetInlineEnd: 3 },
+  ],
+  [
+    "inset-block: 3px auto",
+    ".b { inset-block: 3px auto }",
+    { insetBlockStart: 3, insetBlockEnd: "auto" },
+  ],
+  [
+    "inset-inline over inset",
+    ".a { inset: 0px } .b { inset-inline: auto }",
+    { inset: 0, insetInline: "auto" },
+  ],
+  ["inset over left", ".a { left: 0px } .b { inset: auto }", { inset: "auto" }],
+  [
+    "left over inset",
+    ".a { inset: auto } .b { left: 5px }",
+    { inset: "auto", left: 5 },
+  ],
+  [
+    "an !important inset",
+    ".a { inset: auto !important } .b { left: 5px }",
+    { inset: "auto" },
+  ],
+  [
+    "inset-inline-start",
+    ".a { inset-inline-start: 0px } .b { inset-inline-start: auto }",
+    { insetInlineStart: "auto" },
+  ],
+  [
+    "inset-inline-end",
+    ".a { inset-inline-end: 0px } .b { inset-inline-end: auto }",
+    { insetInlineEnd: "auto" },
+  ],
+  [
+    "inset-block-start",
+    ".a { inset-block-start: 0px } .b { inset-block-start: auto }",
+    { insetBlockStart: "auto" },
+  ],
+  [
+    "inset-block-end",
+    ".a { inset-block-end: 0px } .b { inset-block-end: auto }",
+    { insetBlockEnd: "auto" },
+  ],
+])("a written auto is kept: %s", (_, css, expected) => {
+  expect(styleOf(css)).toStrictEqual(expected);
+});
