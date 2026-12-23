@@ -9,3 +9,13 @@ export function isTransformComponent(value: unknown): value is string | number {
     (first >= 48 && first <= 57) || first === 45 || first === 43 || first === 46
   );
 }
+
+// A length, which is a number by now, or a percentage: React Native throws on an angle here
+export function isTranslateComponent(value: unknown): value is string | number {
+  return (
+    typeof value === "number" ||
+    (typeof value === "string" &&
+      value.endsWith("%") &&
+      isTransformComponent(value))
+  );
+}

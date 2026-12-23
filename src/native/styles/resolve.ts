@@ -20,7 +20,10 @@ import { gradient } from "./functions/gradient";
 import { lineHeight } from "./line-height";
 import { scaleFactor } from "./scale-factor";
 import * as shorthands from "./shorthands";
-import { isTransformComponent } from "./transform-component";
+import {
+  isTransformComponent,
+  isTranslateComponent,
+} from "./transform-component";
 import { em, isCssTime, rem, TimeSymbol, vh, vw } from "./units";
 import { varResolver } from "./variables";
 
@@ -213,7 +216,10 @@ export function resolveValue(
         const component =
           name === "scaleX" || name === "scaleY" || name === "scale"
             ? scaleFactor(resolved)
-            : typeof resolved === "string" && !isTransformComponent(resolved)
+            : typeof resolved === "string" &&
+                !(name === "translateX" || name === "translateY"
+                  ? isTranslateComponent(resolved)
+                  : isTransformComponent(resolved))
               ? null
               : resolved;
 

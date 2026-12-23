@@ -264,3 +264,23 @@ test.each([
     transform: rotate === undefined ? [] : [{ rotate }],
   });
 });
+
+// React Native throws on an angle in a translate
+test.each([
+  ["transform: translateX(calc(var(--angle) * 2))", { transform: [] }],
+  ["transform: translateY(var(--angle))", { transform: [] }],
+  ["transform: translate(calc(var(--angle) * 2), 4px)", { transform: [] }],
+  ["translate: calc(var(--angle) * 2) 4px", {}],
+  [
+    "transform: translateX(calc(var(--percent) * 2))",
+    { transform: [{ translateX: "50%" }] },
+  ],
+])("translate by an angle: %s", (declaration, style) => {
+  registerCSS(`.my-class { --angle: 6deg; --percent: 25%; ${declaration}; }`, {
+    inlineVariables: false,
+  });
+
+  render(<View testID={testID} className="my-class" />);
+
+  expect(screen.getByTestId(testID).props.style ?? {}).toStrictEqual(style);
+});
