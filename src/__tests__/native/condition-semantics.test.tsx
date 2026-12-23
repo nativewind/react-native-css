@@ -541,11 +541,11 @@ test("a feature the container runtime does not measure applies nowhere, negated 
   const get: Getter = (observable) => observable.get();
   const containers = { [DEFAULT_CONTAINER_NAME]: { key: {}, props: {} } };
 
+  expect(testContainerQuery({ m: [">", "color", 10] }, containers, get)).toBe(
+    false,
+  );
   expect(
-    testContainerQuery({ m: [">", "color", 10] }, containers, [], get),
-  ).toBe(false);
-  expect(
-    testContainerQuery({ m: ["!", [">", "color", 10]] }, containers, [], get),
+    testContainerQuery({ m: ["!", [">", "color", 10]] }, containers, get),
   ).toBe(false);
 });
 

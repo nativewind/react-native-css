@@ -1,5 +1,8 @@
 /* eslint-disable */
-import type { StyleDescriptor } from "react-native-css/compiler";
+import type {
+  AttributeQuery,
+  StyleDescriptor,
+} from "react-native-css/compiler";
 import { registeredInheritance } from "react-native-css/native-internal";
 
 import type { ComponentState } from "../react/useNativeCss";
@@ -8,6 +11,7 @@ import {
   type ContainerContextValue,
   type VariableContextValue,
 } from "../reactivity";
+import { readAttribute } from "./attributes";
 
 export const INLINE_RULE_SYMBOL = Symbol("react-native-css.inlineRule");
 export const NO_SPECIAL_STYLE = Symbol("react-native-css.noSpecialStyle");
@@ -41,7 +45,26 @@ export type RenderGuard =
   | ["d", string, any]
   | ["v", string, StyleDescriptor]
   | ["n", string, StyleDescriptor]
-  | ["c", string, ContainerContextValue[string] | undefined];
+  // A container publishes a new object on every render, so these hold only what a query reads from it
+  | ["c", string, WeakKey | undefined]
+  | ["ca", string, AttributeQuery, unknown];
+
+/** Whether two passes over an element's rules recorded the same guards */
+export function sameGuards(
+  a: RenderGuard[] | undefined,
+  b: RenderGuard[] | undefined,
+): boolean {
+  const length = a?.length ?? 0;
+  if (length !== (b?.length ?? 0)) return false;
+  for (let i = 0; i < length; i++) {
+    const x = a![i]!;
+    const y = b![i]!;
+    if (x[0] !== y[0] || x[1] !== y[1] || x[2] !== y[2] || x[3] !== y[3]) {
+      return false;
+    }
+  }
+  return true;
+}
 
 function testGuardList(
   guards: RenderGuard[] | undefined,
@@ -89,7 +112,16 @@ function testGuardList(
         break;
       case "c":
         // Containers
-        if (inheritedContainers[guard[1]] !== guard[2]) return true;
+        if (inheritedContainers[guard[1]]?.key !== guard[2]) return true;
+        break;
+      case "ca":
+        // Container attributes
+        if (
+          readAttribute(guard[2], inheritedContainers[guard[1]]?.props) !==
+          guard[3]
+        ) {
+          return true;
+        }
         break;
       default:
         guard satisfies never;
