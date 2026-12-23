@@ -20,7 +20,13 @@ describe("Layout - Aspect Ratio", () => {
       props: { style: { aspectRatio: "4/3" } },
     });
   });
+  test("aspect-auto", async () => {
+    expect(await renderCurrentTest()).toStrictEqual({
+      props: { style: { aspectRatio: undefined } },
+    });
+  });
   test("md:aspect-auto removes the ratio of aspect-square", async () => {
+    // md is 48rem, and a rem is 14px
     act(() => {
       dimensions.set({ ...dimensions.get(), width: 671 });
     });
@@ -34,6 +40,11 @@ describe("Layout - Aspect Ratio", () => {
       dimensions.set({ ...dimensions.get(), width: 672 });
     });
     expect(view.props.style).toStrictEqual({ aspectRatio: undefined });
+
+    act(() => {
+      dimensions.set({ ...dimensions.get(), width: 671 });
+    });
+    expect(view.props.style).toStrictEqual({ aspectRatio: 1 });
   });
 });
 

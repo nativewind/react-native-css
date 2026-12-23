@@ -2861,9 +2861,8 @@ export function parseAspectRatio({
   if (!value.ratio) {
     // Plain `auto` removes an earlier ratio. Reanimated throws on "auto"
     return "unset";
-  } else if (value.auto) {
-    return "auto";
   } else {
+    // `auto <ratio>` is the ratio for an element without a natural one, such as a View
     const [width, height] = value.ratio;
     if (width === height) {
       return 1;
