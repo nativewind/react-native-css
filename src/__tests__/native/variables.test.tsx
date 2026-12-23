@@ -1,13 +1,14 @@
-import { memo, useEffect } from "react";
+import { memo, use, useEffect } from "react";
 import type { ViewProps } from "react-native";
 
-import { render, screen } from "@testing-library/react-native";
-import { styled, vars } from "react-native-css";
+import { act, render, screen } from "@testing-library/react-native";
+import { colorScheme, styled, vars } from "react-native-css";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 // `react-native-css` is the web surface to TypeScript, so the native
 // `VariableContextProvider` signature is reached through `/native`.
 import { VariableContextProvider } from "react-native-css/native";
+import { VariableContext } from "react-native-css/native-internal";
 
 test("inline variable", () => {
   registerCSS(`.my-class { width: var(--my-var); --my-var: 10px; }`);
@@ -776,3 +777,125 @@ test.each(["unset", "inherit"])(
     });
   },
 );
+
+const publisherCSS = `
+  .red { --outer: red } .green { --outer: green }
+  .own { --own: 1 } .other { --other: 2 }
+  .derived { --derived: var(--outer) }
+  .leaf { color: var(--outer); z-index: var(--own, 0) }
+  .leaf-derived { color: var(--derived) }
+`;
+
+test.each([
+  ["class", "own", "leaf"],
+  ["class", "derived", "leaf-derived"],
+  ["vars()", "own", "leaf"],
+  ["vars()", "derived", "leaf-derived"],
+])(
+  "an ancestor's changed %s variable passes through a .%s element",
+  (ancestor, middle, leaf) => {
+    registerCSS(publisherCSS);
+
+    const app = (color: "red" | "green") => (
+      <View
+        {...(ancestor === "class"
+          ? { className: color }
+          : { style: vars({ "--outer": color }) })}
+      >
+        <View className={middle}>
+          <View testID={testID} className={leaf} />
+        </View>
+      </View>
+    );
+    const color = (): unknown => screen.getByTestId(testID).props.style.color;
+
+    const { rerender } = render(app("red"));
+    expect(color()).toBe("red");
+
+    rerender(app("green"));
+    expect(color()).toBe("green");
+
+    rerender(app("red"));
+    expect(color()).toBe("red");
+  },
+);
+
+test("a changed variable passes through several publishing elements", () => {
+  registerCSS(publisherCSS);
+
+  const app = (color: string) => (
+    <View style={vars({ "--outer": color })}>
+      <View className="own">
+        <View className="other">
+          <View style={vars({ "--inline": 1 })}>
+            <View testID={testID} className="leaf" />
+          </View>
+        </View>
+      </View>
+    </View>
+  );
+  const style = (): unknown => screen.getByTestId(testID).props.style;
+
+  const { rerender } = render(app("red"));
+  expect(style()).toStrictEqual({ color: "red", zIndex: 1 });
+
+  rerender(app("blue"));
+  expect(style()).toStrictEqual({ color: "blue", zIndex: 1 });
+});
+
+test("a publishing element only publishes a new value when what it inherits or declares changes", () => {
+  registerCSS(publisherCSS);
+
+  const published: unknown[] = [];
+  function Probe() {
+    published.push(use(VariableContext));
+    return null;
+  }
+  // A new element each time, so the probe renders even when the context is unchanged
+  const app = (outer: string, id: string) => (
+    <View className={outer}>
+      <View className="own" testID={id}>
+        <Probe />
+      </View>
+    </View>
+  );
+
+  const { rerender } = render(app("red", "a"));
+  rerender(app("red", "b"));
+  expect(published.at(-1)).toBe(published[0]);
+
+  rerender(app("green", "b"));
+  const changed = published.at(-1);
+  expect(changed).not.toBe(published[0]);
+
+  rerender(app("green", "c"));
+  expect(published.at(-1)).toBe(changed);
+});
+
+test("a publishing element reads the current variables when its own value later changes", () => {
+  registerCSS(`
+    :root { --pick: var(--light) }
+    @media (prefers-color-scheme: dark) { :root { --pick: var(--dark) } }
+    .mid { --own: 1; color: var(--pick) }
+  `);
+  act(() => {
+    colorScheme.set("light");
+  });
+
+  const app = (dark: string) => (
+    <View style={vars({ "--light": "red", "--dark": dark })}>
+      <View testID={testID} className="mid" />
+    </View>
+  );
+  const color = (): unknown => screen.getByTestId(testID).props.style.color;
+
+  const { rerender } = render(app("blue"));
+  expect(color()).toBe("red");
+
+  // Not read in the light scheme
+  rerender(app("green"));
+  act(() => {
+    colorScheme.set("dark");
+  });
+  expect(color()).toBe("green");
+});

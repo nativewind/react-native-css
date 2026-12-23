@@ -127,7 +127,11 @@ export function testGuards(
 
   // calculateProps only records "v" and "n" guards (dependent on inheritedVariables
   // and registeredInheritance, which stylesObs already subscribes to directly).
-  if (state.stylesObs && inheritedVariables !== state.inheritedVariables) {
+  // A publisher can keep styles made from older inherited variables, so it always compares them
+  if (
+    state.stylesObs &&
+    (state.variables || inheritedVariables !== state.inheritedVariables)
+  ) {
     return testGuardList(
       state.stylesObs.get().guards,
       currentProps,

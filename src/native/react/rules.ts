@@ -62,6 +62,8 @@ export function updateRules(
   inheritedContainers = state.inheritedContainers,
   forceUpdate = false,
   isRerender = true,
+  // Nothing the element's own styles read has changed, so only what it publishes is derived again
+  keepStyles = false,
 ): ComponentState {
   const configs = state.configs;
 
@@ -111,6 +113,16 @@ export function updateRules(
             if (Boolean(variables) !== Boolean(state.variables)) {
               warnVariableChange(source);
             }
+          }
+
+          if (keepStyles) {
+            return {
+              ...state,
+              currentProps,
+              inheritedVariables,
+              inheritedContainers,
+              variables,
+            };
           }
 
           if (plan.ruleReads[1] !== plan.notifier.version) {
@@ -517,6 +529,17 @@ export function updateRules(
     for (const variable of inlineVariables) {
       rules.add(variable);
     }
+  }
+
+  if (keepStyles) {
+    return {
+      ...state,
+      currentProps,
+      inheritedVariables,
+      inheritedContainers,
+      variables,
+      containers,
+    };
   }
 
   // Generate a StyleObservable for this unique set of rules / variables.
