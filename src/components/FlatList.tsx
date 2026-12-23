@@ -20,7 +20,7 @@ const mapping: StyledConfiguration<typeof RNFlatList> = {
 export const FlatList = copyComponentProperties(RNFlatList, function <
   ItemT,
 >(props: StyledProps<FlatListProps<ItemT>, typeof mapping>) {
-  return useCssElement(RNFlatList, props, mapping);
+  return useCssElement(RNFlatList, props, mapping, true);
 }) as unknown as typeof RNFlatList &
   (<ItemT>(
     props: StyledProps<

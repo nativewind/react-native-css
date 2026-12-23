@@ -276,6 +276,8 @@ export function useNativeCss(
   type: ComponentType<any>,
   originalProps: Record<string, any> | undefined | null,
   configs: Config[] = defaultConfigs,
+  /** Always render the variable provider, as adding it later remounts the children */
+  keepProvider = false,
 ) {
   // Detect unstyled single-config default views up front so mount allocates
   // zero controller/state/effect objects on unstyled views and zero wrapper
@@ -467,9 +469,9 @@ export function useNativeCss(
     type = animatedComponentFamily(type);
   }
 
-  if (state.variables) {
+  if (state.variables || keepProvider) {
     props = {
-      value: state.variables,
+      value: state.variables ?? inheritedVariables,
       children: createElement(type, props),
     };
     type = VariableContext.Provider;

@@ -16,7 +16,7 @@ const mapping: StyledConfiguration<typeof RNScrollView> = {
 export const ScrollView = copyComponentProperties(
   RNScrollView,
   (props: StyledProps<ScrollViewProps, typeof mapping>) => {
-    return useCssElement(RNScrollView, props, mapping);
+    return useCssElement(RNScrollView, props, mapping, true);
   },
 );
 

@@ -24,7 +24,7 @@ export const VirtualizedList = copyComponentProperties(
   function <ItemT>(
     props: StyledProps<VirtualizedListProps<ItemT>, typeof mapping>,
   ) {
-    return useCssElement(RNVirtualizedList, props, mapping);
+    return useCssElement(RNVirtualizedList, props, mapping, true);
   },
 ) as unknown as typeof RNVirtualizedList &
   (<ItemT>(
