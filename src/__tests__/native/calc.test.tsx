@@ -1,4 +1,7 @@
+import { Animated, StyleSheet } from "react-native";
+
 import { render, screen } from "@testing-library/react-native";
+import { styled, vars } from "react-native-css";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 
@@ -520,10 +523,14 @@ test.each([
   "transform: rotateX(var(--percent))",
   "transform: skewX(var(--percent))",
   "rotate: var(--percent)",
+  "transform: rotate(var(--list))",
+  "transform: rotateX(var(--list))",
+  "transform: skewX(var(--list))",
+  'transform: rotate("  deg")',
 ])("no angle: %s", (declaration) => {
   for (const inlineVariables of [undefined, false] as const) {
     registerCSS(
-      `.my-class { --number: 2; --percent: 50%; --fraction: 1 / 2; --time: 2s; --second: 1s; ${declaration}; }`,
+      `.my-class { --number: 2; --percent: 50%; --fraction: 1 / 2; --list: 10deg 20deg; --time: 2s; --second: 1s; ${declaration}; }`,
       { inlineVariables },
     );
 
@@ -548,4 +555,25 @@ test("max() skips a safe area inset that isn't there", () => {
   expect(screen.getByTestId(testID).props.style).toStrictEqual({
     paddingBottom: 16,
   });
+});
+
+test("an Animated value from vars() reaches an angle", () => {
+  registerCSS(`.my-class { transform: rotateX(var(--angle)); }`);
+  const angle = new Animated.Value(0.5).interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0deg", "90deg"],
+  });
+
+  const AnimatedView = styled(Animated.View, { className: "style" });
+  render(
+    <AnimatedView
+      testID={testID}
+      className="my-class"
+      style={vars({ "--angle": angle as never })}
+    />,
+  );
+
+  expect(
+    StyleSheet.flatten(screen.getByTestId(testID).props.style as object),
+  ).toStrictEqual({ transform: [{ rotateX: "45deg" }] });
 });

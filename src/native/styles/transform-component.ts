@@ -12,10 +12,12 @@ export function isTransformComponent(value: unknown): value is string | number {
   );
 }
 
-// React Native throws on an angle that isn't in deg or rad. transform and hue-rotate() also take a plain 0 (css-transforms-1 §9)
+// React Native throws on an angle that isn't in deg or rad. A transform function also takes a plain 0 (css-transforms-1 §9)
 export function angleComponent(value: unknown): string | null {
   if (value === 0) return "0deg";
-  return typeof value === "string" && toDegrees(value) !== undefined
+  return typeof value === "string" &&
+    isTransformComponent(value) &&
+    toDegrees(value) !== undefined
     ? value
     : null;
 }

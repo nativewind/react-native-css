@@ -104,7 +104,7 @@ export function toDegrees(token: string): number | undefined {
 
   // Number() rejects the "g" that "10grad" leaves here
   const value = Number(token.slice(0, -3));
-  if (Number.isNaN(value)) return;
+  if (!Number.isFinite(value)) return;
 
   return unit === "deg" ? value : (value * 180) / Math.PI;
 }

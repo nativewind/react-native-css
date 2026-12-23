@@ -337,7 +337,9 @@ export function resolveValue(
         const component =
           name === "scaleX" || name === "scaleY" || name === "scale"
             ? scaleFactor(resolved)
-            : angleKeys.has(name) && typeof resolved !== "object"
+            : // An Animated value is an object too, and has to stay
+              angleKeys.has(name) &&
+                (typeof resolved !== "object" || Array.isArray(resolved))
               ? angleComponent(resolved)
               : typeof resolved === "string" &&
                   !(name === "translateX" || name === "translateY"
