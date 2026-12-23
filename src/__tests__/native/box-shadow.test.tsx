@@ -764,6 +764,20 @@ describe("shadow values from runtime variables", () => {
   });
 });
 
+test("a platformColor() color reaches the shadow as the platform's object", () => {
+  registerCSS(`
+    .test {
+      box-shadow: 0 0 0 2px platformColor(label);
+    }
+  `);
+
+  render(<View testID={testID} className="test" />);
+  const component = screen.getByTestId(testID);
+
+  expect(component.props.style.boxShadow[0].color).toStrictEqual({
+    semantic: ["label"],
+  });
+});
 describe("@property defaults with shadow variables", () => {
   test("transparent defaults are filtered", () => {
     registerCSS(`
@@ -828,21 +842,6 @@ describe("@property defaults with shadow variables", () => {
       spreadDistance: 2,
     });
     expect(component.props.style.boxShadow[0].color).toBe("#000000");
-  });
-
-  test("a platformColor() color reaches the shadow as the platform's object", () => {
-    registerCSS(`
-      .test {
-        box-shadow: 0 0 0 2px platformColor(label);
-      }
-    `);
-
-    render(<View testID={testID} className="test" />);
-    const component = screen.getByTestId(testID);
-
-    expect(component.props.style.boxShadow[0].color).toStrictEqual({
-      semantic: ["label"],
-    });
   });
 
   test("three vars with two transparent (Tailwind ring pattern)", () => {

@@ -29,6 +29,30 @@ describe.each([
     expect(screen.getByTestId("current").props).toHaveProperty(prop, seed);
   });
 
+  test("opacity modifiers and gradients can use it", async () => {
+    colorScheme.set(scheme);
+    await render(
+      <TextInput
+        testID="current"
+        className="bg-current/50 border-current/25 bg-linear-to-r from-current to-red-500"
+      />,
+    );
+    const { style } = screen.getByTestId("current").props;
+
+    expect(style).toHaveProperty(
+      "backgroundColor",
+      mixedSeed.replace("1)", "0.5)"),
+    );
+    expect(style).toHaveProperty(
+      "borderColor",
+      mixedSeed.replace("1)", "0.25)"),
+    );
+    expect(style).toHaveProperty(
+      "experimental_backgroundImage",
+      `linear-gradient(to right, ${seed} 0%, #fb2c36 100%)`,
+    );
+  });
+
   // Tailwind mixes the shadow color with `color-mix()`, which the runtime writes as `rgba()`.
   test(`shadow-current paints ${mixedSeed}`, async () => {
     colorScheme.set(scheme);

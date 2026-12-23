@@ -64,13 +64,15 @@ declare global {
     | undefined;
 }
 
+// color's initial value, CanvasText, is concrete: Android paints no color from ?attr/textColorPrimary, and iOS resolves a border's, outline's or shadow's PlatformColor against the system appearance (react/react-native#57836)
+export const INITIAL_COLOR: VariableValue[] = [
+  ["#FFFFFF", [["=", "prefers-color-scheme", "dark"]]],
+  ["#000000"],
+];
+
 function seedRootRegistry(root: ReturnType<typeof rootVariableFamily>) {
   root("__rn-css-rem").set([[14]]);
-  // color's initial value, CanvasText, is concrete: Android paints no color from ?attr/textColorPrimary, and iOS resolves a border's, outline's or shadow's PlatformColor against the system appearance (react/react-native#57836)
-  root("__rn-css-color").set([
-    ["#FFFFFF", [["=", "prefers-color-scheme", "dark"]]],
-    ["#000000"],
-  ]);
+  root("__rn-css-color").set(INITIAL_COLOR);
 }
 
 // Seeded with the registries, so a copy that loads after the stylesheet inject keeps the project's rem

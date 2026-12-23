@@ -1,3 +1,5 @@
+import { Platform } from "react-native";
+
 import { act, render, screen } from "@testing-library/react-native";
 import { compile } from "react-native-css/compiler";
 import { TextInput } from "react-native-css/components/TextInput";
@@ -134,4 +136,51 @@ test("a scheme-conditioned :root color overrides the seed in that scheme", () =>
   expect(screen.getByTestId(testID).props.style).toStrictEqual({
     color: "#eee",
   });
+});
+
+test("a :root color set only in one scheme leaves the seed in the other", () => {
+  colorScheme.set("light");
+  registerCSS(`
+    @media (prefers-color-scheme: dark) {
+      :root { color: #eeeeee; }
+    }
+    .c { color: currentcolor; }
+  `);
+  render(<View testID={testID} className="c" />);
+  const element = screen.getByTestId(testID);
+  expect(element.props.style).toStrictEqual({ color: "#000000" });
+
+  act(() => {
+    colorScheme.set("dark");
+  });
+  expect(element.props.style).toStrictEqual({ color: "#eee" });
+});
+
+test("a :root color set only on Android leaves the seed on iOS", () => {
+  colorScheme.set("light");
+  registerCSS(`
+    @media android {
+      :root { color: platformColor("?attr/textColorPrimary"); }
+    }
+    .c { color: currentcolor; }
+  `);
+  const os = jest.replaceProperty(Platform, "OS", "ios");
+  const { unmount } = render(<View testID={testID} className="c" />);
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    color: "#000000",
+  });
+  unmount();
+
+  os.replaceValue("android");
+  registerCSS(`
+    @media android {
+      :root { color: platformColor("?attr/textColorPrimary"); }
+    }
+    .c { color: currentcolor; }
+  `);
+  render(<View testID={testID} className="c" />);
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    color: { semantic: ["?attr/textColorPrimary"] },
+  });
+  os.restore();
 });
