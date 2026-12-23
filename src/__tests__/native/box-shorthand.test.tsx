@@ -93,13 +93,47 @@ test.each([
   "padding: 0px 0px 0px var(--unset)",
   "padding: var(--unset) var(--two)",
   "padding: env(safe-area-inset-top) 2px",
+  "padding: calc(1px + 1deg) 2px",
   "--nested: var(--unset) 2px; padding: var(--nested)",
-])("a missing value doesn't move the others: %s", (css) => {
-  expect(styleOf(`.a { ${css} }`)).not.toHaveProperty("paddingTop");
-  expect(styleOf(`.a { padding-left: 9px; ${css} }`)).toHaveProperty(
-    "paddingLeft",
-    9,
+  "--nested: var(--unset) 2px; padding: var(--nested) 1px",
+  "padding: var(--unset, 1px var(--unset)) 2px",
+])("a missing value sets nothing, but still replaces: %s", (css) => {
+  expect(styleOf(`.a { ${css} }`)).toStrictEqual({});
+  for (const earlier of [
+    "padding: 9px",
+    "padding-left: 9px",
+    "padding: 8px 9px",
+    "padding: var(--two)",
+  ]) {
+    expect(styleOf(`.a { ${earlier}; ${css} }`)).toStrictEqual({});
+    expect(styleOf(`.b { ${earlier} } .a { ${css} }`, "a b")).toStrictEqual({});
+  }
+});
+
+test("a missing value in a keyframe", () => {
+  registerCSS(
+    `${root} @keyframes grow { to { padding: var(--one) var(--unset) } }
+     .a { animation: grow 1s }`,
+    { inlineVariables: false },
   );
+  render(<View testID={testID} className="a" />);
+  expect(screen.getByTestId(testID).props.jestInlineStyle).toMatchObject({
+    animationName: [{ to: {} }],
+  });
+});
+
+test("a value the compiler can't read doesn't move the others", () => {
+  expect(
+    styleOf(`.a { color: red; padding: var(--one) 1ch 2px }`),
+  ).toStrictEqual({ color: "#f00" });
+});
+
+test("equal values stay on the shorthand", () => {
+  expect(
+    styleOf(
+      `.a { --same: 4px 4px; padding-inline: var(--same); margin: var(--same) }`,
+    ),
+  ).toStrictEqual({ paddingHorizontal: 4, margin: 4 });
 });
 
 test("a component's own prop isn't split", () => {
@@ -157,6 +191,7 @@ test.each([
   "padding: var(--five)",
   "border-radius: 1px / var(--one)",
   "border-radius: var(--one) / var(--one)",
+  "--ratio: 0 / 0; border-radius: var(--ratio) var(--one)",
 ])("%s draws nothing", (declaration) => {
   expect(styleOf(`.a { ${declaration} }`)).toStrictEqual({});
   // Like any value that can't be drawn, it still replaces an earlier one
@@ -166,7 +201,7 @@ test.each([
       "a b",
     ),
   ).not.toHaveProperty(
-    declaration.split(":")[0] === "padding" ? "padding" : "borderRadius",
+    declaration.startsWith("padding") ? "padding" : "borderRadius",
   );
 });
 

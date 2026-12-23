@@ -427,9 +427,6 @@ export function applyDeclarations(
       let sides: readonly string[] | undefined;
       if (Array.isArray(value) && typeof propPath === "string") {
         sides = boxShorthands.get(propPath);
-        if (sides && hasMissingToken(declaration[0], value, get, options)) {
-          value = undefined;
-        }
       }
 
       // A runtime value that resolves to nothing removes the property, as css-variables-1 §3.1 resets one a var() leaves without a value
@@ -441,11 +438,17 @@ export function applyDeclarations(
       if (sides === undefined) {
         applyValue(target, prop, value);
       } else {
+        // Whatever it writes, even nothing, it replaces what these declarations wrote before it
         delete target[prop];
-        // It also replaces what these declarations wrote before it
-        removeOverriddenEdges(target, [declaration], leftMeansEnd());
-        splitBoxShorthand(target, sides, value);
-        split = true;
+        if (!split) {
+          removeOverriddenEdges(target, [declaration], leftMeansEnd());
+        }
+        if (
+          !hasMissingToken(declaration[0], value, get, options) &&
+          splitBoxShorthand(target, prop, sides, value)
+        ) {
+          split = true;
+        }
       }
     }
   }
