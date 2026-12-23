@@ -333,3 +333,44 @@ test("an angle times a number that depends on a media query in rem", () => {
     transform: [{ rotate: "12deg" }],
   });
 });
+
+test.each([false, undefined] as const)(
+  "an angle times a responsive ratio of lengths (inlineVariables: %s)",
+  (inlineVariables) => {
+    registerCSS(
+      `.my-class { --angle: 6deg; --ratio: 1; transform: rotate(calc(var(--angle) * var(--ratio))) }
+       @media (width >= 1px) { .my-class { --ratio: calc(20px / 10px) } }`,
+      { inlineVariables },
+    );
+
+    render(<View testID={testID} className="my-class" />);
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({
+      transform: [{ rotate: "12deg" }],
+    });
+  },
+);
+
+test.each([
+  "calc(var(--angle) * (20px / 10px))",
+  "calc(var(--angle) * var(--length) / 10px)",
+  "calc(var(--angle) * (2rem / 1rem))",
+  "calc(var(--angle) * (var(--time) / 1s))",
+])("units that cancel out beside an angle: %s", (value) => {
+  registerCSS(
+    `.my-class {
+        --angle: 6deg;
+        --length: 20px;
+        --time: 2s;
+        --second: 1s;
+        transform: rotate(${value.replace("1s", "var(--second)")});
+      }`,
+    { inlineVariables: false },
+  );
+
+  render(<View testID={testID} className="my-class" />);
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    transform: [{ rotate: "12deg" }],
+  });
+});

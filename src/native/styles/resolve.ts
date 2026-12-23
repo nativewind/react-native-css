@@ -120,6 +120,43 @@ export function resolveOutsideLineHeight(
   }
 }
 
+/** Lengths and times are plain numbers by the time calc() reads them, so an angle beside one is worked out again with their units, which have to cancel out */
+const resolveCalc: StyleFunctionResolver = (resolve, func, get, options) => {
+  const readsBefore = dimensionReads;
+  const value: unknown = functions.calc(resolve, func, get, options);
+
+  if (
+    dimensionReads === readsBefore ||
+    typeof value !== "string" ||
+    !value.endsWith("deg") ||
+    (keepLengths && timeMode === 1)
+  ) {
+    return value;
+  }
+
+  // Variables cache what they resolve to, and only this calc() can use a <time> object
+  const inlineVariables = options.inlineVariables;
+  const typedOptions: ResolveValueOptions = {
+    ...options,
+    inlineVariables: inlineVariables ? { ...inlineVariables } : undefined,
+  };
+  const previousKeepLengths = keepLengths;
+  const previousTimeMode = timeMode;
+  keepLengths = true;
+  timeMode = 1;
+  try {
+    return functions.calc(
+      (descriptor) => resolveValue(descriptor, get, typedOptions),
+      func,
+      get,
+      typedOptions,
+    );
+  } finally {
+    keepLengths = previousKeepLengths;
+    timeMode = previousTimeMode;
+  }
+};
+
 /** The functions that tell a length from a number among their own operands */
 const typedFunctions = new Set(["calc", "clamp", "max", "min"]);
 
@@ -127,6 +164,7 @@ const functionResolvers = {
   ...shorthands,
   "animation": resolveAnimation,
   ...functions,
+  "calc": resolveCalc,
   "linear-gradient": gradient,
   "radial-gradient": gradient,
   "lineHeight": resolveLineHeight,
