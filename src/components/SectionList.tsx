@@ -39,4 +39,22 @@ export const SectionList = copyComponentProperties(RNSectionList, function <
     >,
   ) => ReactNode);
 
+let virtualizedSectionList: typeof RNSectionList | undefined;
+
+/**
+ * Wraps React Native's VirtualizedSectionList, which takes the same props. It's
+ * passed in, not imported, as react-native-web doesn't export it and some
+ * bundlers reject an import of a missing name.
+ */
+export function wrapVirtualizedSectionList(
+  type: typeof RNSectionList | undefined,
+) {
+  if (!type) return undefined;
+  return (virtualizedSectionList ??= copyComponentProperties(
+    type,
+    (props: StyledProps<SectionListProps<unknown>, typeof mapping>) =>
+      useCssElement(type, props, mapping),
+  ));
+}
+
 export default SectionList;

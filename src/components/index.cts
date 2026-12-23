@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-call */
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
@@ -93,7 +94,9 @@ module.exports = {
     return require("./TouchableWithoutFeedback").TouchableWithoutFeedback;
   },
   get VirtualizedSectionList() {
-    return require("react-native").VirtualizedSectionList;
+    return require("./SectionList").wrapVirtualizedSectionList(
+      require("react-native").VirtualizedSectionList,
+    );
   },
   get unstable_VirtualView() {
     return require("react-native").unstable_VirtualView;

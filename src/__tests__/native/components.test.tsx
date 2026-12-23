@@ -197,3 +197,37 @@ test("SectionList maps its header and footer class names, and leaves the rest to
   expect(list.props.ListFooterComponentStyle).toStrictEqual({ padding: 3 });
   expect(typeof ref.current?.scrollToLocation).toBe("function");
 });
+
+test("VirtualizedSectionList maps its header and footer class names", () => {
+  registerCSS(`.header { padding: 2px; } .footer { padding: 3px; }`);
+  // The entry apps load, where Jest would pick index.ts. React Native leaves
+  // this component out of its types.
+  const components = jest.requireActual<{
+    VirtualizedSectionList: typeof RNSectionList;
+  }>("../../components/index.cts");
+  const { VirtualizedSectionList } = components;
+  const ref = createRef<RNSectionList>();
+
+  const result = render(
+    <VirtualizedSectionList
+      ref={ref}
+      testID={testID}
+      sections={[]}
+      getItem={() => undefined}
+      getItemCount={() => 0}
+      className="list"
+      ListHeaderComponent={<View />}
+      ListHeaderComponentClassName="header"
+      ListFooterComponent={<View />}
+      ListFooterComponentClassName="footer"
+    />,
+  );
+  const props = result.getByTestId(testID).props as Record<string, unknown>;
+
+  expect(props.className).toBe("list");
+  expect(props.ListHeaderComponentStyle).toStrictEqual({ padding: 2 });
+  expect(props.ListFooterComponentStyle).toStrictEqual({ padding: 3 });
+  expect(typeof ref.current?.scrollToLocation).toBe("function");
+  // A new type on each read would remount the list on every render
+  expect(components.VirtualizedSectionList).toBe(VirtualizedSectionList);
+});
