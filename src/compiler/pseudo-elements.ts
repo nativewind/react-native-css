@@ -29,13 +29,8 @@ export function modifyRuleForPlaceholder(
 
 /** The color becomes a prop for the pseudo-element, so it isn't the `currentcolor` of its element or the element's children. Its font size still reaches the element, so `em` has to follow it */
 function withoutColorVariable(rule: StyleRule): StyleRule {
-  const variables = rule.v?.filter(([name]) => name !== "__rn-css-color");
-
-  if (variables?.length) {
-    rule.v = variables;
-  } else {
-    delete rule.v;
-  }
+  // Kept even when empty: it makes the element a variable provider, so a text color can come and go without remounting it
+  rule.v &&= rule.v.filter(([name]) => name !== "__rn-css-color");
 
   return rule;
 }

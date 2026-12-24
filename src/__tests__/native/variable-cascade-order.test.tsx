@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { vars } from "react-native-css";
 import { ScrollView } from "react-native-css/components/ScrollView";
@@ -222,3 +224,29 @@ test("a pseudo-element's font size reaches the element, so its em does too", () 
     lineHeight: 30,
   });
 });
+
+test.each(["selection", "placeholder"])(
+  "a text color can come and go next to a ::%s color without remounting",
+  (pseudoElement) => {
+    registerCSS(
+      `.red { color: red } .pseudo::${pseudoElement} { color: gray }`,
+    );
+    let mounts = 0;
+    function Child() {
+      useEffect(() => {
+        mounts++;
+      }, []);
+      return null;
+    }
+    const tree = (className: string) => (
+      <View className={className}>
+        <Child />
+      </View>
+    );
+
+    render(tree("pseudo"));
+    screen.rerender(tree("pseudo red"));
+    screen.rerender(tree("pseudo"));
+    expect(mounts).toBe(1);
+  },
+);
