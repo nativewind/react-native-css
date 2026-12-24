@@ -28,13 +28,13 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
 
   for (const t of tokens) {
     if (typeof t === "number") {
-      output.push({ value: round(t), isPercent: false, unit: 0 });
+      output.push({ value: t, isPercent: false, unit: 0 });
     } else if (typeof t === "string") {
       if (t.endsWith("%")) {
         const num = parseFloat(t.slice(0, -1));
         if (Number.isNaN(num)) return undefined;
         output.push({
-          value: round(num / 100),
+          value: num / 100,
           isPercent: true,
           unit: 0,
         });
@@ -62,7 +62,7 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
         if (ops.pop() !== "(") return undefined; // mismatched parens
       } else if (t.endsWith("px")) {
         output.push({
-          value: round(parseFloat(t)),
+          value: parseFloat(t),
           isPercent: false,
           unit: PX,
         });
@@ -73,7 +73,7 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
       }
     } else if (isCssTime(t)) {
       output.push({
-        value: round(t[TimeSymbol]),
+        value: t[TimeSymbol],
         isPercent: false,
         unit: TIME,
       });
@@ -106,15 +106,14 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
           if (a.unit !== b.unit) return undefined; // <time> + <number>, <angle> + <time>
           res.isPercent = a.isPercent;
           res.unit = a.unit;
-          res.value =
-            t === "+" ? round(a.value + b.value) : round(a.value - b.value);
+          res.value = t === "+" ? a.value + b.value : a.value - b.value;
           break;
         }
         case "*": {
           if (a.isPercent && b.isPercent) return undefined; // ambiguous
           res.isPercent = a.isPercent || b.isPercent;
           res.unit = a.unit + b.unit;
-          res.value = round(a.value * b.value);
+          res.value = a.value * b.value;
           break;
         }
         case "/": {
@@ -123,10 +122,10 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
           if (a.isPercent && b.isPercent) {
             // % / % → plain number ratio
             res.isPercent = false;
-            res.value = round(a.value / b.value);
+            res.value = a.value / b.value;
           } else {
             res.isPercent = a.isPercent || b.isPercent;
-            res.value = round(a.value / b.value);
+            res.value = a.value / b.value;
           }
           break;
         }
@@ -142,18 +141,18 @@ export const calc: StyleFunctionResolver = (resolveValue, func) => {
   if (final.isPercent) {
     // A dimension beside a percentage has to cancel out
     if (final.unit !== 0) return undefined;
-    return `${final.value * 100}%`;
+    return `${round(final.value * 100)}%`;
   }
   if (final.unit === DEG) {
     return `${round(final.value)}deg`;
   }
   if (final.unit === PX) {
-    return `${final.value}px`;
+    return `${round(final.value)}px`;
   }
   if (final.unit === TIME) {
-    return { [TimeSymbol]: final.value };
+    return { [TimeSymbol]: round(final.value) };
   }
-  return final.unit === 0 ? final.value : undefined; // <time>² is no value
+  return final.unit === 0 ? round(final.value) : undefined; // <time>² is no value
 };
 
 function round(number: number) {
