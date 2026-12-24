@@ -215,7 +215,8 @@ export function updateRules(
   let usesVariables = false;
 
   let variables: VariableContextValue | undefined;
-  let ruleVariableNames: Set<string> | undefined;
+  // Each variable the rules set, with the rule its value came from
+  let ruleVariables: Map<string, StyleRule> | undefined;
   let publishedChanged = false;
   let containers: string[] | undefined;
   const inlineVariables = new Set<InlineVariable>();
@@ -309,7 +310,6 @@ export function updateRules(
     }
 
     let ruleGuards: RenderGuard[] | undefined;
-    let variableRules: StyleRule[] | undefined;
 
     for (let rule of styleRuleSet) {
       usesVariables ||= Boolean(rule.dv);
@@ -347,7 +347,24 @@ export function updateRules(
       }
 
       if (rule.v) {
-        (variableRules ??= []).push(rule);
+        if (variables === inheritedVariables) {
+          variables = { ...inheritedVariables };
+        }
+
+        ruleVariables ??= new Map();
+        for (const v of rule.v) {
+          // Children inherit the winning rule's value, wherever its class is in the className. Between className props, the later one wins
+          const setBy = ruleVariables.get(v[0]);
+          if (
+            setBy !== undefined &&
+            specificityCompareFn(setBy, rule) > 0 &&
+            styleRuleSet.includes(setBy)
+          ) {
+            continue;
+          }
+          variables![v[0]] = v[1];
+          ruleVariables.set(v[0], rule);
+        }
       }
 
       if (rule.c) {
@@ -373,25 +390,6 @@ export function updateRules(
 
       // Add the rule to the set and update the hash
       rules.add(rule);
-    }
-
-    if (variableRules) {
-      if (variables === inheritedVariables) {
-        variables = { ...inheritedVariables };
-      }
-
-      // In cascade order, so children inherit the winning rule's variables. Between className props, the later one wins
-      if (variableRules.length > 1) {
-        variableRules.sort(specificityCompareFn);
-      }
-
-      ruleVariableNames ??= new Set();
-      for (const rule of variableRules) {
-        for (const v of rule.v!) {
-          variables![v[0]] = v[1];
-          ruleVariableNames.add(v[0]);
-        }
-      }
     }
 
     if (canUseScalarGuards) {
@@ -528,10 +526,10 @@ export function updateRules(
       variables = published;
     }
 
-    if (variables && ruleVariableNames) {
+    if (variables && ruleVariables) {
       publishedChanged = substituteOwnReferences(
         variables,
-        ruleVariableNames,
+        ruleVariables,
         inlineVariables,
         state.variables,
         getRead(),
