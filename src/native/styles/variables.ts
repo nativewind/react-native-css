@@ -239,7 +239,7 @@ function substituteOwnValues(
 // Returns whether a value the element publishes differs from the one it published last
 export function substituteOwnReferences(
   variables: VariableContextValue,
-  ruleVariableNames: Pick<ReadonlyMap<string, unknown>, "has" | "keys">,
+  ruleVariableNames: ReadonlySet<string>,
   inlineVariables: ReadonlySet<InlineVariable>,
   previous: Readonly<VariableContextValue> | undefined,
   get: Getter,
@@ -253,7 +253,7 @@ export function substituteOwnReferences(
   let changed = false;
 
   // An inline vars() value is a value, never a reference, so only the rules' variables need rewriting
-  for (const name of ruleVariableNames.keys()) {
+  for (const name of ruleVariableNames) {
     // Read without subscribing: if a later stylesheet flips `inherits` on a name this element publishes, the change is
     // picked up only when the element next updates for another reason. In practice that matters only during Fast Refresh.
     if (registeredInheritance(name).get()) {
