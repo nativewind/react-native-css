@@ -157,6 +157,21 @@ test("a later className prop still wins over an earlier one for the children", (
   expect(screen.getByTestId(testID).props.style).toStrictEqual({ width: 1 });
 });
 
+test("a later className prop's winning class overrides an earlier prop's", () => {
+  registerCSS(
+    `.a { --x: 1px } .b { --x: 2px } .c { --x: 3px } .child { width: var(--x) }`,
+    { inlineVariables: false },
+  );
+
+  render(
+    <ScrollView className="c" contentContainerClassName="b a">
+      <View testID={testID} className="child" />
+    </ScrollView>,
+  );
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({ width: 2 });
+});
+
 test.each(["selection", "placeholder"])(
   "a ::%s color is neither the element's currentcolor nor its children's",
   (pseudoElement) => {
