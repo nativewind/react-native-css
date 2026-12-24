@@ -15,6 +15,11 @@ const EdgeWrites = Specificity.EdgeWrites;
 /** The variable the `direction` property sets beside the style, for the element and its descendants */
 export const DIRECTION = "__rn-css-direction";
 
+/** Any other value is invalid or left unset, so the direction is inherited */
+export function isDirection(value: unknown): value is "ltr" | "rtl" {
+  return value === "ltr" || value === "rtl";
+}
+
 interface EdgeKey {
   readonly writes: number;
   readonly overrides: number;

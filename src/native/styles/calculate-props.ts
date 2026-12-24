@@ -11,6 +11,7 @@ import {
   boxShorthands,
   dependsOnDirection,
   DIRECTION,
+  isDirection,
   removeOverriddenEdges,
   removeSplitSides,
   Specificity as S,
@@ -29,21 +30,19 @@ import { resolveValue, type ResolveValueOptions } from "./resolve";
 type Rules = readonly (StyleRule | InlineVariable | VariableContextValue)[];
 type Target = string | readonly string[];
 
-// What the rules set as the direction of a style target. A component's other targets sit inside the one `style` sets, so they inherit from it
+// What the rules set as the direction of a style target
 function targetDirection(rules: Rules, target: Target): StyleDescriptor {
-  let inherited: StyleDescriptor;
-  // Last first, as the last rule wins
+  // Last first, as the last rule wins, and the last declaration in it
   for (let i = rules.length - 1; i >= 0; i--) {
     const rule = rules[i]!;
     if (VAR_SYMBOL in rule || !rule.v) continue;
-    for (const variable of rule.v) {
-      if (variable[0] !== DIRECTION) continue;
-      const ruleTarget = rule.target || "style";
-      if (samePath(ruleTarget, target)) return variable[1];
-      if (ruleTarget === "style") inherited ??= variable[1];
+    if (!samePath(rule.target || "style", target)) continue;
+    for (let j = rule.v.length - 1; j >= 0; j--) {
+      const variable = rule.v[j]!;
+      if (variable[0] === DIRECTION) return variable[1];
     }
   }
-  return inherited;
+  return undefined;
 }
 
 // Right-to-left, React Native lays left out as start and right as end on every element, unless the app turned that off with I18nManager.swapLeftAndRightInRTL(false). Otherwise start and end follow the element's direction
@@ -57,22 +56,24 @@ function leftMeansEnd(
   const appIsRTL = I18nManager.isRTL;
   if (appIsRTL && I18nManager.doLeftAndRightSwapInRTL !== false) return false;
   // Not looked up as a var() would be: a direction on :root or * sets the variable, but React Native never gets the style
-  const own = (
+  const compute = (value: StyleDescriptor): unknown =>
+    value === undefined || isDirection(value)
+      ? value
+      : resolveValue(value, get, options);
+  let direction = compute(
     rules
       ? targetDirection(rules, target)
-      : options.inlineVariables?.[DIRECTION]
-  ) as StyleDescriptor;
-  let direction: unknown =
-    own === undefined || own === "ltr" || own === "rtl"
-      ? own
-      : resolveValue(own, get, options);
-  // `unset` resolves to null, and direction inherits
-  if (direction == null && options.inheritedVariables) {
-    const inherited = options.inheritedVariables[DIRECTION];
-    direction = inherited;
-    guards.push(["v", DIRECTION, inherited]);
+      : (options.inlineVariables?.[DIRECTION] as StyleDescriptor),
+  );
+  // A component's other targets sit inside the one `style` sets, so they inherit from it
+  if (rules && !isDirection(direction) && !samePath("style", target)) {
+    direction = compute(targetDirection(rules, "style"));
   }
-  return direction == null ? appIsRTL : direction === "rtl";
+  if (!isDirection(direction) && options.inheritedVariables) {
+    direction = options.inheritedVariables[DIRECTION];
+    guards.push(["v", DIRECTION, options.inheritedVariables[DIRECTION]]);
+  }
+  return isDirection(direction) ? direction === "rtl" : appIsRTL;
 }
 
 // In a right-to-left app React Native swaps left for start on every element, whatever its own direction. Otherwise

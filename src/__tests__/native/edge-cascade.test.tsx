@@ -1,4 +1,4 @@
-import { memo, useEffect } from "react";
+import { memo, useContext, useEffect } from "react";
 import { I18nManager, StyleSheet } from "react-native";
 
 import { act, render, screen } from "@testing-library/react-native";
@@ -7,6 +7,7 @@ import { ScrollView } from "react-native-css/components/ScrollView";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 import { colorScheme, styled } from "react-native-css/native";
+import { VariableContext } from "react-native-css/native-internal";
 
 type Style = Record<string, unknown>;
 type Value = string | number | undefined;
@@ -963,3 +964,137 @@ test.each([undefined, false] as const)(
     }
   },
 );
+
+const startEdges = `
+  .rtl { direction: rtl }
+  .ps { padding-inline-start: 10px }
+  .pl0 { padding-left: 0 }
+`;
+const ltrEdges = { paddingLeft: 0 };
+const rtlEdges = { paddingInlineStart: 10, paddingLeft: 0 };
+
+function edgesOf(style: Style | Style[]) {
+  const { direction: _, ...rest } = StyleSheet.flatten(style) as Style;
+  return rest;
+}
+
+test("a direction from a variable resolves for the children as it does for the element", () => {
+  registerCSS(
+    `${startEdges}
+      @property --own { syntax: "*"; inherits: false }
+      * { --all: ltr }
+      .own { --own: ltr }
+      .all { --all: rtl }
+      .dir-own { direction: var(--own) }
+      .dir-all { direction: var(--all) }
+      .ref { --a: 1px; --b: var(--a); --c: ltr }
+      .dir-ref { direction: var(--b) }
+      .a2 { --a: 2px; width: var(--b) }
+    `,
+    { inlineVariables: false },
+  );
+  const childStyle = (parent: string, own: string, child: string) => {
+    const { unmount } = render(
+      <View className="rtl">
+        <View className={parent}>
+          <View className={own}>
+            <View testID={testID} className={child} />
+          </View>
+        </View>
+      </View>,
+    );
+    const style = screen.getByTestId(testID).props.style as Style;
+    unmount();
+    return style;
+  };
+
+  // The element doesn't inherit --own, and * declares --all on it
+  expect(childStyle("own", "dir-own", "ps pl0")).toStrictEqual(rtlEdges);
+  expect(childStyle("all", "dir-all", "ps pl0")).toStrictEqual(ltrEdges);
+  // Reading a variable for the direction leaves it as it was for the children
+  expect(childStyle("ref", "dir-ref", "a2")).toStrictEqual(
+    childStyle("ref", "", "a2"),
+  );
+});
+
+test("the last direction in a rule wins", () => {
+  registerCSS(
+    `${startEdges}
+      .x { --a: rtl; --b: ltr; direction: var(--a); direction: var(--b) }
+    `,
+    { inlineVariables: false },
+  );
+  render(<View testID={testID} className="x ps pl0" />);
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    direction: "ltr",
+    ...ltrEdges,
+  });
+});
+
+test.each([
+  ["a class", { contentContainerClassName: "reset ps pl0" }],
+  [
+    "an inline style",
+    {
+      contentContainerClassName: "ps pl0",
+      contentContainerStyle: { direction: undefined },
+    },
+  ],
+] as const)(
+  "content whose direction is unset by %s inherits it from the outer style",
+  (_, props) => {
+    registerCSS(`${startEdges} .reset { direction: unset }`);
+    render(
+      <ScrollView testID="scroll" className="rtl" {...props}>
+        <View testID={testID} className="ps pl0" />
+      </ScrollView>,
+    );
+    expect(
+      edgesOf(
+        screen.getByTestId("scroll").props.contentContainerStyle as Style,
+      ),
+    ).toMatchObject(rtlEdges);
+    expect(screen.getByTestId(testID).props.style).toStrictEqual(rtlEdges);
+  },
+);
+
+test("an invalid direction is inherited, as in React Native", () => {
+  registerCSS(
+    `${startEdges} .invalid { --dir: sideways; direction: var(--dir) }`,
+    { inlineVariables: false },
+  );
+  for (const props of [
+    { className: "invalid ps pl0" },
+    { className: "ps pl0", style: { direction: "toString" as "ltr" } },
+  ]) {
+    const { unmount } = render(
+      <View className="rtl">
+        <View testID="parent" {...props}>
+          <View testID={testID} className="ps pl0" />
+        </View>
+      </View>,
+    );
+    expect(
+      edgesOf(screen.getByTestId("parent").props.style as Style),
+    ).toStrictEqual(rtlEdges);
+    expect(screen.getByTestId(testID).props.style).toStrictEqual(rtlEdges);
+    unmount();
+  }
+});
+
+test("a direction from a variable doesn't rerender the children when nothing they inherit changes", () => {
+  registerCSS(`.dir { --dir: rtl; direction: var(--dir) }`, {
+    inlineVariables: false,
+  });
+  let renders = 0;
+  const Child = memo(function Child() {
+    useContext(VariableContext);
+    renders++;
+    return null;
+  });
+  const child = <Child />;
+
+  render(<View className="dir">{child}</View>);
+  screen.rerender(<View className="dir unknown">{child}</View>);
+  expect(renders).toBe(1);
+});

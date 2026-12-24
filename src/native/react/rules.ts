@@ -9,6 +9,7 @@ import {
   dependsOnDirection,
   DIRECTION,
   inlineSpecificity,
+  isDirection,
   Specificity,
   specificityCompareFn,
 } from "react-native-css/utilities";
@@ -248,6 +249,8 @@ export function updateRules(
     : undefined;
   // Each variable the rules set, with the rule its value came from
   let ruleVariables: Map<string, StyleRule> | undefined;
+  // What an earlier className prop set as the direction, which a later one's children inherit through it
+  let outerDirection: StyleDescriptor;
   let publishedChanged = false;
   let containers: string[] | undefined;
   const inlineVariables = new Set<InlineVariable>();
@@ -337,7 +340,11 @@ export function updateRules(
         variables ??= inheritedVariables;
         // It joins the cascade as a rule, above the classes and below an !important one
         styleRuleSet.push(
-          inlineDirectionRules[direction] ?? unsetDirectionRule,
+          direction === "ltr"
+            ? ltrRule
+            : direction === "rtl"
+              ? rtlRule
+              : unsetDirectionRule,
         );
       }
     }
@@ -403,6 +410,13 @@ export function updateRules(
             styleRuleSet.includes(setBy)
           ) {
             continue;
+          }
+          if (
+            v[0] === DIRECTION &&
+            setBy !== undefined &&
+            !styleRuleSet.includes(setBy)
+          ) {
+            outerDirection = variables![DIRECTION] as StyleDescriptor;
           }
           variables![v[0]] = v[1];
           ruleVariables.set(v[0], rule);
@@ -581,6 +595,21 @@ export function updateRules(
     }
 
     if (variables && ruleVariables) {
+      // Only a runtime value needs more, so most elements skip this
+      if (
+        variables[DIRECTION] !== undefined &&
+        !isDirection(variables[DIRECTION])
+      ) {
+        publishDirection(
+          variables,
+          ruleVariables,
+          inlineVariables,
+          inheritedVariables,
+          outerDirection,
+          getRead(),
+        );
+      }
+
       publishedChanged = substituteOwnReferences(
         variables,
         ruleVariables,
@@ -592,18 +621,6 @@ export function updateRules(
 
     for (const variable of inlineVariables) {
       rules.add(variable);
-    }
-  }
-
-  if (variables && ruleVariables) {
-    const direction = variables[DIRECTION];
-    // Only a runtime value needs more, so most elements stop here
-    if (
-      typeof direction !== "string"
-        ? direction !== undefined
-        : direction !== "ltr" && direction !== "rtl"
-    ) {
-      publishDirection(variables, inheritedVariables, getRead());
     }
   }
 
@@ -685,21 +702,36 @@ const getRuleVariation = weakFamily((rule: StyleRule) => {
 // Children inherit the computed direction, so theirs doesn't change with a variable they set themselves
 function publishDirection(
   variables: VariableContextValue,
+  ruleVariables: ReadonlyMap<string, StyleRule>,
+  inlineVariables: ReadonlySet<InlineVariable>,
   inheritedVariables: VariableContextValue | undefined,
+  outerDirection: StyleDescriptor,
   read: Getter,
 ) {
-  const computed = resolveValue(variables[DIRECTION] as StyleDescriptor, read, {
-    inlineVariables: variables as unknown as InlineVariable,
-    inheritedVariables,
-  }) as StyleDescriptor | null;
-  variables[DIRECTION] = computed ?? inheritedVariables?.[DIRECTION];
+  // Only what the element sets itself. Resolving also writes to this object, so it can't be the one the children get
+  const ownVariables: InlineVariable = { [VAR_SYMBOL]: "inline" };
+  for (const name of ruleVariables.keys()) {
+    ownVariables[name] = variables[name];
+  }
+  Object.assign(ownVariables, ...inlineVariables);
+
+  const options = { inlineVariables: ownVariables, inheritedVariables };
+  let direction: unknown = resolveValue(
+    variables[DIRECTION] as StyleDescriptor,
+    read,
+    options,
+  );
+  if (!isDirection(direction)) {
+    direction = resolveValue(outerDirection, read, options);
+  }
+  variables[DIRECTION] = isDirection(direction)
+    ? direction
+    : inheritedVariables?.[DIRECTION];
 }
 
 // Constants, as the resolved styles are cached by the identity of their rules
-const inlineDirectionRules: Record<string, StyleRule | undefined> = {
-  ltr: { s: inlineSpecificity, v: [[DIRECTION, "ltr"]] },
-  rtl: { s: inlineSpecificity, v: [[DIRECTION, "rtl"]] },
-};
+const ltrRule: StyleRule = { s: inlineSpecificity, v: [[DIRECTION, "ltr"]] };
+const rtlRule: StyleRule = { s: inlineSpecificity, v: [[DIRECTION, "rtl"]] };
 
 // In React Native, a later style whose direction has no value clears an earlier one
 const unsetDirectionRule: StyleRule = {
