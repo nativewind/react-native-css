@@ -90,15 +90,8 @@ export const useCssElement = <
   component: C,
   incomingProps: Props,
   mapping: M,
-  /** @internal */
-  keepProvider?: boolean,
 ) => {
-  return useNativeCss(
-    component,
-    incomingProps,
-    mappingToConfig(mapping),
-    keepProvider,
-  );
+  return useNativeCss(component, incomingProps, mappingToConfig(mapping));
 };
 
 // any, as in v4: the value is used directly as a style prop, which takes no

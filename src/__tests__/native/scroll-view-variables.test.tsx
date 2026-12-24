@@ -5,10 +5,9 @@ import {
   type ReactElement,
 } from "react";
 import {
-  FlatList as RNFlatList,
   ScrollView as RNScrollView,
   SectionList as RNSectionList,
-  VirtualizedList as RNVirtualizedList,
+  View as RNView,
 } from "react-native";
 
 import { render, screen } from "@testing-library/react-native";
@@ -18,7 +17,9 @@ import { Text } from "react-native-css/components/Text";
 import { View } from "react-native-css/components/View";
 import { VirtualizedList } from "react-native-css/components/VirtualizedList";
 import { registerCSS } from "react-native-css/jest";
-import { vars } from "react-native-css/native";
+import { useCssElement, vars } from "react-native-css/native";
+
+import { keepProvider } from "../../utilities/keep-provider";
 
 const mounted = jest.fn();
 
@@ -50,21 +51,15 @@ const data = [1];
 const renderItem = () => row;
 
 const lists = [
-  [
-    "ScrollView",
-    RNScrollView,
-    (props: object) => <ScrollView {...props}>{row}</ScrollView>,
-  ],
+  ["ScrollView", (props: object) => <ScrollView {...props}>{row}</ScrollView>],
   [
     "FlatList",
-    RNFlatList,
     (props: object) => (
       <FlatList {...props} data={data} renderItem={renderItem} />
     ),
   ],
   [
     "VirtualizedList",
-    RNVirtualizedList,
     (props: object) => (
       <VirtualizedList
         {...props}
@@ -78,7 +73,6 @@ const lists = [
   [
     // As `globalClassNamePolyfill` does, className reaches the inner ScrollView
     "SectionList",
-    RNSectionList,
     (props: object) => (
       <RNSectionList
         {...props}
@@ -90,7 +84,7 @@ const lists = [
   ],
 ] as const;
 
-describe.each(lists)("%s", (_name, type, list) => {
+describe.each(lists)("%s", (_name, list) => {
   test.each([
     ["a text colour", {}, { className: "red" }],
     ["a second class", { className: "base" }, { className: "base red" }],
@@ -104,8 +98,9 @@ describe.each(lists)("%s", (_name, type, list) => {
       { className: "container blue" },
     ],
   ])("keeps its children when %s is added and removed", (_, before, after) => {
+    // Every list renders one, and it holds the scroll position
     const instance = () =>
-      screen.UNSAFE_getByType(type as ComponentType<object>)
+      screen.UNSAFE_getByType(RNScrollView as ComponentType<object>)
         .instance as unknown;
 
     const log = jest.spyOn(console, "log").mockImplementation();
@@ -184,4 +179,33 @@ test("does not rerender its children when nothing changed", () => {
   screen.rerender(tree(""));
 
   expect(rendered).not.toHaveBeenCalled();
+});
+
+test("a removed inline direction doesn't stop inherited variables from updating", () => {
+  const tree = (className: string, style?: object) => (
+    <View className={className}>
+      <ScrollView style={style}>{row}</ScrollView>
+    </View>
+  );
+
+  render(tree("blue", { direction: "rtl" }));
+  screen.rerender(tree("blue"));
+  screen.rerender(tree("green"));
+  expect(screen.getByTestId("row")).toHaveStyle({ color: "green" });
+  expect(mounted).toHaveBeenCalledTimes(1);
+});
+
+test("a component with a single className prop keeps its children too", () => {
+  const log = jest.spyOn(console, "log").mockImplementation();
+  const mapping = keepProvider({ className: "style" } as const);
+  function List(props: { className?: string }) {
+    return useCssElement(RNView, { ...props, children: row }, mapping);
+  }
+
+  render(<List />);
+  for (const className of ["base", "red", "base red", undefined]) {
+    screen.rerender(<List className={className} />);
+  }
+  expect(mounted).toHaveBeenCalledTimes(1);
+  expect(log).not.toHaveBeenCalled();
 });

@@ -38,7 +38,6 @@ export const useCssElement = <C extends ReactComponent>(
   component: C,
   incomingProps: Props,
   mapping: StyledConfiguration<C>,
-  _keepProvider?: boolean,
 ) => {
   let props = { ...incomingProps };
 

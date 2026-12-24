@@ -137,7 +137,7 @@ export function updateRules(
 
           if (process.env.NODE_ENV !== "production" && isRerender) {
             if (
-              !state.keepsProvider &&
+              !config.keepsProvider &&
               Boolean(variables) !== Boolean(state.variables)
             ) {
               warnVariableChange(source);
@@ -495,7 +495,7 @@ export function updateRules(
         const pressable = activeFamily.has(weakKey);
 
         if (
-          !state.keepsProvider &&
+          !config.keepsProvider &&
           Boolean(variables) !== Boolean(state.variables)
         ) {
           if (providesDirection) {
