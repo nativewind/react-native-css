@@ -1,7 +1,7 @@
 /* eslint-disable */
 import type { InlineVariable, StyleRule } from "react-native-css/compiler";
 import { StyleCollection } from "react-native-css/native-internal";
-import { specificityCompareFn } from "react-native-css/utilities";
+import { Specificity, specificityCompareFn } from "react-native-css/utilities";
 
 import { testRule } from "../conditions";
 import { DEFAULT_CONTAINER_NAME } from "../conditions/container-query";
@@ -48,6 +48,9 @@ import {
 } from "./useNativeCss";
 
 export { generateHash, INLINE_RULE_SYMBOL, MAX_PLAN_CACHE };
+
+// An import is slower to read, and this runs for every rule that sets variables
+const PseudoElements = Specificity.PseudoElements;
 
 function warnVariableChange(source: unknown) {
   console.log(
@@ -351,8 +354,11 @@ export function updateRules(
           variables = { ...inheritedVariables };
         }
 
+        // Children never inherit a pseudo-element's variables
+        const ownVariables = rule.s[PseudoElements] ? [] : rule.v;
+
         ruleVariables ??= new Map();
-        for (const v of rule.v) {
+        for (const v of ownVariables) {
           // Children inherit the winning rule's value, wherever its class is in the className. Between className props, the later one wins
           const setBy = ruleVariables.get(v[0]);
           if (

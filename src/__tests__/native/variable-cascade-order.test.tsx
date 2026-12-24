@@ -226,6 +226,30 @@ test("a pseudo-element's font size reaches the element, so its em does too", () 
 });
 
 test.each(["selection", "placeholder"])(
+  "children don't inherit a variable a ::%s declares",
+  (pseudoElement) => {
+    registerCSS(
+      `.a { --x: 1px } .pseudo::${pseudoElement} { --x: 9px } .active:active { opacity: 0.5 } .child { width: var(--x, 0px) }`,
+      { inlineVariables: false },
+    );
+
+    for (const [className, width] of [
+      ["a pseudo", 1],
+      ["pseudo a", 1],
+      ["pseudo", 0],
+    ] as const) {
+      expect(childStyles(className)).toStrictEqual([{ width }, { width }]);
+      screen.unmount();
+      expect(childStyles(`${className} active`)).toStrictEqual([
+        { width },
+        { width },
+      ]);
+      screen.unmount();
+    }
+  },
+);
+
+test.each(["selection", "placeholder"])(
   "a text color can come and go next to a ::%s color without remounting",
   (pseudoElement) => {
     registerCSS(
