@@ -1,10 +1,13 @@
+import { memo, useContext, useEffect } from "react";
 import { I18nManager, StyleSheet } from "react-native";
 
-import { render, screen } from "@testing-library/react-native";
+import { act, render, screen } from "@testing-library/react-native";
 import { compile } from "react-native-css/compiler";
+import { ScrollView } from "react-native-css/components/ScrollView";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
-import { styled } from "react-native-css/native";
+import { colorScheme, styled } from "react-native-css/native";
+import { VariableContext } from "react-native-css/native-internal";
 
 type Style = Record<string, unknown>;
 type Value = string | number | undefined;
@@ -511,4 +514,587 @@ test("a rule that stops matching gives the earlier edge back", () => {
   expect(screen.getByTestId(testID).props.style).toStrictEqual({
     paddingLeft: 3,
   });
+});
+
+// start and end follow the element's direction, unless the app is right-to-left and React Native swaps left and right
+describe.each<[string, Direction, "rtl" | "ltr", boolean]>([
+  ["rtl in a left-to-right app", { rtl: false, swap: true }, "rtl", true],
+  ["ltr in a left-to-right app", { rtl: false, swap: true }, "ltr", false],
+  ["ltr in a right-to-left app", { rtl: true, swap: true }, "ltr", false],
+  [
+    "ltr in a right-to-left app that keeps left physical",
+    { rtl: true, swap: false },
+    "ltr",
+    false,
+  ],
+  [
+    "rtl in a right-to-left app that keeps left physical",
+    { rtl: true, swap: false },
+    "rtl",
+    true,
+  ],
+])("an element reading %s", (_, app, value, leftIsEnd) => {
+  // The physical side that is paddingInlineStart, and the one that isn't
+  const [startSide, endSide] = leftIsEnd
+    ? ["Right", "Left"]
+    : ["Left", "Right"];
+
+  test.each(["own", "parent's", "later rule's"])(
+    "with the %s direction class",
+    (source) => {
+      setDirection(app);
+      const padding = `.ps { padding-inline-start: 10px } .start { padding-${startSide.toLowerCase()}: 0 } .end { padding-${endSide.toLowerCase()}: 0 }`;
+      const direction = `.dir { direction: ${value} }`;
+      registerCSS(
+        source === "later rule's"
+          ? `${padding} ${direction}`
+          : `${direction} ${padding}`,
+      );
+
+      const styleFor = (side: "start" | "end") => {
+        const className = `ps ${side}`;
+        const { unmount } = render(
+          source === "parent's" ? (
+            <View className="dir">
+              <View testID={testID} className={className} />
+            </View>
+          ) : (
+            <View testID={testID} className={`dir ${className}`} />
+          ),
+        );
+        const style = StyleSheet.flatten(
+          screen.getByTestId(testID).props.style as Style,
+        ) as Style;
+        unmount();
+        delete style.direction;
+        return style;
+      };
+
+      // Rendered twice, as the second use of a className takes the cached path
+      for (let i = 0; i < 2; i++) {
+        expect(styleFor("start")).toStrictEqual({
+          [`padding${startSide}`]: 0,
+        });
+        expect(styleFor("end")).toStrictEqual({
+          paddingInlineStart: 10,
+          [`padding${endSide}`]: 0,
+        });
+      }
+    },
+  );
+});
+
+test.each([
+  ["a plain", ""],
+  // A press handler keeps the element off the cached className path
+  ["a pressable", ".box:active { opacity: 0.5 }"],
+])("%s element follows a change to its parent's direction", (_, extra) => {
+  registerCSS(`
+    .ltr { direction: ltr }
+    .rtl { direction: rtl }
+    .ps { padding-inline-start: 10px }
+    .pl0 { padding-left: 0 }
+    ${extra}
+  `);
+  let mounts = 0;
+  function Child() {
+    useEffect(() => {
+      mounts++;
+    }, []);
+    return <View testID={testID} className="box ps pl0" />;
+  }
+  const tree = (parent: string) => (
+    <View className={parent}>
+      <Child />
+    </View>
+  );
+  const style = () => screen.getByTestId(testID).props.style as unknown;
+
+  // The second use of a className takes the cached path
+  render(tree("ltr")).unmount();
+  mounts = 0;
+  const view = render(tree("ltr"));
+  expect(style()).toStrictEqual({ paddingLeft: 0 });
+  view.rerender(tree("rtl"));
+  expect(style()).toStrictEqual({ paddingInlineStart: 10, paddingLeft: 0 });
+  view.rerender(tree("ltr"));
+  expect(style()).toStrictEqual({ paddingLeft: 0 });
+  expect(mounts).toBe(1);
+});
+
+// React Native never gets a style from these, so the views stay in the app's direction
+test.each([":root", "*"])("a direction on %s changes nothing", (selector) => {
+  registerCSS(`
+    ${selector} { direction: rtl }
+    .ps { padding-inline-start: 10px }
+    .pl0 { padding-left: 0 }
+  `);
+  render(<View testID={testID} className="ps pl0" />);
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    paddingLeft: 0,
+  });
+});
+
+test.each([
+  [
+    "style ignores the content's",
+    "ps pr0",
+    "rtl",
+    { paddingRight: 0, paddingInlineStart: 10 },
+    undefined,
+  ],
+  ["content has its own", "ltr", "rtl ps pr0", undefined, { paddingRight: 0 }],
+  [
+    "content inherits the style's",
+    "rtl",
+    "ps pr0",
+    undefined,
+    { paddingRight: 0 },
+  ],
+])(
+  "a ScrollView's direction: %s",
+  (_, className, content, style, contentStyle) => {
+    registerCSS(`
+    .ltr { direction: ltr }
+    .rtl { direction: rtl }
+    .ps { padding-inline-start: 10px }
+    .pr0 { padding-right: 0 }
+  `);
+    // Rendered twice, as the second use of a className can take a cached path
+    for (let i = 0; i < 2; i++) {
+      const { unmount } = render(
+        <ScrollView
+          testID={testID}
+          className={className}
+          contentContainerClassName={content}
+        />,
+      );
+      const { props } = screen.getByTestId(testID);
+      if (style) expect(props.style).toStrictEqual(style);
+      if (contentStyle) {
+        expect(props.contentContainerStyle).toMatchObject(contentStyle);
+        expect(props.contentContainerStyle).not.toHaveProperty(
+          "paddingInlineStart",
+        );
+      }
+      unmount();
+    }
+  },
+);
+
+test("a corner follows the element's direction", () => {
+  registerCSS(`
+    .rtl { direction: rtl }
+    .ss { border-start-start-radius: 10px }
+    .tl { border-top-left-radius: 0 }
+    .tr { border-top-right-radius: 0 }
+  `);
+  const { rerender } = render(<View testID={testID} className="rtl ss tl" />);
+  const style = () => screen.getByTestId(testID).props.style as unknown;
+  expect(style()).toStrictEqual({
+    direction: "rtl",
+    borderStartStartRadius: 10,
+    borderTopLeftRadius: 0,
+  });
+  rerender(<View testID={testID} className="rtl ss tr" />);
+  expect(style()).toStrictEqual({ direction: "rtl", borderTopRightRadius: 0 });
+});
+
+test.each([
+  ["an unrelated property", "margin-inline: var(--two); color: red"],
+  ["a block side", "margin-block: var(--two); margin-top: 5px"],
+  ["a block start", "padding: var(--two); padding-block-start: 5px"],
+])("%s after a split shorthand doesn't follow the direction", (_, body) => {
+  registerCSS(
+    `.rtl { direction: rtl }
+     .ltr { direction: ltr }
+     .a { --two: 1px 2px; ${body} }`,
+    { inlineVariables: false },
+  );
+  const tree = (direction: string) => (
+    <View className={direction}>
+      <View testID={testID} className="a" />
+    </View>
+  );
+  render(tree("ltr"));
+  const style = () => screen.getByTestId(testID).props.style as unknown;
+  const before = style();
+  screen.rerender(tree("rtl"));
+  expect(style()).toBe(before);
+});
+
+test("a direction under a media query is followed as the query changes", () => {
+  registerCSS(`
+    @media (prefers-color-scheme: dark) { .rtl { direction: rtl } }
+    .ps { padding-inline-start: 10px }
+    .pl0 { padding-left: 0 }
+  `);
+  act(() => {
+    colorScheme.set("light");
+  });
+  render(
+    <View className="rtl">
+      <View testID={testID} className="ps pl0" />
+    </View>,
+  );
+  const style = () => screen.getByTestId(testID).props.style as unknown;
+
+  expect(style()).toStrictEqual({ paddingLeft: 0 });
+  act(() => {
+    colorScheme.set("dark");
+  });
+  expect(style()).toStrictEqual({ paddingInlineStart: 10, paddingLeft: 0 });
+  act(() => {
+    colorScheme.set("light");
+  });
+  expect(style()).toStrictEqual({ paddingLeft: 0 });
+});
+
+test("an !important edge follows the direction over a normal one", () => {
+  registerCSS(`
+    .rtl { direction: rtl }
+    .ps { padding-inline-start: 10px }
+    .pl0 { padding-left: 0 !important }
+    .pr0 { padding-right: 0 !important }
+  `);
+  const styleFor = (className: string) => {
+    const { unmount } = render(<View testID={testID} className={className} />);
+    const style = StyleSheet.flatten(
+      screen.getByTestId(testID).props.style as Style,
+    );
+    unmount();
+    return style;
+  };
+
+  expect(styleFor("rtl ps pl0")).toStrictEqual({
+    direction: "rtl",
+    paddingInlineStart: 10,
+    paddingLeft: 0,
+  });
+  expect(styleFor("rtl ps pr0")).toStrictEqual({
+    direction: "rtl",
+    paddingRight: 0,
+  });
+});
+
+test("a side after a shorthand split at runtime follows the direction", () => {
+  registerCSS(
+    `.rtl { direction: rtl }
+     .ltr { direction: ltr }
+     .a { --two: 1px 2px; margin-inline: var(--two); margin-left: 3px }`,
+    { inlineVariables: false },
+  );
+  const tree = (direction: string) => (
+    <View className={direction}>
+      <View testID={testID} className="a" />
+    </View>
+  );
+  render(tree("rtl"));
+  const style = () =>
+    StyleSheet.flatten(screen.getByTestId(testID).props.style as object);
+
+  expect(style()).toStrictEqual({ marginInlineStart: 1, marginLeft: 3 });
+
+  screen.rerender(tree("ltr"));
+  expect(style()).toStrictEqual({ marginInlineEnd: 2, marginLeft: 3 });
+});
+
+describe("an inline direction", () => {
+  const css = `
+    .rtl { direction: rtl }
+    .rtl-important { direction: rtl !important }
+    .ps { padding-inline-start: 10px }
+    .pl0 { padding-left: 0 }
+  `;
+  const ltrStyle = { paddingLeft: 0 };
+  const rtlStyle = { paddingInlineStart: 10, paddingLeft: 0 };
+  const style = () =>
+    StyleSheet.flatten(screen.getByTestId(testID).props.style as Style);
+
+  test.each([
+    ["wins over the element's class", "rtl", "ltr", ltrStyle],
+    ["loses to an !important class", "rtl-important", "ltr", rtlStyle],
+    ["counts without a class", "", "rtl", rtlStyle],
+    ["without a value clears the class's", "rtl", undefined, ltrStyle],
+  ] as const)("%s", (_name, className, direction, expected) => {
+    registerCSS(css);
+    // Rendered twice, as the second use of a className takes the cached path
+    for (let i = 0; i < 2; i++) {
+      const { unmount } = render(
+        <View
+          testID={testID}
+          className={`${className} ps pl0`}
+          style={{ direction }}
+        />,
+      );
+      const { direction: _, ...edges } = style() as Style;
+      expect(edges).toStrictEqual(expected);
+      unmount();
+    }
+  });
+
+  test.each([
+    ["an unstyled parent", undefined],
+    ["a parent with a class", "p"],
+  ])("reaches the children of %s without remounting them", (_, className) => {
+    registerCSS(`${css} .p { opacity: 1 }`);
+    let mounts = 0;
+    let renders = 0;
+    const Child = memo(function Child() {
+      useEffect(() => {
+        mounts++;
+      }, []);
+      renders++;
+      return <View testID={testID} className="ps pl0" />;
+    });
+    const child = <Child />;
+    const tree = (direction?: "ltr" | "rtl") => (
+      <View className="rtl">
+        <View className={className} style={{ direction }}>
+          {child}
+        </View>
+      </View>
+    );
+
+    render(tree("ltr"));
+    expect(style()).toStrictEqual(ltrStyle);
+    screen.rerender(tree());
+    expect(style()).toStrictEqual(rtlStyle);
+    screen.rerender(tree("ltr"));
+    expect(style()).toStrictEqual(ltrStyle);
+    expect(mounts).toBe(1);
+    expect(renders).toBe(1);
+  });
+
+  test("remounts the children only the first time it's added after mounting", () => {
+    const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    registerCSS(css);
+    let mounts = 0;
+    function Child() {
+      useEffect(() => {
+        mounts++;
+      }, []);
+      return <View testID={testID} className="ps pl0" />;
+    }
+    const tree = (inline: object) => (
+      <View style={inline}>
+        <Child />
+      </View>
+    );
+
+    render(tree({}));
+    screen.rerender(tree({ direction: "rtl" }));
+    expect(style()).toStrictEqual(rtlStyle);
+    expect(mounts).toBe(2);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0]?.[0]).toContain("inline style added a direction");
+
+    screen.rerender(tree({}));
+    expect(style()).toStrictEqual(ltrStyle);
+    screen.rerender(tree({ direction: "rtl" }));
+    expect(style()).toStrictEqual(rtlStyle);
+    expect(mounts).toBe(2);
+    log.mockRestore();
+  });
+});
+
+test("will-change-variable lets an inline direction come later without remounting the children", () => {
+  registerCSS(".ps { padding-inline-start: 10px } .pl0 { padding-left: 0 }");
+  let mounts = 0;
+  function Child() {
+    useEffect(() => {
+      mounts++;
+    }, []);
+    return <View testID={testID} className="ps pl0" />;
+  }
+  const tree = (inline: object) => (
+    <View className="will-change-variable" style={inline}>
+      <Child />
+    </View>
+  );
+
+  render(tree({}));
+  screen.rerender(tree({ direction: "rtl" }));
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    paddingInlineStart: 10,
+    paddingLeft: 0,
+  });
+  expect(mounts).toBe(1);
+});
+
+test.each([undefined, false] as const)(
+  "a direction from a variable reaches the element and its children (inlined: %s)",
+  (inlineVariables) => {
+    registerCSS(
+      `
+        .rtl { direction: rtl }
+        .dir { --dir: ltr; direction: var(--dir) }
+        .other { --dir: rtl }
+        .reset { direction: unset }
+        .ps { padding-inline-start: 10px }
+        .pl0 { padding-left: 0 }
+      `,
+      { inlineVariables },
+    );
+    const edges = (parent: string, own: string) => {
+      const { unmount } = render(
+        <View className="rtl">
+          <View className={parent}>
+            <View testID={testID} className={`${own} ps pl0`} />
+          </View>
+        </View>,
+      );
+      const { direction: _, ...rest } = StyleSheet.flatten(
+        screen.getByTestId(testID).props.style as Style,
+      ) as Style;
+      unmount();
+      return rest;
+    };
+    const ltr = { paddingLeft: 0 };
+    const rtl = { paddingInlineStart: 10, paddingLeft: 0 };
+
+    // Rendered twice, as the second use of a className can take the cached path
+    for (let i = 0; i < 2; i++) {
+      expect(edges("", "dir")).toStrictEqual(ltr);
+      expect(edges("dir", "")).toStrictEqual(ltr);
+      expect(edges("dir", "other")).toStrictEqual(ltr);
+      expect(edges("dir reset", "")).toStrictEqual(rtl);
+      expect(edges("dir", "reset")).toStrictEqual(ltr);
+      expect(edges("", "dir reset")).toStrictEqual(rtl);
+    }
+  },
+);
+
+const startEdges = `
+  .rtl { direction: rtl }
+  .ps { padding-inline-start: 10px }
+  .pl0 { padding-left: 0 }
+`;
+const ltrEdges = { paddingLeft: 0 };
+const rtlEdges = { paddingInlineStart: 10, paddingLeft: 0 };
+
+function edgesOf(style: Style | Style[]) {
+  const { direction: _, ...rest } = StyleSheet.flatten(style) as Style;
+  return rest;
+}
+
+test("a direction from a variable resolves for the children as it does for the element", () => {
+  registerCSS(
+    `${startEdges}
+      @property --own { syntax: "*"; inherits: false }
+      * { --all: ltr }
+      .own { --own: ltr }
+      .all { --all: rtl }
+      .dir-own { direction: var(--own) }
+      .dir-all { direction: var(--all) }
+      .ref { --a: 1px; --b: var(--a); --c: ltr }
+      .dir-ref { direction: var(--b) }
+      .a2 { --a: 2px; width: var(--b) }
+    `,
+    { inlineVariables: false },
+  );
+  const childStyle = (parent: string, own: string, child: string) => {
+    const { unmount } = render(
+      <View className="rtl">
+        <View className={parent}>
+          <View className={own}>
+            <View testID={testID} className={child} />
+          </View>
+        </View>
+      </View>,
+    );
+    const style = screen.getByTestId(testID).props.style as Style;
+    unmount();
+    return style;
+  };
+
+  // The element doesn't inherit --own, and * declares --all on it
+  expect(childStyle("own", "dir-own", "ps pl0")).toStrictEqual(rtlEdges);
+  expect(childStyle("all", "dir-all", "ps pl0")).toStrictEqual(ltrEdges);
+  // Reading a variable for the direction leaves it as it was for the children
+  expect(childStyle("ref", "dir-ref", "a2")).toStrictEqual(
+    childStyle("ref", "", "a2"),
+  );
+});
+
+test("the last direction in a rule wins", () => {
+  registerCSS(
+    `${startEdges}
+      .x { --a: rtl; --b: ltr; direction: var(--a); direction: var(--b) }
+    `,
+    { inlineVariables: false },
+  );
+  render(<View testID={testID} className="x ps pl0" />);
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    direction: "ltr",
+    ...ltrEdges,
+  });
+});
+
+test.each([
+  ["a class", { contentContainerClassName: "reset ps pl0" }],
+  [
+    "an inline style",
+    {
+      contentContainerClassName: "ps pl0",
+      contentContainerStyle: { direction: undefined },
+    },
+  ],
+] as const)(
+  "content whose direction is unset by %s inherits it from the outer style",
+  (_, props) => {
+    registerCSS(`${startEdges} .reset { direction: unset }`);
+    render(
+      <ScrollView testID="scroll" className="rtl" {...props}>
+        <View testID={testID} className="ps pl0" />
+      </ScrollView>,
+    );
+    expect(
+      edgesOf(
+        screen.getByTestId("scroll").props.contentContainerStyle as Style,
+      ),
+    ).toMatchObject(rtlEdges);
+    expect(screen.getByTestId(testID).props.style).toStrictEqual(rtlEdges);
+  },
+);
+
+test("an invalid direction is inherited, as in React Native", () => {
+  registerCSS(
+    `${startEdges} .invalid { --dir: sideways; direction: var(--dir) }`,
+    { inlineVariables: false },
+  );
+  for (const props of [
+    { className: "invalid ps pl0" },
+    { className: "ps pl0", style: { direction: "toString" as "ltr" } },
+  ]) {
+    const { unmount } = render(
+      <View className="rtl">
+        <View testID="parent" {...props}>
+          <View testID={testID} className="ps pl0" />
+        </View>
+      </View>,
+    );
+    expect(
+      edgesOf(screen.getByTestId("parent").props.style as Style),
+    ).toStrictEqual(rtlEdges);
+    expect(screen.getByTestId(testID).props.style).toStrictEqual(rtlEdges);
+    unmount();
+  }
+});
+
+test("a direction from a variable doesn't rerender the children when nothing they inherit changes", () => {
+  registerCSS(`.dir { --dir: rtl; direction: var(--dir) }`, {
+    inlineVariables: false,
+  });
+  let renders = 0;
+  const Child = memo(function Child() {
+    useContext(VariableContext);
+    renders++;
+    return null;
+  });
+  const child = <Child />;
+
+  render(<View className="dir">{child}</View>);
+  screen.rerender(<View className="dir unknown">{child}</View>);
+  expect(renders).toBe(1);
 });

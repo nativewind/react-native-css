@@ -1,16 +1,29 @@
 /* eslint-disable */
-import type { InlineVariable, StyleRule } from "react-native-css/compiler";
+import type {
+  InlineVariable,
+  StyleDescriptor,
+  StyleRule,
+} from "react-native-css/compiler";
 import { StyleCollection } from "react-native-css/native-internal";
-import { Specificity, specificityCompareFn } from "react-native-css/utilities";
+import {
+  dependsOnDirection,
+  DIRECTION,
+  inlineSpecificity,
+  isDirection,
+  Specificity,
+  specificityCompareFn,
+} from "react-native-css/utilities";
 
 import { testRule } from "../conditions";
 import { DEFAULT_CONTAINER_NAME } from "../conditions/container-query";
 import {
   hasSpecialStyleEntry,
   INLINE_RULE_SYMBOL,
+  inlineDirection,
   NO_SPECIAL_STYLE,
   type RenderGuard,
   sameGuards,
+  specialStyleKey,
 } from "../conditions/guards";
 import { getDeepPath } from "../objects";
 import {
@@ -28,6 +41,7 @@ import {
   type VariableContextValue,
 } from "../reactivity";
 import { stylesFamily } from "../styles";
+import { resolveValue } from "../styles/resolve";
 import { substituteOwnReferences } from "../styles/variables";
 import {
   generateHash,
@@ -43,18 +57,26 @@ import {
   INTERACTION_FOCUS,
   INTERACTION_HOVER,
   INTERACTION_LAYOUT,
+  PROVIDES_DIRECTION,
   type ComponentState,
   type Config,
 } from "./useNativeCss";
 
 export { generateHash, INLINE_RULE_SYMBOL, MAX_PLAN_CACHE };
 
-// An import is slower to read, and this runs for every rule that sets variables
+// Read for every rule, and an import is slower to read
+const EdgeWrites = Specificity.EdgeWrites;
 const PseudoElements = Specificity.PseudoElements;
 
 function warnVariableChange(source: unknown) {
   console.log(
     `ReactNativeCss: className '${source}' added or removed a variable after the initial render. This causes the components state to be reset and all children be re-mounted. Use the className 'will-change-variable' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
+  );
+}
+
+function warnDirectionAdded() {
+  console.log(
+    `ReactNativeCss: an inline style added a direction after the initial render. This causes the components state to be reset and all children be re-mounted. To avoid this, give the style a direction from the start, such as { direction: isRTL ? "rtl" : undefined }, or use the className 'will-change-variable'.`,
   );
 }
 
@@ -216,10 +238,19 @@ export function updateRules(
   const rules = new Set<StyleRule | InlineVariable | VariableContextValue>();
 
   let usesVariables = false;
+  let writtenEdges = 0;
 
-  let variables: VariableContextValue | undefined;
+  // Dropping the provider would remount the children, so one an inline direction added stays
+  let providesDirection = state.interactions
+    ? state.interactions & PROVIDES_DIRECTION
+    : 0;
+  let variables: VariableContextValue | undefined = providesDirection
+    ? inheritedVariables
+    : undefined;
   // Each variable the rules set, with the rule its value came from
   let ruleVariables: Map<string, StyleRule> | undefined;
+  // What an earlier className prop set as the direction, which a later one's children inherit through it
+  let outerDirection: StyleDescriptor;
   let publishedChanged = false;
   let containers: string[] | undefined;
   const inlineVariables = new Set<InlineVariable>();
@@ -300,15 +331,27 @@ export function updateRules(
         hadSpecialTarget = true;
         pushInlineRule(getRead(), target, styleRuleSet);
       }
+
+      const direction = inlineDirection(target);
+      if (direction !== undefined) {
+        hadSpecialTarget = true;
+        // A key without a value also provides, so that a direction can come and go without remounting the children
+        providesDirection = PROVIDES_DIRECTION;
+        variables ??= inheritedVariables;
+        // It joins the cascade as a rule, above the classes and below an !important one
+        styleRuleSet.push(
+          direction === "ltr"
+            ? ltrRule
+            : direction === "rtl"
+              ? rtlRule
+              : unsetDirectionRule,
+        );
+      }
     }
 
     if (!canUseScalarGuards) {
       if (shallowTarget && isShallowTarget && shallowTarget !== config.source) {
-        guards!.push([
-          "s",
-          shallowTarget,
-          hadSpecialTarget ? target : NO_SPECIAL_STYLE,
-        ]);
+        guards!.push(["s", shallowTarget, specialStyleKey(target)]);
       }
     }
 
@@ -368,6 +411,13 @@ export function updateRules(
           ) {
             continue;
           }
+          if (
+            v[0] === DIRECTION &&
+            setBy !== undefined &&
+            !styleRuleSet.includes(setBy)
+          ) {
+            outerDirection = variables![DIRECTION] as StyleDescriptor;
+          }
           variables![v[0]] = v[1];
           ruleVariables.set(v[0], rule);
         }
@@ -392,6 +442,12 @@ export function updateRules(
       // Rules normally target style. If the target is not style (nor ["style"]), create a variation.
       if (!isDefaultStyleTarget) {
         rule = getRuleVariation(rule)(config);
+      }
+
+      // Most rules set no edge and have a shorter specificity. Hermes is slow to read past the end of an array
+      const specificity = rule.s;
+      if (specificity.length > EdgeWrites) {
+        writtenEdges |= specificity[EdgeWrites]!;
       }
 
       // Add the rule to the set and update the hash
@@ -422,11 +478,7 @@ export function updateRules(
           isShallowTarget &&
           shallowTarget !== config.source
         ) {
-          guards.push([
-            "s",
-            shallowTarget,
-            hadSpecialTarget ? target : NO_SPECIAL_STYLE,
-          ]);
+          guards.push(["s", shallowTarget, specialStyleKey(target)]);
         }
         if (hasRuleGuards) {
           guards.push(...ruleGuards!);
@@ -440,7 +492,11 @@ export function updateRules(
         const pressable = activeFamily.has(weakKey);
 
         if (Boolean(variables) !== Boolean(state.variables)) {
-          warnVariableChange(source);
+          if (providesDirection) {
+            warnDirectionAdded();
+          } else {
+            warnVariableChange(source);
+          }
         } else if (Boolean(containers) !== Boolean(state.containers)) {
           console.log(
             `ReactNativeCss: className '${source}' added or removed a container after the initial render. This causes the components state to be reset and all children be re-mounted. This will cause unexpected behavior. Use the className 'will-change-container' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
@@ -474,7 +530,7 @@ export function updateRules(
     };
   }
 
-  let interactions = state.interactions ?? 0;
+  let interactions = (state.interactions ?? 0) | providesDirection;
   if (checkedInteractions) {
     if (!(interactions & INTERACTION_HOVER) && hoverFamily.has(weakKey)) {
       interactions |= INTERACTION_HOVER;
@@ -516,7 +572,13 @@ export function updateRules(
     };
   }
 
-  if (usesVariables || variables || inlineVariables.size) {
+  if (
+    usesVariables ||
+    variables ||
+    inlineVariables.size ||
+    // The element's direction is an inherited variable
+    (writtenEdges !== 0 && dependsOnDirection(writtenEdges))
+  ) {
     rules.add(inheritedVariables);
 
     if (inlineVariables.size) {
@@ -533,6 +595,21 @@ export function updateRules(
     }
 
     if (variables && ruleVariables) {
+      // Only a runtime value needs more, so most elements skip this
+      if (
+        variables[DIRECTION] !== undefined &&
+        !isDirection(variables[DIRECTION])
+      ) {
+        publishDirection(
+          variables,
+          ruleVariables,
+          inlineVariables,
+          inheritedVariables,
+          outerDirection,
+          getRead(),
+        );
+      }
+
       publishedChanged = substituteOwnReferences(
         variables,
         ruleVariables,
@@ -621,6 +698,46 @@ const getRuleVariation = weakFamily((rule: StyleRule) => {
     return { ...rule, target: config.target };
   });
 });
+
+// Children inherit the computed direction, so theirs doesn't change with a variable they set themselves
+function publishDirection(
+  variables: VariableContextValue,
+  ruleVariables: ReadonlyMap<string, StyleRule>,
+  inlineVariables: ReadonlySet<InlineVariable>,
+  inheritedVariables: VariableContextValue | undefined,
+  outerDirection: StyleDescriptor,
+  read: Getter,
+) {
+  // Only what the element sets itself. Resolving also writes to this object, so it can't be the one the children get
+  const ownVariables: InlineVariable = { [VAR_SYMBOL]: "inline" };
+  for (const name of ruleVariables.keys()) {
+    ownVariables[name] = variables[name];
+  }
+  Object.assign(ownVariables, ...inlineVariables);
+
+  const options = { inlineVariables: ownVariables, inheritedVariables };
+  let direction: unknown = resolveValue(
+    variables[DIRECTION] as StyleDescriptor,
+    read,
+    options,
+  );
+  if (!isDirection(direction)) {
+    direction = resolveValue(outerDirection, read, options);
+  }
+  variables[DIRECTION] = isDirection(direction)
+    ? direction
+    : inheritedVariables?.[DIRECTION];
+}
+
+// Constants, as the resolved styles are cached by the identity of their rules
+const ltrRule: StyleRule = { s: inlineSpecificity, v: [[DIRECTION, "ltr"]] };
+const rtlRule: StyleRule = { s: inlineSpecificity, v: [[DIRECTION, "rtl"]] };
+
+// In React Native, a later style whose direction has no value clears an earlier one
+const unsetDirectionRule: StyleRule = {
+  s: inlineSpecificity,
+  v: [[DIRECTION, "unset"]],
+};
 
 function pushInlineRule(read: Getter, item: any, styleRuleSet: StyleRule[]) {
   for (const className of item[INLINE_RULE_SYMBOL].split(/\s+/)) {

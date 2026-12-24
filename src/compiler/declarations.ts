@@ -1166,6 +1166,10 @@ export function parseUnparsedDeclaration(
       builder.addDescriptor("--__rn-css-em", value);
     }
 
+    if (property === "direction") {
+      builder.addDescriptor("--__rn-css-direction", value);
+    }
+
     if (property === "color") {
       if (
         !isStyleFunction(value) ||

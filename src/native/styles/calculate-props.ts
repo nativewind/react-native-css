@@ -9,6 +9,9 @@ import type {
 } from "react-native-css/compiler";
 import {
   boxShorthands,
+  dependsOnDirection,
+  DIRECTION,
+  isDirection,
   removeOverriddenEdges,
   removeSplitSides,
   Specificity as S,
@@ -24,9 +27,53 @@ import {
 import { hasMissingToken, splitBoxShorthand } from "./box-shorthand";
 import { resolveValue, type ResolveValueOptions } from "./resolve";
 
-// Right-to-left, React Native lays left out as start and right as end, unless the app turned that off with I18nManager.swapLeftAndRightInRTL(false)
-function leftMeansEnd(): boolean {
-  return I18nManager.isRTL && I18nManager.doLeftAndRightSwapInRTL === false;
+type Rules = readonly (StyleRule | InlineVariable | VariableContextValue)[];
+type Target = string | readonly string[];
+
+// What the rules set as the direction of a style target
+function targetDirection(rules: Rules, target: Target): StyleDescriptor {
+  // Last first, as the last rule wins, and the last declaration in it
+  for (let i = rules.length - 1; i >= 0; i--) {
+    const rule = rules[i]!;
+    if (VAR_SYMBOL in rule || !rule.v) continue;
+    if (!samePath(rule.target || "style", target)) continue;
+    for (let j = rule.v.length - 1; j >= 0; j--) {
+      const variable = rule.v[j]!;
+      if (variable[0] === DIRECTION) return variable[1];
+    }
+  }
+  return undefined;
+}
+
+// Right-to-left, React Native lays left out as start and right as end on every element, unless the app turned that off with I18nManager.swapLeftAndRightInRTL(false). Otherwise start and end follow the element's direction
+function leftMeansEnd(
+  get: Getter,
+  rules: Rules | undefined,
+  target: Target,
+  options: ResolveValueOptions,
+  guards: RenderGuard[],
+): boolean {
+  const appIsRTL = I18nManager.isRTL;
+  if (appIsRTL && I18nManager.doLeftAndRightSwapInRTL !== false) return false;
+  // Not looked up as a var() would be: a direction on :root or * sets the variable, but React Native never gets the style
+  const compute = (value: StyleDescriptor): unknown =>
+    value === undefined || isDirection(value)
+      ? value
+      : resolveValue(value, get, options);
+  let direction = compute(
+    rules
+      ? targetDirection(rules, target)
+      : (options.inlineVariables?.[DIRECTION] as StyleDescriptor),
+  );
+  // A component's other targets sit inside the one `style` sets, so they inherit from it
+  if (rules && !isDirection(direction) && !samePath("style", target)) {
+    direction = compute(targetDirection(rules, "style"));
+  }
+  if (!isDirection(direction) && options.inheritedVariables) {
+    direction = options.inheritedVariables[DIRECTION];
+    guards.push(["v", DIRECTION, options.inheritedVariables[DIRECTION]]);
+  }
+  return isDirection(direction) ? direction === "rtl" : appIsRTL;
 }
 
 // In a right-to-left app React Native swaps left for start on every element, whatever its own direction. Otherwise
@@ -100,12 +147,27 @@ export function calculateProps(
 
     if (specificity !== undefined && specificity.length > S.EdgeWrites) {
       if ((writtenEdges & specificity[S.EdgeOverrides]!) !== 0) {
-        removeOverriddenEdges(target, rule.d, leftMeansEnd());
+        // Only a physical key against a logical one needs the direction
+        const leftIsEnd =
+          dependsOnDirection(writtenEdges, specificity[S.EdgeWrites]!) &&
+          leftMeansEnd(
+            get,
+            rules,
+            ruleTarget,
+            {
+              inlineVariables,
+              inheritedVariables,
+              renderGuards: guards,
+              calculateProps,
+            },
+            guards,
+          );
+        removeOverriddenEdges(target, rule.d, leftIsEnd);
         if (isImportant && normal) {
           // The !important style is layered over the normal one, so what it overrides has to go from there too
           const normalTarget = getDeepPath(normal, ruleTarget);
           if (normalTarget) {
-            removeOverriddenEdges(normalTarget, rule.d, leftMeansEnd());
+            removeOverriddenEdges(normalTarget, rule.d, leftIsEnd);
           }
         }
       }
@@ -323,6 +385,34 @@ function pushEntries(entries: unknown[], value: unknown) {
   }
 }
 
+// On its own because a function that holds a closure is slower on Hermes, and applyDeclarations runs for every rule
+function removeOverriddenSplitSides(
+  target: Record<string, any>,
+  declaration: StyleDeclaration,
+  splitSides: Set<string>,
+  get: Getter,
+  rules: Rules | undefined,
+  path: Target,
+  inlineVariables: InlineVariable,
+  inheritedVariables: VariableContextValue | undefined,
+  guards: RenderGuard[],
+) {
+  removeSplitSides(target, declaration, splitSides, () =>
+    leftMeansEnd(
+      get,
+      rules,
+      path,
+      {
+        inlineVariables,
+        inheritedVariables,
+        renderGuards: guards,
+        calculateProps,
+      },
+      guards,
+    ),
+  );
+}
+
 export function applyDeclarations(
   get: Getter,
   declarations: StyleDeclaration[],
@@ -334,7 +424,7 @@ export function applyDeclarations(
   topLevelTarget = target,
   path: string | readonly string[] = "style",
   important = false,
-  rules?: readonly (StyleRule | InlineVariable | VariableContextValue)[],
+  rules?: Rules,
   baseInlineVariables?: InlineVariable,
 ) {
   const originalTarget = target;
@@ -349,7 +439,17 @@ export function applyDeclarations(
     target = originalTarget;
 
     if (splitSides !== undefined) {
-      removeSplitSides(target, declaration, leftMeansEnd(), splitSides);
+      removeOverriddenSplitSides(
+        target,
+        declaration,
+        splitSides,
+        get,
+        rules,
+        path,
+        inlineVariables,
+        inheritedVariables,
+        guards,
+      );
     }
 
     if (!Array.isArray(declaration)) {
@@ -441,7 +541,8 @@ export function applyDeclarations(
       } else {
         // Whatever it writes, even nothing, it replaces what these declarations wrote before it
         delete target[prop];
-        removeOverriddenEdges(target, [declaration], leftMeansEnd());
+        // A shorthand sets both start and end, so the direction makes no difference
+        removeOverriddenEdges(target, [declaration], false);
         if (
           !hasMissingToken(declaration[0], value, get, options) &&
           splitBoxShorthand(target, prop, sides, value)

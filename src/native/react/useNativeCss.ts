@@ -48,6 +48,8 @@ export const INTERACTION_HOVER = 1;
 export const INTERACTION_ACTIVE = 2;
 export const INTERACTION_FOCUS = 4;
 export const INTERACTION_LAYOUT = 8;
+/** Not an interaction: an inline direction made this element a variable provider. Kept here as every render already reads these */
+export const PROVIDES_DIRECTION = 16;
 
 const defaultConfigs: Config[] = [{ source: "className", target: "style" }];
 const UNSTYLED_DEPS: readonly unknown[] = [null];
