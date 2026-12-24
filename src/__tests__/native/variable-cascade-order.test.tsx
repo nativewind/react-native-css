@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { vars } from "react-native-css";
 import { ScrollView } from "react-native-css/components/ScrollView";
+import { TextInput } from "react-native-css/components/TextInput";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 
@@ -154,4 +155,41 @@ test("a later className prop still wins over an earlier one for the children", (
   );
 
   expect(screen.getByTestId(testID).props.style).toStrictEqual({ width: 1 });
+});
+
+test.each(["selection", "placeholder"])(
+  "a ::%s color is neither the element's currentcolor nor its children's",
+  (pseudoElement) => {
+    registerCSS(`
+      .black { color: black }
+      .pseudo::${pseudoElement} { color: red }
+      .child { border-color: currentcolor }
+    `);
+
+    for (const className of ["black pseudo", "pseudo black"]) {
+      expect(childStyles(className)).toStrictEqual([
+        { borderColor: "#000" },
+        { borderColor: "#000" },
+      ]);
+      screen.unmount();
+
+      render(<View testID={testID} className={`${className} child`} />);
+      expect(screen.getByTestId(testID).props.style).toStrictEqual({
+        color: "#000",
+        borderColor: "#000",
+      });
+      screen.unmount();
+    }
+  },
+);
+
+test("a pseudo-element can still use a variable it declares", () => {
+  registerCSS(
+    `.pseudo::placeholder { --x: red; color: var(--x) } .other { --x: blue }`,
+    { inlineVariables: false },
+  );
+
+  render(<TextInput testID={testID} className="other pseudo" />);
+
+  expect(screen.getByTestId(testID).props.placeholderTextColor).toBe("red");
 });

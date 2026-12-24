@@ -10,7 +10,7 @@ export function modifyRuleForSelection(rule: StyleRule): StyleRule | undefined {
     return modifyStyleDeclaration(declaration, "color", "selectionColor");
   });
 
-  return rule;
+  return withoutInternalVariables(rule);
 }
 
 export function modifyRuleForPlaceholder(
@@ -23,6 +23,19 @@ export function modifyRuleForPlaceholder(
   rule.d = rule.d.flatMap((declaration): StyleDeclaration[] => {
     return modifyStyleDeclaration(declaration, "color", "placeholderTextColor");
   });
+
+  return withoutInternalVariables(rule);
+}
+
+/** A pseudo-element's color and font size are its own, not the `currentcolor` and `em` of its element and the element's children */
+function withoutInternalVariables(rule: StyleRule): StyleRule {
+  const variables = rule.v?.filter(([name]) => !name.startsWith("__rn-css-"));
+
+  if (variables?.length) {
+    rule.v = variables;
+  } else {
+    delete rule.v;
+  }
 
   return rule;
 }
