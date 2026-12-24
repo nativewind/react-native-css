@@ -10,7 +10,7 @@ export function modifyRuleForSelection(rule: StyleRule): StyleRule | undefined {
     return modifyStyleDeclaration(declaration, "color", "selectionColor");
   });
 
-  return withoutInternalVariables(rule);
+  return withoutColorVariable(rule);
 }
 
 export function modifyRuleForPlaceholder(
@@ -24,12 +24,12 @@ export function modifyRuleForPlaceholder(
     return modifyStyleDeclaration(declaration, "color", "placeholderTextColor");
   });
 
-  return withoutInternalVariables(rule);
+  return withoutColorVariable(rule);
 }
 
-/** A pseudo-element's color and font size are its own, not the `currentcolor` and `em` of its element and the element's children */
-function withoutInternalVariables(rule: StyleRule): StyleRule {
-  const variables = rule.v?.filter(([name]) => !name.startsWith("__rn-css-"));
+/** The color becomes a prop for the pseudo-element, so it isn't the `currentcolor` of its element or the element's children. Its font size still reaches the element, so `em` has to follow it */
+function withoutColorVariable(rule: StyleRule): StyleRule {
+  const variables = rule.v?.filter(([name]) => name !== "__rn-css-color");
 
   if (variables?.length) {
     rule.v = variables;
