@@ -22,6 +22,10 @@ import { vars } from "react-native-css/native";
 
 const mounted = jest.fn();
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 beforeEach(() => {
   mounted.mockClear();
   registerCSS(`
@@ -93,6 +97,7 @@ describe.each(lists)("%s", (_name, type, list) => {
     ["a variable", { className: "base" }, { className: "base blue" }],
     ["vars()", {}, { style: vars({ "--color": "blue" }) }],
     ["a content container class", {}, { contentContainerClassName: "blue" }],
+    ["an inline direction", {}, { style: { direction: "rtl" } }],
     [
       "a variable beside a container",
       { className: "container" },
@@ -103,6 +108,7 @@ describe.each(lists)("%s", (_name, type, list) => {
       screen.UNSAFE_getByType(type as ComponentType<object>)
         .instance as unknown;
 
+    const log = jest.spyOn(console, "log").mockImplementation();
     render(list(before));
     const first = instance();
 
@@ -113,6 +119,17 @@ describe.each(lists)("%s", (_name, type, list) => {
     }
 
     expect(mounted).toHaveBeenCalledTimes(1);
+    // Nothing remounted, so there is nothing to warn about
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  test("still warns about a container added later", () => {
+    const log = jest.spyOn(console, "log").mockImplementation();
+    render(list({ className: "base" }));
+    screen.rerender(list({ className: "container blue" }));
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining("added or removed a container"),
+    );
   });
 });
 

@@ -90,6 +90,8 @@ export type ComponentState = {
   interactions?: number;
   /** True when this state was produced from a cached StaticClassPlan */
   isPlanState?: boolean | undefined;
+  /** Set only in development, on an element that always renders the variable provider, so it doesn't warn about remounting */
+  keepsProvider?: boolean;
 };
 
 interface ControllerHolder {
@@ -368,17 +370,21 @@ export function useNativeCss(
     // isRerender if the component previously rendered through the unstyled fast path)
     const wasUnstyled =
       process.env.NODE_ENV !== "production" && upgradedFromUnstyled;
+    const initialState: ComponentState = {
+      ruleEffect: controller,
+      ruleReads: EMPTY_READS,
+      styleEffect: controller.styleEffect,
+      configs,
+      inheritedContainers,
+      inheritedVariables,
+      animated: false,
+      pressable: false,
+    };
+    if (process.env.NODE_ENV !== "production" && keepProvider) {
+      initialState.keepsProvider = true;
+    }
     state = updateRules(
-      {
-        ruleEffect: controller,
-        ruleReads: EMPTY_READS,
-        styleEffect: controller.styleEffect,
-        configs,
-        inheritedContainers,
-        inheritedVariables,
-        animated: false,
-        pressable: false,
-      },
+      initialState,
       originalProps,
       inheritedVariables,
       inheritedContainers,

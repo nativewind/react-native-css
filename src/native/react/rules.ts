@@ -136,7 +136,10 @@ export function updateRules(
           }
 
           if (process.env.NODE_ENV !== "production" && isRerender) {
-            if (Boolean(variables) !== Boolean(state.variables)) {
+            if (
+              !state.keepsProvider &&
+              Boolean(variables) !== Boolean(state.variables)
+            ) {
               warnVariableChange(source);
             }
           }
@@ -491,7 +494,10 @@ export function updateRules(
       if (isRerender && !keepStyles) {
         const pressable = activeFamily.has(weakKey);
 
-        if (Boolean(variables) !== Boolean(state.variables)) {
+        if (
+          !state.keepsProvider &&
+          Boolean(variables) !== Boolean(state.variables)
+        ) {
           if (providesDirection) {
             warnDirectionAdded();
           } else {
