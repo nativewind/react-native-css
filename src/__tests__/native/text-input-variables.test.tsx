@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import { TextInput as RNTextInput } from "react-native";
 
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { Text } from "react-native-css/components/Text";
 import { TextInput } from "react-native-css/components/TextInput";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
@@ -24,9 +25,14 @@ afterEach(() => {
 });
 
 // An input that remounts loses its focus and any text that isn't controlled
-const input = () =>
-  screen.UNSAFE_getByType(RNTextInput as ComponentType<object>)
-    .instance as unknown;
+const input = () => {
+  const { instance } = screen.UNSAFE_getByType(
+    RNTextInput as ComponentType<object>,
+  );
+  // Without an instance, every comparison below would pass
+  if (!instance) throw new Error("The TextInput mock has no instance");
+  return instance as unknown;
+};
 
 test.each([
   ["a text color", { className: "base" }, { className: "base red" }],
@@ -59,22 +65,23 @@ test.each([
   },
 );
 
-test("keeps the input when focus adds a text color", () => {
-  render(<TextInput testID="input" className="base focus" />);
+test("keeps the input when a focus: text color is added later", () => {
+  render(<TextInput testID="input" className="base" />);
   const first = input();
 
+  screen.rerender(<TextInput testID="input" className="base focus" />);
   fireEvent(screen.getByTestId("input"), "focus");
   expect(screen.getByTestId("input")).toHaveStyle({ color: "#f00" });
-  expect(input() === first).toBe(true);
-
   fireEvent(screen.getByTestId("input"), "blur");
   expect(input() === first).toBe(true);
 });
 
-test("still follows inherited variables as they change", () => {
+test("the input and its children still follow inherited variables", () => {
   const tree = (className?: string) => (
     <View className={`will-change-variable ${className ?? ""}`}>
-      <TextInput testID="input" className="var" />
+      <TextInput testID="input" className="var">
+        <Text testID="child" className="var" />
+      </TextInput>
     </View>
   );
 
@@ -82,5 +89,6 @@ test("still follows inherited variables as they change", () => {
   const first = input();
   screen.rerender(tree("blue"));
   expect(screen.getByTestId("input")).toHaveStyle({ color: "blue" });
+  expect(screen.getByTestId("child")).toHaveStyle({ color: "blue" });
   expect(input() === first).toBe(true);
 });
