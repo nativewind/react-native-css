@@ -13,6 +13,7 @@ import { Image, Pressable, StyleSheet, View } from "react-native";
 import { VariableContext } from "react-native-css/native-internal";
 
 import type { StyledConfiguration } from "../../runtime.types";
+import { KEEPS_PROVIDER } from "../../utilities/keep-provider";
 import {
   hasSpecialStyleEntry,
   testGuards,
@@ -42,6 +43,8 @@ export type Config = {
   source: string;
   target: string[] | string | false;
   nativeStyleMapping?: Record<string, string> | undefined;
+  /** Always render the variable provider, as adding it later remounts the children */
+  keepsProvider?: boolean;
 };
 
 export const INTERACTION_HOVER = 1;
@@ -51,7 +54,9 @@ export const INTERACTION_LAYOUT = 8;
 /** Not an interaction: an inline direction made this element a variable provider. Kept here as every render already reads these */
 export const PROVIDES_DIRECTION = 16;
 
-const defaultConfigs: Config[] = [{ source: "className", target: "style" }];
+const defaultConfigs: Config[] = [
+  { source: "className", target: "style", keepsProvider: false },
+];
 const UNSTYLED_DEPS: readonly unknown[] = [null];
 
 function noopLayoutEffect() {}
@@ -287,6 +292,7 @@ export function useNativeCss(
   const isUnstyled =
     (source === undefined || source === "") &&
     configs.length === 1 &&
+    !config!.keepsProvider &&
     (config!.target === "style" ||
       (Array.isArray(config!.target) &&
         config!.target.length === 1 &&
@@ -467,9 +473,9 @@ export function useNativeCss(
     type = animatedComponentFamily(type);
   }
 
-  if (state.variables) {
+  if (state.variables || config?.keepsProvider) {
     props = {
-      value: state.variables,
+      value: state.variables ?? inheritedVariables,
       children: createElement(type, props),
     };
     type = VariableContext.Provider;
@@ -541,7 +547,7 @@ function invalidMapping(key: string, value: unknown): never {
 const configForMapping = weakFamily(function (
   mapping: StyledConfiguration<any>,
 ): Config[] {
-  return Object.entries(mapping).flatMap(([key, value]): Config => {
+  const configs = Object.entries(mapping).flatMap(([key, value]): Config => {
     if (value === true) {
       return {
         source: key,
@@ -584,6 +590,10 @@ const configForMapping = weakFamily(function (
 
     return invalidMapping(key, value);
   });
+
+  const keepsProvider = KEEPS_PROVIDER in mapping;
+  for (const config of configs) config.keepsProvider = keepsProvider;
+  return configs;
 });
 
 // Refused by name, since a primitive would otherwise fail inside the WeakMap with a message naming neither styled() nor the argument
