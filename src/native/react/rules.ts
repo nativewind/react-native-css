@@ -1,6 +1,7 @@
 /* eslint-disable */
 import type { InlineVariable, StyleRule } from "react-native-css/compiler";
 import { StyleCollection } from "react-native-css/native-internal";
+import { Specificity, specificityCompareFn } from "react-native-css/utilities";
 
 import { testRule } from "../conditions";
 import { DEFAULT_CONTAINER_NAME } from "../conditions/container-query";
@@ -47,6 +48,9 @@ import {
 } from "./useNativeCss";
 
 export { generateHash, INLINE_RULE_SYMBOL, MAX_PLAN_CACHE };
+
+// An import is slower to read, and this runs for every rule that sets variables
+const PseudoElements = Specificity.PseudoElements;
 
 function warnVariableChange(source: unknown) {
   console.log(
@@ -214,7 +218,8 @@ export function updateRules(
   let usesVariables = false;
 
   let variables: VariableContextValue | undefined;
-  let ruleVariableNames: Set<string> | undefined;
+  // Each variable the rules set, with the rule its value came from
+  let ruleVariables: Map<string, StyleRule> | undefined;
   let publishedChanged = false;
   let containers: string[] | undefined;
   const inlineVariables = new Set<InlineVariable>();
@@ -349,10 +354,22 @@ export function updateRules(
           variables = { ...inheritedVariables };
         }
 
-        ruleVariableNames ??= new Set();
-        for (const v of rule.v) {
+        // Children never inherit a pseudo-element's variables
+        const ownVariables = rule.s[PseudoElements] ? [] : rule.v;
+
+        ruleVariables ??= new Map();
+        for (const v of ownVariables) {
+          // Children inherit the winning rule's value, wherever its class is in the className. Between className props, the later one wins
+          const setBy = ruleVariables.get(v[0]);
+          if (
+            setBy !== undefined &&
+            specificityCompareFn(setBy, rule) > 0 &&
+            styleRuleSet.includes(setBy)
+          ) {
+            continue;
+          }
           variables![v[0]] = v[1];
-          ruleVariableNames.add(v[0]);
+          ruleVariables.set(v[0], rule);
         }
       }
 
@@ -515,10 +532,10 @@ export function updateRules(
       variables = published;
     }
 
-    if (variables && ruleVariableNames) {
+    if (variables && ruleVariables) {
       publishedChanged = substituteOwnReferences(
         variables,
-        ruleVariableNames,
+        ruleVariables,
         inlineVariables,
         state.variables,
         getRead(),

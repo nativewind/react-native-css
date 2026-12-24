@@ -10,7 +10,7 @@ export function modifyRuleForSelection(rule: StyleRule): StyleRule | undefined {
     return modifyStyleDeclaration(declaration, "color", "selectionColor");
   });
 
-  return rule;
+  return withoutColorVariable(rule);
 }
 
 export function modifyRuleForPlaceholder(
@@ -23,6 +23,14 @@ export function modifyRuleForPlaceholder(
   rule.d = rule.d.flatMap((declaration): StyleDeclaration[] => {
     return modifyStyleDeclaration(declaration, "color", "placeholderTextColor");
   });
+
+  return withoutColorVariable(rule);
+}
+
+/** The color becomes a prop for the pseudo-element, so it isn't the `currentcolor` of its element or the element's children. Its font size still reaches the element, so `em` has to follow it */
+function withoutColorVariable(rule: StyleRule): StyleRule {
+  // Kept even when empty: it makes the element a variable provider, so a text color can come and go without remounting it
+  rule.v &&= rule.v.filter(([name]) => name !== "__rn-css-color");
 
   return rule;
 }

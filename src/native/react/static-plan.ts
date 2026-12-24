@@ -282,15 +282,6 @@ export function getStaticClassPlan(
         if (!matched) continue;
       }
 
-      if (rule.v) {
-        ruleVars ??= {};
-        ruleVariableNames ??= new Set();
-        for (const v of rule.v) {
-          ruleVars[v[0]] = v[1];
-          ruleVariableNames.add(v[0]);
-        }
-      }
-
       if (rule.s[Specificity.Important]) {
         hasImportant = true;
       }
@@ -298,11 +289,27 @@ export function getStaticClassPlan(
     }
   }
 
+  const rules = Array.from(ruleSet);
+  if (rules.length > 1) {
+    rules.sort(specificityCompareFn);
+  }
+
   let varDepObs: Observable<unknown, unknown>[] | undefined;
   let varDepVals: unknown[] | undefined;
 
   if (hasVariableContext) {
     usesVariables = true;
+    // In cascade order, so children inherit the winning rule's variables, but never a pseudo-element's
+    for (const rule of rules) {
+      if (rule.v && !rule.s[Specificity.PseudoElements]) {
+        ruleVars ??= {};
+        ruleVariableNames ??= new Set();
+        for (const v of rule.v) {
+          ruleVars[v[0]] = v[1];
+          ruleVariableNames.add(v[0]);
+        }
+      }
+    }
     if (ruleVars && ruleVariableNames) {
       let seenVarDeps: Set<Observable<unknown, unknown>> | undefined;
       const planVarGet: Getter = (obs) => {
@@ -322,11 +329,6 @@ export function getStaticClassPlan(
         planVarGet,
       );
     }
-  }
-
-  const rules = Array.from(ruleSet);
-  if (rules.length > 1) {
-    rules.sort(specificityCompareFn);
   }
 
   let hashA = 0;
