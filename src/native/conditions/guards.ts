@@ -17,26 +17,44 @@ export const INLINE_RULE_SYMBOL = Symbol("react-native-css.inlineRule");
 export const NO_SPECIAL_STYLE = Symbol("react-native-css.noSpecialStyle");
 
 /**
- * Whether an inline style prop carries a CSS variable object (vars()) or a
- * passthrough inline rule. Plain RN style objects need no rule re-evaluation
- * when their object identity changes — getStyledProps merges them directly.
+ * What an inline style prop holds that the rules depend on: the prop itself for a CSS variable object (vars()) or a
+ * passthrough inline rule, or else its `direction`. Plain RN style objects need no rule re-evaluation when their
+ * object identity changes — getStyledProps merges them directly.
  */
-export function hasSpecialStyleEntry(value: unknown): boolean {
-  if (typeof value !== "object" || value === null) return false;
+export function specialStyleKey(value: unknown): unknown {
+  if (typeof value !== "object" || value === null) return NO_SPECIAL_STYLE;
   if (Array.isArray(value)) {
+    let key: unknown = NO_SPECIAL_STYLE;
     for (let i = 0; i < value.length; i++) {
-      const item = value[i];
-      if (
-        typeof item === "object" &&
-        item !== null &&
-        (VAR_SYMBOL in item || INLINE_RULE_SYMBOL in item)
-      ) {
-        return true;
-      }
+      const itemKey = specialStyleKey(value[i]);
+      if (itemKey === NO_SPECIAL_STYLE) continue;
+      if (typeof itemKey !== "string") return value;
+      key = itemKey;
     }
-    return false;
+    return key;
   }
-  return VAR_SYMBOL in value || INLINE_RULE_SYMBOL in value;
+  if (VAR_SYMBOL in value || INLINE_RULE_SYMBOL in value) return value;
+  return "direction" in value ? String(value.direction) : NO_SPECIAL_STYLE;
+}
+
+export function hasSpecialStyleEntry(value: unknown): boolean {
+  // Most elements have no inline style, and Hermes doesn't inline the call
+  if (typeof value !== "object" || value === null) return false;
+  return specialStyleKey(value) !== NO_SPECIAL_STYLE;
+}
+
+/** The `direction` of an inline style, which is "undefined" when the key is there without a value */
+export function inlineDirection(value: unknown): string | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  if (Array.isArray(value)) {
+    // As React Native flattens it, the last entry with the key wins, whatever its value
+    for (let i = value.length - 1; i >= 0; i--) {
+      const direction = inlineDirection(value[i]);
+      if (direction !== undefined) return direction;
+    }
+    return undefined;
+  }
+  return "direction" in value ? String(value.direction) : undefined;
 }
 
 export type RenderGuard =
@@ -82,15 +100,8 @@ function testGuardList(
         if (currentProps?.[guard[1]] !== guard[2]) return true;
         break;
       case "s": {
-        // Style target: only invalidate when a CSS variable / inline rule enters or changes
-        const next = currentProps?.[guard[1]];
-        if (
-          guard[2] === NO_SPECIAL_STYLE
-            ? hasSpecialStyleEntry(next)
-            : next !== guard[2]
-        ) {
-          return true;
-        }
+        // Style target: only invalidate when a CSS variable / inline rule / direction enters or changes
+        if (specialStyleKey(currentProps?.[guard[1]]) !== guard[2]) return true;
         break;
       }
       case "d":

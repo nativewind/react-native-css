@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { memo, useEffect } from "react";
 import { I18nManager, StyleSheet } from "react-native";
 
 import { act, render, screen } from "@testing-library/react-native";
@@ -797,3 +797,169 @@ test("a side after a shorthand split at runtime follows the direction", () => {
   screen.rerender(tree("ltr"));
   expect(style()).toStrictEqual({ marginInlineEnd: 2, marginLeft: 3 });
 });
+
+describe("an inline direction", () => {
+  const css = `
+    .rtl { direction: rtl }
+    .rtl-important { direction: rtl !important }
+    .ps { padding-inline-start: 10px }
+    .pl0 { padding-left: 0 }
+  `;
+  const ltrStyle = { paddingLeft: 0 };
+  const rtlStyle = { paddingInlineStart: 10, paddingLeft: 0 };
+  const style = () =>
+    StyleSheet.flatten(screen.getByTestId(testID).props.style as Style);
+
+  test.each([
+    ["wins over the element's class", "rtl", "ltr", ltrStyle],
+    ["loses to an !important class", "rtl-important", "ltr", rtlStyle],
+    ["counts without a class", "", "rtl", rtlStyle],
+    ["without a value clears the class's", "rtl", undefined, ltrStyle],
+  ] as const)("%s", (_name, className, direction, expected) => {
+    registerCSS(css);
+    // Rendered twice, as the second use of a className takes the cached path
+    for (let i = 0; i < 2; i++) {
+      const { unmount } = render(
+        <View
+          testID={testID}
+          className={`${className} ps pl0`}
+          style={{ direction }}
+        />,
+      );
+      const { direction: _, ...edges } = style() as Style;
+      expect(edges).toStrictEqual(expected);
+      unmount();
+    }
+  });
+
+  test.each([
+    ["an unstyled parent", undefined],
+    ["a parent with a class", "p"],
+  ])("reaches the children of %s without remounting them", (_, className) => {
+    registerCSS(`${css} .p { opacity: 1 }`);
+    let mounts = 0;
+    let renders = 0;
+    const Child = memo(function Child() {
+      useEffect(() => {
+        mounts++;
+      }, []);
+      renders++;
+      return <View testID={testID} className="ps pl0" />;
+    });
+    const child = <Child />;
+    const tree = (direction?: "ltr" | "rtl") => (
+      <View className="rtl">
+        <View className={className} style={{ direction }}>
+          {child}
+        </View>
+      </View>
+    );
+
+    render(tree("ltr"));
+    expect(style()).toStrictEqual(ltrStyle);
+    screen.rerender(tree());
+    expect(style()).toStrictEqual(rtlStyle);
+    screen.rerender(tree("ltr"));
+    expect(style()).toStrictEqual(ltrStyle);
+    expect(mounts).toBe(1);
+    expect(renders).toBe(1);
+  });
+
+  test("remounts the children only the first time it's added after mounting", () => {
+    const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+    registerCSS(css);
+    let mounts = 0;
+    function Child() {
+      useEffect(() => {
+        mounts++;
+      }, []);
+      return <View testID={testID} className="ps pl0" />;
+    }
+    const tree = (inline: object) => (
+      <View style={inline}>
+        <Child />
+      </View>
+    );
+
+    render(tree({}));
+    screen.rerender(tree({ direction: "rtl" }));
+    expect(style()).toStrictEqual(rtlStyle);
+    expect(mounts).toBe(2);
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log.mock.calls[0]?.[0]).toContain("inline style added a direction");
+
+    screen.rerender(tree({}));
+    expect(style()).toStrictEqual(ltrStyle);
+    screen.rerender(tree({ direction: "rtl" }));
+    expect(style()).toStrictEqual(rtlStyle);
+    expect(mounts).toBe(2);
+    log.mockRestore();
+  });
+});
+
+test("will-change-variable lets an inline direction come later without remounting the children", () => {
+  registerCSS(".ps { padding-inline-start: 10px } .pl0 { padding-left: 0 }");
+  let mounts = 0;
+  function Child() {
+    useEffect(() => {
+      mounts++;
+    }, []);
+    return <View testID={testID} className="ps pl0" />;
+  }
+  const tree = (inline: object) => (
+    <View className="will-change-variable" style={inline}>
+      <Child />
+    </View>
+  );
+
+  render(tree({}));
+  screen.rerender(tree({ direction: "rtl" }));
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    paddingInlineStart: 10,
+    paddingLeft: 0,
+  });
+  expect(mounts).toBe(1);
+});
+
+test.each([undefined, false] as const)(
+  "a direction from a variable reaches the element and its children (inlined: %s)",
+  (inlineVariables) => {
+    registerCSS(
+      `
+        .rtl { direction: rtl }
+        .dir { --dir: ltr; direction: var(--dir) }
+        .other { --dir: rtl }
+        .reset { direction: unset }
+        .ps { padding-inline-start: 10px }
+        .pl0 { padding-left: 0 }
+      `,
+      { inlineVariables },
+    );
+    const edges = (parent: string, own: string) => {
+      const { unmount } = render(
+        <View className="rtl">
+          <View className={parent}>
+            <View testID={testID} className={`${own} ps pl0`} />
+          </View>
+        </View>,
+      );
+      const { direction: _, ...rest } = StyleSheet.flatten(
+        screen.getByTestId(testID).props.style as Style,
+      ) as Style;
+      unmount();
+      return rest;
+    };
+    const ltr = { paddingLeft: 0 };
+    const rtl = { paddingInlineStart: 10, paddingLeft: 0 };
+
+    // Rendered twice, as the second use of a className can take the cached path
+    for (let i = 0; i < 2; i++) {
+      expect(edges("", "dir")).toStrictEqual(ltr);
+      expect(edges("dir", "")).toStrictEqual(ltr);
+      expect(edges("dir", "other")).toStrictEqual(ltr);
+      expect(edges("dir reset", "")).toStrictEqual(rtl);
+      expect(edges("dir", "reset")).toStrictEqual(ltr);
+      expect(edges("", "dir reset")).toStrictEqual(rtl);
+    }
+  },
+);

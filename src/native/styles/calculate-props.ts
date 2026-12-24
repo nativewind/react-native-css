@@ -10,6 +10,7 @@ import type {
 import {
   boxShorthands,
   dependsOnDirection,
+  DIRECTION,
   removeOverriddenEdges,
   removeSplitSides,
   Specificity as S,
@@ -25,15 +26,12 @@ import {
 import { hasMissingToken, splitBoxShorthand } from "./box-shorthand";
 import { resolveValue, type ResolveValueOptions } from "./resolve";
 
-// The variable the `direction` property sets beside the style, for the element and its descendants
-const DIRECTION = "__rn-css-direction";
-
 type Rules = readonly (StyleRule | InlineVariable | VariableContextValue)[];
 type Target = string | readonly string[];
 
 // What the rules set as the direction of a style target. A component's other targets sit inside the one `style` sets, so they inherit from it
-function targetDirection(rules: Rules, target: Target): unknown {
-  let inherited: unknown;
+function targetDirection(rules: Rules, target: Target): StyleDescriptor {
+  let inherited: StyleDescriptor;
   // Last first, as the last rule wins
   for (let i = rules.length - 1; i >= 0; i--) {
     const rule = rules[i]!;
@@ -50,23 +48,31 @@ function targetDirection(rules: Rules, target: Target): unknown {
 
 // Right-to-left, React Native lays left out as start and right as end on every element, unless the app turned that off with I18nManager.swapLeftAndRightInRTL(false). Otherwise start and end follow the element's direction
 function leftMeansEnd(
+  get: Getter,
   rules: Rules | undefined,
   target: Target,
-  baseInlineVariables: InlineVariable | undefined,
-  inheritedVariables: VariableContextValue | undefined,
+  options: ResolveValueOptions,
   guards: RenderGuard[],
 ): boolean {
   const appIsRTL = I18nManager.isRTL;
   if (appIsRTL && I18nManager.doLeftAndRightSwapInRTL !== false) return false;
-  // Not read as a var() would be: a direction on :root or * sets the variable, but React Native never gets the style
-  let direction =
-    (rules && targetDirection(rules, target)) ??
-    baseInlineVariables?.[DIRECTION];
-  if (direction === undefined && inheritedVariables) {
-    direction = inheritedVariables[DIRECTION];
-    guards.push(["v", DIRECTION, inheritedVariables[DIRECTION]]);
+  // Not looked up as a var() would be: a direction on :root or * sets the variable, but React Native never gets the style
+  const own = (
+    rules
+      ? targetDirection(rules, target)
+      : options.inlineVariables?.[DIRECTION]
+  ) as StyleDescriptor;
+  let direction: unknown =
+    own === undefined || own === "ltr" || own === "rtl"
+      ? own
+      : resolveValue(own, get, options);
+  // `unset` resolves to null, and direction inherits
+  if (direction == null && options.inheritedVariables) {
+    const inherited = options.inheritedVariables[DIRECTION];
+    direction = inherited;
+    guards.push(["v", DIRECTION, inherited]);
   }
-  return direction === undefined ? appIsRTL : direction === "rtl";
+  return direction == null ? appIsRTL : direction === "rtl";
 }
 
 // In a right-to-left app React Native swaps left for start on every element, whatever its own direction. Otherwise
@@ -144,10 +150,15 @@ export function calculateProps(
         const leftIsEnd =
           dependsOnDirection(writtenEdges, specificity[S.EdgeWrites]!) &&
           leftMeansEnd(
+            get,
             rules,
             ruleTarget,
-            baseInlineVariables,
-            inheritedVariables,
+            {
+              inlineVariables,
+              inheritedVariables,
+              renderGuards: guards,
+              calculateProps,
+            },
             guards,
           );
         removeOverriddenEdges(target, rule.d, leftIsEnd);
@@ -373,6 +384,34 @@ function pushEntries(entries: unknown[], value: unknown) {
   }
 }
 
+// On its own because a function that holds a closure is slower on Hermes, and applyDeclarations runs for every rule
+function removeOverriddenSplitSides(
+  target: Record<string, any>,
+  declaration: StyleDeclaration,
+  splitSides: Set<string>,
+  get: Getter,
+  rules: Rules | undefined,
+  path: Target,
+  inlineVariables: InlineVariable,
+  inheritedVariables: VariableContextValue | undefined,
+  guards: RenderGuard[],
+) {
+  removeSplitSides(target, declaration, splitSides, () =>
+    leftMeansEnd(
+      get,
+      rules,
+      path,
+      {
+        inlineVariables,
+        inheritedVariables,
+        renderGuards: guards,
+        calculateProps,
+      },
+      guards,
+    ),
+  );
+}
+
 export function applyDeclarations(
   get: Getter,
   declarations: StyleDeclaration[],
@@ -399,14 +438,16 @@ export function applyDeclarations(
     target = originalTarget;
 
     if (splitSides !== undefined) {
-      removeSplitSides(target, declaration, splitSides, () =>
-        leftMeansEnd(
-          rules,
-          path,
-          rules ? baseInlineVariables : inlineVariables,
-          inheritedVariables,
-          guards,
-        ),
+      removeOverriddenSplitSides(
+        target,
+        declaration,
+        splitSides,
+        get,
+        rules,
+        path,
+        inlineVariables,
+        inheritedVariables,
+        guards,
       );
     }
 

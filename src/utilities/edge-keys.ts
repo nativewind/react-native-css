@@ -10,6 +10,11 @@ import { Specificity } from "./specificity";
  * integers per rule and looks up keys only when an earlier rule wrote one this rule overrides.
  */
 
+const EdgeWrites = Specificity.EdgeWrites;
+
+/** The variable the `direction` property sets beside the style, for the element and its descendants */
+export const DIRECTION = "__rn-css-direction";
+
 interface EdgeKey {
   readonly writes: number;
   readonly overrides: number;
@@ -89,6 +94,17 @@ export function dependsOnDirection(writes: number, others = writes): boolean {
       physicalInlineBits) !==
     0
   );
+}
+
+/** Whether any two of an element's rules need its direction to tell which edges they share */
+export function rulesDependOnDirection(rules: Iterable<object>): boolean {
+  let writes = 0;
+  for (const rule of rules) {
+    const s = (rule as Partial<StyleRule>).s;
+    // Most rules set no edge and have a shorter specificity. Hermes is slow to read past the end of an array
+    if (s !== undefined && s.length > EdgeWrites) writes |= s[EdgeWrites] ?? 0;
+  }
+  return writes !== 0 && dependsOnDirection(writes);
 }
 
 interface EdgeFamily {

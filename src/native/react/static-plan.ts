@@ -7,7 +7,8 @@ import type {
 } from "react-native-css/compiler";
 import { StyleCollection } from "react-native-css/native-internal";
 import {
-  dependsOnDirection,
+  DIRECTION,
+  rulesDependOnDirection,
   Specificity,
   specificityCompareFn,
 } from "react-native-css/utilities";
@@ -277,7 +278,19 @@ export function getStaticClassPlan(
 
       if (rule.dv) usesVariables = true;
       // Preserve VariableContext.Provider even when a media-gated rule.v doesn't match
-      if (rule.v) hasVariableContext = true;
+      if (rule.v) {
+        hasVariableContext = true;
+        // A direction left to runtime is resolved for the children, which only the general path does
+        for (const v of rule.v) {
+          if (v[0] === DIRECTION && v[1] !== "ltr" && v[1] !== "rtl") {
+            if (staticPlanCache.size >= MAX_PLAN_CACHE) {
+              evictOldest(staticPlanCache);
+            }
+            staticPlanCache.set(key, null);
+            return undefined;
+          }
+        }
+      }
 
       if (rule.m) {
         const matched = testMediaQuery(rule.m, readUnobserved);
@@ -337,18 +350,14 @@ export function getStaticClassPlan(
 
   let hashA = 0;
   let hashB = 0;
-  let writtenEdges = 0;
   for (const rule of rules) {
-    if (rule.s.length > Specificity.EdgeWrites) {
-      writtenEdges |= rule.s[Specificity.EdgeWrites] ?? 0;
-    }
     const h = mix32(hashKeyFamily(rule));
     hashA = (hashA + h) | 0;
     hashB = (hashB + mixHashB(h)) | 0;
   }
 
   // The element's direction is an inherited variable
-  usesVariables ||= dependsOnDirection(writtenEdges);
+  usesVariables ||= rulesDependOnDirection(rules);
 
   let rev = 0;
   let plan: StaticClassPlan | undefined = undefined;
