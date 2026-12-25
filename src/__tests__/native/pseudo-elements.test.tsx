@@ -464,15 +464,51 @@ describe.each(stylesheetRoutes)("::selection, %s", (_route, register) => {
           `.a { color: #0000ff } .a::selection { color: color-mix(in srgb, currentcolor 50%, transparent); background-color: currentcolor }`,
           "rgba(0, 0, 255, 0.5)",
         ],
+        // The unused .b rules keep the compiler from inlining the variable
+        [
+          "currentcolor in the ::selection's own variable",
+          `.a { color: #444444 } .a::selection { color: #111111; --x: currentcolor; background-color: var(--x) } .b::selection { --x: #222222 }`,
+          "#111",
+        ],
+        [
+          "currentcolor in a variable through another",
+          `.a { color: #444444 } .a::selection { color: #111111; --x: currentcolor; --y: var(--x); background-color: var(--y) } .b::selection { --x: #222222; --y: #222222 }`,
+          "#111",
+        ],
+        [
+          "currentcolor in the element's variable, which the element reads too",
+          `.a { color: #444444; --x: currentcolor; border-color: var(--x) } .a::selection { color: #111111; background-color: var(--x) } .b { --x: #222222 }`,
+          "#111",
+        ],
+        [
+          "currentcolor in a :root variable",
+          `:root { --x: currentcolor } .a { color: #444444 } .a::selection { color: #111111; background-color: var(--x) } .b { --x: #222222 }`,
+          "#111",
+        ],
+        [
+          "currentcolor in a variable, without a color of its own",
+          `.a { color: #444444 } .a::selection { --x: currentcolor; background-color: var(--x) } .b::selection { --x: #222222 }`,
+          "#444",
+        ],
+        [
+          "a variable both of its colors read",
+          `.a { color: #444444 } .a::selection { --x: currentcolor; color: var(--x); background-color: var(--undefined) } .b::selection { --x: #222222 }`,
+          "#444",
+        ],
+        [
+          "currentcolor when its own color is undefined",
+          `.a { color: #444444 } .a::selection { color: var(--undefined); background-color: currentcolor }`,
+          "#444",
+        ],
       ])("%s", (_name, css, expected) => {
         for (const props of selectionColors(css)) {
-          expect(props).toMatchObject({ selectionColor: expected, style: {} });
-          expect(Object.keys(props).sort()).toStrictEqual([
-            "children",
-            "selectionColor",
-            "style",
-            "testID",
-          ]);
+          const { style, testID: _testID, children, ...rest } = props;
+          expect(rest).toStrictEqual({ selectionColor: expected });
+          expect(children).toBeUndefined();
+          // !important styles come as a list
+          expect([style].flat()).not.toContainEqual(
+            expect.objectContaining({ backgroundColor: expect.anything() }),
+          );
         }
       });
 
@@ -510,6 +546,38 @@ describe.each(stylesheetRoutes)("::selection, %s", (_route, register) => {
       });
     },
   );
+});
+
+test("a ::selection background's currentcolor follows its color in either scheme", () => {
+  registerCSS(`
+    :root { color-scheme: light dark }
+    .a::selection { color: light-dark(#111111, #222222); background-color: currentcolor }
+  `);
+
+  render(<TextInput testID={testID} className="a" />);
+  expect(screen.getByTestId(testID).props.selectionColor).toBe("#111");
+
+  act(() => {
+    colorScheme.set("dark");
+  });
+  expect(screen.getByTestId(testID).props.selectionColor).toBe("#222");
+});
+
+test("a ::selection background's currentcolor follows an inherited color", () => {
+  registerCSS(
+    `.one { color: #111111 } .two { color: #222222 } .a::selection { background-color: currentcolor }`,
+  );
+  const tree = (className: string) => (
+    <View className={className}>
+      <TextInput testID={testID} className="a" />
+    </View>
+  );
+
+  render(tree("one"));
+  expect(screen.getByTestId(testID).props.selectionColor).toBe("#111");
+
+  screen.rerender(tree("two"));
+  expect(screen.getByTestId(testID).props.selectionColor).toBe("#222");
 });
 
 test("a ::selection background's currentcolor stays off the element and its children", () => {
