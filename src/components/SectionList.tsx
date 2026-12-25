@@ -37,16 +37,16 @@ const mapping: StyledConfiguration<typeof RNSectionList> = {
 function usePartStyle(
   style: StyleProp<ViewStyle>,
   className: string | undefined,
-  hasClassName: boolean,
+  hasPart: boolean,
 ): StyleProp<ViewStyle> {
   return useMemo(() => {
-    if (!hasClassName) return style;
-    // Keeps the variable provider there from the start, as adding it later would remount the part
+    if (!hasPart) return style;
+    // Keeps the variable provider there from the start, even without a class, as adding it later would remount the part
     const rule = {
       [INLINE_RULE_SYMBOL]: `will-change-variable ${className ?? ""}`.trim(),
     };
     return [rule, style] as StyleProp<ViewStyle>;
-  }, [style, className, hasClassName]);
+  }, [style, className, hasPart]);
 }
 
 // `className` and `contentContainerClassName` are left to the ScrollView
@@ -66,12 +66,12 @@ function useNativeSectionList(
     ListHeaderComponentStyle: usePartStyle(
       props.ListHeaderComponentStyle,
       ListHeaderComponentClassName,
-      "ListHeaderComponentClassName" in allProps,
+      Boolean(props.ListHeaderComponent),
     ),
     ListFooterComponentStyle: usePartStyle(
       props.ListFooterComponentStyle,
       ListFooterComponentClassName,
-      "ListFooterComponentClassName" in allProps,
+      Boolean(props.ListFooterComponent),
     ),
   });
 }

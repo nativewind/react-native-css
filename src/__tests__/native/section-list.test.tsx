@@ -225,6 +225,23 @@ test("changing the header's class or style remounts nothing, without a warning",
   expect(log).not.toHaveBeenCalled();
 });
 
+test.each(["Header", "Footer"])(
+  "adding a %s class to a list that had none keeps its contents",
+  (part) => {
+    const tree = (extra: object) =>
+      list({
+        ListHeaderComponent: null,
+        [`List${part}Component`]: <Header />,
+        ...extra,
+      });
+    render(tree({}));
+    screen.rerender(tree({ [`List${part}ComponentClassName`]: "pad" }));
+    expect(headerStyle()).toStrictEqual({ padding: 2 });
+    screen.rerender(tree({}));
+    expect(mounted.mock.calls.filter(([row]) => !row)).toHaveLength(1);
+  },
+);
+
 test("an inverted list's header stays upright and keeps its other classes", () => {
   render(
     list({
