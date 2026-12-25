@@ -3,7 +3,7 @@ import { useContext, useEffect, useState, type ComponentType } from "react";
 import { Appearance, type ViewStyle } from "react-native";
 
 import { VariableContext } from "react-native-css/native-internal";
-import { commaListItems } from "react-native-css/utilities";
+import { commaListItems, isDeepEqual } from "react-native-css/utilities";
 
 import type {
   ColorScheme,
@@ -114,15 +114,24 @@ export function useNativeVariable(name: string): any {
     return Object.assign(effect, { get });
   });
 
-  useEffect(() => {
-    // React StrictMode replays setup after cleanup without another render.
-    if (effect.observers.size === 0) forceUpdate((state) => state + 1);
-    return () => cleanupEffect(effect);
-  }, [effect]);
-  cleanupEffect(effect);
-  return commaListItems(
-    resolveValue([{}, "var", [name]], effect.get, { inheritedVariables }),
+  // Render only reads. A render React discards never runs the cleanup below,
+  // so a subscription made here would keep this component's state alive.
+  const value = commaListItems(
+    resolveValue([{}, "var", [name]], (observable) => observable.get(), {
+      inheritedVariables,
+    }),
   );
+
+  useEffect(() => {
+    const subscribed = commaListItems(
+      resolveValue([{}, "var", [name]], effect.get, { inheritedVariables }),
+    );
+    // The variable changed between render and commit.
+    if (!isDeepEqual(subscribed, value)) forceUpdate((state) => state + 1);
+    return () => cleanupEffect(effect);
+  }, [effect, name, inheritedVariables, value]);
+
+  return value;
 }
 
 /**
