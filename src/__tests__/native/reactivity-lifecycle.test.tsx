@@ -280,6 +280,63 @@ test("a render React discards leaves no subscription and takes no later update",
   }
 });
 
+test("a variable read React discards leaves no subscription and takes no later update", async () => {
+  const value = rootVariables("audit-discarded-variable");
+  value.set([[10]]);
+  const errors = captureConsoleErrors();
+  function Sample() {
+    return (
+      <Text testID="value">
+        {String(useNativeVariable("audit-discarded-variable"))}
+      </Text>
+    );
+  }
+  try {
+    const screen = await renderAsync(
+      <Suspense fallback={<Text testID="fallback">loading</Text>}>
+        <Sample />
+        <NeverResolves />
+      </Suspense>,
+    );
+    expect(screen.getByTestId("fallback")).toBeTruthy();
+    expect(screen.queryByTestId("value")).toBeNull();
+    expect(value.observers.size).toBe(0);
+    await act(() => {
+      value.set([[20]]);
+      return Promise.resolve();
+    });
+    expect(errors.messages()).toEqual([]);
+    await screen.unmountAsync();
+  } finally {
+    errors.restore();
+  }
+});
+
+test("a variable change between render and commit reaches the hook once it commits", () => {
+  const value = rootVariables("audit-variable-render-window");
+  value.set([[10]]);
+  function Sample() {
+    return (
+      <Text testID="value">
+        {String(useNativeVariable("audit-variable-render-window"))}
+      </Text>
+    );
+  }
+  function ChangeDuringRender() {
+    value.set([[20]]);
+    return null;
+  }
+  const screen = render(
+    <>
+      <Sample />
+      <ChangeDuringRender />
+    </>,
+  );
+  expect(screen.getByTestId("value").props.children).toBe("20");
+  screen.unmount();
+  expect(value.observers.size).toBe(0);
+});
+
 test("mounting an element computes its styles once", () => {
   registerCSS(".audit-single-computation { width: 10vw; }");
   const computations = jest.spyOn(calculatePropsModule, "calculateProps");
