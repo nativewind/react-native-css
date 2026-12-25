@@ -101,12 +101,11 @@ def verify_consumer(root, work, descriptor):
     check(installed["integrity"] == descriptor["integrity"], "Installed archive integrity mismatch")
     check(installed["resolved"].startswith(REGISTRY + "/react-native-css/-/"), "Engine did not come from npm")
     engine = consumer / "node_modules/react-native-css"
-    tests = consumer / "tests"
-    tests.mkdir()
+    # Keep the original layout so ../.. resolves to the installed package root.
+    tests = engine / "node/__tests__"
+    tests.mkdir(parents=True)
     for source in (root / "node/__tests__").glob("*.mjs"):
-        # Only relocate private helper entry paths; keep every assertion unchanged.
-        content = source.read_text().replace("../../dist/", str(engine / "dist") + "/")
-        (tests / source.name).write_text(content)
+        (tests / source.name).write_bytes(source.read_bytes())
     public_env["CSS_COMPONENT_REGISTRY_ROOT"] = str(engine)
     public_env["CSS_TYPESCRIPT_SETUP_ENTRY"] = str(engine / "dist/commonjs/metro/typescript.js")
     public_env["CSS_LOADER_UNDER_TEST"] = str(engine / "dist/commonjs/compiler/lightningcss-loader.js")
