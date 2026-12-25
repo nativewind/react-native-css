@@ -484,9 +484,12 @@ export function useNativeCss(
   if (state.containers) {
     let containers = inheritedContainers;
     if (state.containers.length > 0) {
-      // Publish a new props snapshot even when this component's own rules did not
-      // change. Descendants can depend on an ancestor attribute through a group.
-      const own = { key: state.ruleEffect, props: originalProps };
+      // Republished every render, even when this component's own rules did not change: a descendant can ask after its props or the containers above it
+      const own = {
+        key: state.ruleEffect,
+        props: originalProps,
+        scope: inheritedContainers,
+      };
       containers = { ...inheritedContainers };
       for (const name of state.containers) {
         containers[name] = own;
