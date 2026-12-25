@@ -1,10 +1,12 @@
 /* eslint-disable */
 import type {
   AttributeQuery,
+  ContainerQuery,
   StyleDescriptor,
 } from "react-native-css/compiler";
 import { registeredInheritance } from "react-native-css/native-internal";
 
+import { INLINE_RULE_SYMBOL } from "../../utilities/inline-rule";
 import type { ComponentState } from "../react/useNativeCss";
 import {
   VAR_SYMBOL,
@@ -12,8 +14,9 @@ import {
   type VariableContextValue,
 } from "../reactivity";
 import { readAttribute } from "./attributes";
+import { findContainer } from "./container-query";
 
-export const INLINE_RULE_SYMBOL = Symbol("react-native-css.inlineRule");
+export { INLINE_RULE_SYMBOL };
 export const NO_SPECIAL_STYLE = Symbol("react-native-css.noSpecialStyle");
 
 /**
@@ -65,7 +68,9 @@ export type RenderGuard =
   | ["n", string, StyleDescriptor]
   // A container publishes a new object on every render, so these hold only what a query reads from it
   | ["c", string, WeakKey | undefined]
-  | ["ca", string, AttributeQuery, unknown];
+  | ["ca", string, AttributeQuery, unknown]
+  // The same for `.a` in `.a .b .x`, with the attribute last. Kept apart, as every group child tests the two above
+  | ["cs", ContainerQuery, unknown, AttributeQuery?];
 
 /** Whether two passes over an element's rules recorded the same guards */
 export function sameGuards(
@@ -134,6 +139,15 @@ function testGuardList(
           return true;
         }
         break;
+      case "cs": {
+        // Containers in a chain, or their attributes
+        const container = findContainer(guard[1], inheritedContainers);
+        const value = guard[3]
+          ? readAttribute(guard[3], container?.props)
+          : container?.key;
+        if (value !== guard[2]) return true;
+        break;
+      }
       default:
         guard satisfies never;
     }

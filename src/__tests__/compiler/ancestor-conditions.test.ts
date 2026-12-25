@@ -79,7 +79,10 @@ describe("an ancestor identified by a condition alone", () => {
         s: [1, 3],
         d: [RED],
         v: INHERITED_COLOR,
-        cq: [{ a: [["d", "state", "=", "on"]] }, { a: [["a", "aria-busy"]] }],
+        cq: [
+          { a: [["d", "state", "=", "on"]], s: [null] },
+          { a: [["a", "aria-busy"]] },
+        ],
       },
     ]);
   });
@@ -113,7 +116,7 @@ describe("a named ancestor is unchanged", () => {
         s: [1, 3],
         d: [RED],
         v: INHERITED_COLOR,
-        cq: [{ n: "g:group" }, { a: [["d", "state", "=", "on"]] }],
+        cq: [{ n: "g:group", s: [null] }, { a: [["d", "state", "=", "on"]] }],
       },
     ]);
   });

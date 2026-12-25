@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-call */
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
@@ -27,6 +28,9 @@ module.exports = {
   },
   get ScrollView() {
     return require("./ScrollView").ScrollView;
+  },
+  get SectionList() {
+    return require("./SectionList").SectionList;
   },
   get Switch() {
     return require("./Switch").Switch;
@@ -74,9 +78,6 @@ module.exports = {
   get SafeAreaView() {
     return require("react-native").SafeAreaView;
   },
-  get SectionList() {
-    return require("react-native").SectionList;
-  },
   get StatusBar() {
     return require("react-native").StatusBar;
   },
@@ -93,7 +94,8 @@ module.exports = {
     return require("./TouchableWithoutFeedback").TouchableWithoutFeedback;
   },
   get VirtualizedSectionList() {
-    return require("react-native").VirtualizedSectionList;
+    const type = require("react-native").VirtualizedSectionList;
+    return type && require("./SectionList").wrapVirtualizedSectionList(type);
   },
   get unstable_VirtualView() {
     return require("react-native").unstable_VirtualView;
