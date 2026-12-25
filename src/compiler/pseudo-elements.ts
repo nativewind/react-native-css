@@ -1,18 +1,30 @@
-import { postProcessStyleFunction } from "../utilities/style-descriptor";
+import {
+  postProcessStyleFunction,
+  SELECTION_BACKGROUND,
+} from "../utilities/style-descriptor";
 import type {
   PseudoElement,
   StyleDeclaration,
+  StyleDescriptor,
   StyleRule,
+  VariableDescriptor,
 } from "./compiler.types";
 
 /**
- * The one declaration each pseudo-element can express on the host component, and the React
- * Native prop it becomes. ::selection maps color, as Nativewind v4 and earlier v5 releases do
+ * What each pseudo-element can express on the host component, and where it is written.
+ * selectionColor is the highlight, which CSS styles with background-color. color is accepted
+ * too, as Nativewind v4 and earlier v5 releases used it, and gives way to background-color
  */
-const pseudoElementProp = {
-  selection: ["color", "selectionColor"],
-  placeholder: ["color", "placeholderTextColor"],
-} as const satisfies Record<PseudoElement, readonly [string, string]>;
+const pseudoElementProps: Record<PseudoElement, Record<string, string>> = {
+  selection: {
+    color: "selectionColor",
+    backgroundColor: SELECTION_BACKGROUND,
+  },
+  placeholder: { color: "placeholderTextColor" },
+};
+
+/** The color a ::selection declares, which is the currentcolor of its background */
+const SELECTION_TEXT_COLOR = "__rn-css-selection-color";
 
 /**
  * What scoping does with each StyleRule field: a `carried` field is kept as it is, a `rebuilt`
@@ -42,7 +54,7 @@ export interface ScopedRule {
 }
 
 /**
- * Rebuild a rule as the pseudo-element's own: the one declaration it can express and the
+ * Rebuild a rule as the pseudo-element's own: the declarations it can express and the
  * variables it declares, under the selector's own conditions. Anything else would style the
  * host element
  */
@@ -50,13 +62,13 @@ export function scopeRuleToPseudoElement(
   rule: StyleRule,
   pseudoElement: PseudoElement,
 ): ScopedRule {
-  const [from, to] = pseudoElementProp[pseudoElement];
+  const props = pseudoElementProps[pseudoElement];
 
   const declarations: StyleDeclaration[] = [];
   const dropped: string[] = [];
 
   for (const declaration of rule.d ?? []) {
-    scopeDeclaration(declaration, from, to, declarations, dropped);
+    scopeDeclaration(declaration, props, declarations, dropped);
   }
 
   // container-name, container-type and the container shorthand all record only the name
@@ -64,11 +76,21 @@ export function scopeRuleToPseudoElement(
     dropped.push("container");
   }
 
-  // The compiler mirrors color and font-size into variables of its own. Nothing the pseudo-element
-  // can express reads them: currentcolor in its color is the originating element's
-  const variables = rule.v?.filter(([name]) => !name.startsWith("__rn-css-"));
+  // The compiler mirrors color and font-size into variables of its own, which would be the element's.
+  // Only a ::selection keeps its color, for currentcolor in its background
+  const variables = rule.v?.flatMap(([name, value]): VariableDescriptor[] => {
+    if (name === "__rn-css-color" && pseudoElement === "selection") {
+      return [[SELECTION_TEXT_COLOR, value]];
+    }
 
-  if (!declarations.length && !variables?.length) {
+    return name.startsWith("__rn-css-") && name !== SELECTION_TEXT_COLOR
+      ? []
+      : [[name, value]];
+  });
+
+  // A rule with only dropped declarations stays if it declared a variable, the compiler's included,
+  // so that the element remains a variable provider
+  if (!declarations.length && !variables?.length && !(rule.d && rule.v)) {
     return { rule: undefined, dropped };
   }
 
@@ -90,35 +112,53 @@ export function scopeRuleToPseudoElement(
 
 function scopeDeclaration(
   declaration: StyleDeclaration,
-  from: string,
-  to: string,
+  props: Record<string, string>,
   declarations: StyleDeclaration[],
   dropped: string[],
 ): void {
   if (Array.isArray(declaration)) {
     const property = toPropertyName(declaration[1]);
+    const to = props[property];
 
-    if (property !== from) {
+    if (!to) {
       dropped.push(property);
       return;
     }
 
+    const value =
+      to === SELECTION_BACKGROUND
+        ? readSelectionColor(declaration[0])
+        : declaration[0];
+
     declarations.push(
-      declaration.length === 3
-        ? [declaration[0], [to], declaration[2]]
-        : [declaration[0], [to]],
+      declaration.length === 3 ? [value, [to], declaration[2]] : [value, [to]],
     );
 
     return;
   }
 
   for (const [property, value] of Object.entries(declaration)) {
-    if (property === from) {
+    const to = props[property];
+
+    if (to) {
       declarations.push([value, [to]]);
     } else {
       dropped.push(property);
     }
   }
+}
+
+/** currentcolor in a ::selection background is the ::selection's own color, or else the element's */
+function readSelectionColor(value: StyleDescriptor): StyleDescriptor {
+  if (!Array.isArray(value)) {
+    return value;
+  }
+
+  if (value[1] === "var" && value[2] === "__rn-css-color") {
+    return [{}, "var", [SELECTION_TEXT_COLOR, value], 1];
+  }
+
+  return (value as StyleDescriptor[]).map(readSelectionColor);
 }
 
 /**

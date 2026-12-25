@@ -307,20 +307,23 @@ export default withReactNativeCSS(defaultConfig, {
 
 React Native has no pseudo-elements. A `TextInput` has one prop for each of `::selection` and `::placeholder`:
 
-| CSS                       | React Native prop      |
-| ------------------------- | ---------------------- |
-| `::selection { color }`   | `selectionColor`       |
-| `::placeholder { color }` | `placeholderTextColor` |
+| CSS                                | React Native prop      |
+| ---------------------------------- | ---------------------- |
+| `::selection { background-color }` | `selectionColor`       |
+| `::selection { color }`            | `selectionColor`       |
+| `::placeholder { color }`          | `placeholderTextColor` |
 
-With Tailwind, these are `selection:text-*` and `placeholder:text-*` on the input, as in Nativewind v4.
+`selectionColor` is the highlight behind the selected text, which CSS styles with `background-color`. React Native has no prop for the color of the selected text, so `::selection { color }` sets the highlight too, but only when no `background-color` applies. When both do, `background-color` wins, whatever their order, specificity or `!important`.
 
-The custom properties a pseudo-element declares are its own, as CSS specifies. Every other declaration is dropped rather than applied to the element, and reported like any other dropped declaration (see [Compiler warnings](#compiler-warnings)):
+With Tailwind, these are `selection:bg-*`, `selection:text-*` and `placeholder:text-*` on the input.
+
+The custom properties a pseudo-element declares are its own, and `currentcolor` in a `::selection` background is the `::selection`'s own `color` if it sets one, as CSS specifies. Every other declaration is dropped rather than applied to the element, and reported like any other dropped declaration (see [Compiler warnings](#compiler-warnings)):
 
 ```js
 compile(
   `.input::selection { color: red; background-color: white; width: 10px; }`,
 ).warnings();
-// { values: { "::selection": ["backgroundColor", "width"] } }
+// { values: { "::selection": ["width"] } }
 ```
 
 On web the stylesheet reaches the browser unchanged, so both pseudo-elements behave as CSS specifies.

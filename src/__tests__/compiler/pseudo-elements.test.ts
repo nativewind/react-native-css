@@ -58,6 +58,9 @@ const readsCustomProperty = (value: unknown, name: string): boolean =>
     (value[2] === name || (Array.isArray(value[2]) && value[2][0] === name))) ||
     value.some((entry) => readsCustomProperty(entry, name)));
 
+/** The color a ::selection rule keeps as a variable, for currentcolor in its background */
+const textColor = (color: string) => [["__rn-css-selection-color", color]];
+
 const pseudoElements = [
   {
     selector: "::selection",
@@ -106,14 +109,17 @@ describe.each(pseudoElements)(
     });
 
     // currentcolor and em mirror the element's color and font-size, never the pseudo-element's
-    test("declares only the variables written on it", () => {
+    test("declares only its own variables", () => {
       const [scoped] = compileFor(
         `.a${selector} { color: #ff0000; font-size: 40px; --brand: #123456; }`,
         "a",
         inlineVariablesOff,
       ).rules;
 
-      expect(scoped?.v).toStrictEqual([["brand", "#123456"]]);
+      expect(scoped?.v).toStrictEqual([
+        ...(pseudoElement === "selection" ? textColor("#f00") : []),
+        ["brand", "#123456"],
+      ]);
     });
   },
 );
@@ -125,6 +131,7 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
+          v: textColor("#f00"),
         },
       ],
       warnings: {},
@@ -132,13 +139,27 @@ describe("::selection", () => {
   });
 
   test.each([
-    ["background-color: #ff0000", "backgroundColor"],
+    ["width: 10px", "width"],
     ["font-size: 40px", "fontSize"],
   ])("`%s` writes no prop and is reported", (declaration, reported) => {
     const { rules, warnings } = compileFor(`.a::selection { ${declaration}; }`);
 
     expect(rules.flatMap((rule) => rule.d ?? [])).toStrictEqual([]);
     expect(warnings).toStrictEqual({ values: { "::selection": [reported] } });
+  });
+
+  test("background-color is written apart from color", () => {
+    expect(
+      compileFor(`.a::selection { background-color: #ff0000; }`),
+    ).toStrictEqual({
+      rules: [
+        {
+          pe: "selection",
+          d: [["#f00", ["__rn-css-selection-background"]]],
+        },
+      ],
+      warnings: {},
+    });
   });
 
   test("an unmapped static declaration is dropped", () => {
@@ -174,6 +195,7 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
+          v: textColor("#f00"),
         },
       ],
       warnings: { values: { "::selection": ["width"] } },
@@ -198,6 +220,7 @@ describe("::selection", () => {
       {
         pe: "selection",
         d: [["#f00", ["selectionColor"]]],
+        v: textColor("#f00"),
       },
     ]);
     expect(warnings.values?.["::selection"]).toContain("transitionProperty");
@@ -215,6 +238,7 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
+          v: textColor("#f00"),
         },
       ],
       warnings: { values: { "::selection": ["container"] } },
@@ -230,6 +254,7 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
+          v: textColor("#f00"),
         },
       ],
       warnings: {},
@@ -246,6 +271,7 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
+          v: textColor("#f00"),
         },
       ],
       warnings: { values: { "::selection": ["transform"] } },
@@ -285,6 +311,7 @@ describe("::selection", () => {
     const dark = {
       pe: "selection",
       d: [["#654321", ["selectionColor"]]],
+      v: textColor("#123456"),
       m: [["=", "prefers-color-scheme", "dark"]],
     };
 
@@ -295,6 +322,7 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#123456", ["selectionColor"]]],
+          v: textColor("#123456"),
         },
         // An element's color: light-dark() emits its dark rule twice as well
         dark,
@@ -314,6 +342,7 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
+          v: textColor("#f00"),
           m: [[">=", "width", 100]],
           p: { h: 1 },
           aq: [["d", "x"]],
@@ -333,6 +362,7 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
+          v: textColor("#f00"),
           cq: [{ m: [">=", "width", 100] }],
         },
       ],
@@ -365,7 +395,7 @@ describe("::selection", () => {
         "input",
       ).warnings,
     ).toStrictEqual({
-      values: { "::selection": ["backgroundColor", "width"] },
+      values: { "::selection": ["width"] },
     });
   });
 });
@@ -395,11 +425,11 @@ describe("a pseudo-element's custom properties", () => {
   test("are not reported", () => {
     expect(
       compileFor(
-        `.a::selection { background-color: #ff0000; --brand: #123456; }`,
+        `.a::selection { width: 10px; --brand: #123456; }`,
         "a",
         inlineVariablesOff,
       ).warnings,
-    ).toStrictEqual({ values: { "::selection": ["backgroundColor"] } });
+    ).toStrictEqual({ values: { "::selection": ["width"] } });
   });
 
   test("keep a rule that declares nothing else", () => {
@@ -417,7 +447,11 @@ describe("a pseudo-element's custom properties", () => {
     );
 
     expect(rules).toStrictEqual([
-      { pe: "selection", d: [["#123456", ["selectionColor"]]] },
+      {
+        pe: "selection",
+        d: [["#123456", ["selectionColor"]]],
+        v: textColor("#123456"),
+      },
     ]);
   });
 
@@ -479,7 +513,7 @@ describe("rules without a pseudo-element", () => {
       {
         pe: "selection",
         d: [["#f00", ["selectionColor"]]],
-        v: [["x", "#123456"]],
+        v: [...textColor("#f00"), ["x", "#123456"]],
       },
     ]);
     expect(compileFor(css, "b", inlineVariablesOff).rules).toStrictEqual([

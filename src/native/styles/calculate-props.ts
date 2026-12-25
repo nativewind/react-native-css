@@ -14,6 +14,7 @@ import {
   isDirection,
   removeOverriddenEdges,
   removeSplitSides,
+  SELECTION_BACKGROUND,
   Specificity as S,
 } from "react-native-css/utilities";
 
@@ -103,6 +104,7 @@ export function calculateProps(
   // Allocated only when a pseudo-element declares variables, so any other element pays nothing
   let selectionVariables: InlineVariable | undefined;
   let placeholderVariables: InlineVariable | undefined;
+  let hasSelectionRule = false;
 
   // css-variables-1 §3: a var() substitutes the element's computed custom property, so every rule's variables are assigned before any declaration resolves
   for (const rule of rules) {
@@ -138,6 +140,8 @@ export function calculateProps(
     if (VAR_SYMBOL in rule || !rule.d) {
       continue;
     }
+
+    if (rule.pe === "selection") hasSelectionRule = true;
 
     const specificity = rule.s;
     const isImportant = Boolean(specificity?.[S.Important]);
@@ -228,12 +232,34 @@ export function calculateProps(
     );
   }
 
+  if (hasSelectionRule) {
+    preferSelectionBackground(normal, important);
+  }
+
   return {
     normal,
     guards,
     important,
     normalStyleOnly,
   };
+}
+
+// `::selection { background-color }` is the highlight React Native draws, so it replaces what `color` set. They are
+// different properties, so neither the order of the rules nor !important on `color` changes that
+function preferSelectionBackground(
+  normal: Record<string, any> | undefined,
+  important: Record<string, any> | undefined,
+) {
+  const winner =
+    important?.[SELECTION_BACKGROUND] !== undefined ? important : normal;
+
+  if (winner?.[SELECTION_BACKGROUND] !== undefined) {
+    winner.selectionColor = winner[SELECTION_BACKGROUND];
+    if (winner === normal) delete important?.selectionColor;
+  }
+
+  delete normal?.[SELECTION_BACKGROUND];
+  delete important?.[SELECTION_BACKGROUND];
 }
 
 // css-transforms-2 §6: an element's transform is its `translate`, then its `rotate`, then its `scale`, then its `transform` list

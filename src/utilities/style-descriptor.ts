@@ -81,3 +81,9 @@ export function postProcessStyleFunction(value: StyleDescriptor): [
 
   return [false, false];
 }
+
+/**
+ * Where `::selection { background-color }` is written until calculateProps gives it to selectionColor, over whatever
+ * `::selection { color }` set
+ */
+export const SELECTION_BACKGROUND = "__rn-css-selection-background";

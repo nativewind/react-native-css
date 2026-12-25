@@ -1,6 +1,7 @@
-import { fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen } from "@testing-library/react-native";
 import type { StyleRule } from "react-native-css/compiler";
 import { Switch, TextInput, View } from "react-native-css/components";
+import { colorScheme } from "react-native-css/runtime";
 import {
   Specificity,
   specificityCompareFn,
@@ -82,19 +83,57 @@ test("selection", async () => {
   });
 });
 
-test("selection: a background color does not reach the element", async () => {
-  const { warnings } = await render(
-    <TextInput testID={testID} className="selection:bg-black" />,
+test.each([
+  ["selection:bg-fuchsia-300", "#f4a8ff"],
+  ["selection:bg-fuchsia-300 selection:text-fuchsia-900", "#f4a8ff"],
+  ["selection:text-fuchsia-900 selection:bg-fuchsia-300", "#f4a8ff"],
+  ["selection:bg-[#123456] selection:!text-fuchsia-900", "#123456"],
+  ["selection:bg-transparent selection:text-fuchsia-900", "#0000"],
+  ["selection:bg-(--undefined) selection:text-[#123456]", "#123456"],
+  ["selection:bg-[#3b82f6]/50", "#3b82f680"],
+  ["selection:text-[#123456] selection:bg-current", "#123456"],
+  ["text-[#123456] selection:bg-current", "#123456"],
+  [
+    "selection:text-[#123456] dark:selection:text-current selection:bg-current",
+    "#123456",
+  ],
+])("selection: %s", async (className, expected) => {
+  await render(<TextInput testID={testID} className={className} />);
+
+  const { props } = screen.getByTestId(testID);
+  expect(props.selectionColor).toBe(expected);
+  expect(props.style).not.toHaveProperty("backgroundColor");
+});
+
+test("selection: only a background whose conditions match replaces the text color", async () => {
+  await render(
+    <>
+      <TextInput
+        testID="dark-background"
+        className="selection:text-[#111111] dark:selection:bg-[#222222]"
+      />
+      <TextInput
+        testID="dark-text"
+        className="selection:bg-[#333333] dark:selection:text-[#444444]"
+      />
+    </>,
   );
+  const color = (id: string): unknown =>
+    screen.getByTestId(id).props.selectionColor;
 
-  expect(screen.getByTestId(testID).props).toEqual({
-    testID,
-    children: undefined,
+  expect([color("dark-background"), color("dark-text")]).toStrictEqual([
+    "#111",
+    "#333",
+  ]);
+
+  act(() => {
+    colorScheme.set("dark");
   });
 
-  expect(warnings()).toStrictEqual({
-    values: { "::selection": ["backgroundColor"] },
-  });
+  expect([color("dark-background"), color("dark-text")]).toStrictEqual([
+    "#222",
+    "#333",
+  ]);
 });
 
 test.each([

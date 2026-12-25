@@ -1,8 +1,11 @@
+import { useEffect } from "react";
+
 import { act, render, screen } from "@testing-library/react-native";
-import type { CompilerOptions } from "react-native-css/compiler";
+import { compile, type CompilerOptions } from "react-native-css/compiler";
 import { TextInput } from "react-native-css/components/TextInput";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
+import { StyleCollection } from "react-native-css/native";
 import { colorScheme } from "react-native-css/runtime";
 
 const controlTestID = "control";
@@ -325,6 +328,297 @@ describe.each(pseudoElements)(
         });
       },
     );
+  },
+);
+
+const stylesheetRoutes = [
+  [
+    "registered",
+    (css: string, options: CompilerOptions) => {
+      registerCSS(css, options);
+    },
+  ],
+  // Metro injects the stylesheet as JSON, which writes null for an array hole
+  [
+    "over the wire",
+    (css: string, options: CompilerOptions) => {
+      const stylesheet = compile(css, options).stylesheet();
+      StyleCollection.inject(
+        JSON.parse(JSON.stringify(stylesheet)) as typeof stylesheet,
+      );
+    },
+  ],
+] as const;
+
+// selectionColor is the highlight, which CSS styles with background-color. color is the fallback
+describe.each(stylesheetRoutes)("::selection, %s", (_route, register) => {
+  describe.each(inlineVariablesModes)(
+    "with inline variables %s",
+    (_mode, options) => {
+      // The first render of a className takes another path than the ones after it
+      const selectionColors = (css: string, className = "a") => {
+        register(css, options);
+
+        render(
+          <>
+            <TextInput testID="first" className={className} />
+            <TextInput testID="second" className={className} />
+            <TextInput testID="third" className={className} />
+          </>,
+        );
+
+        return ["first", "second", "third"].map(
+          (id) => screen.getByTestId(id).props,
+        );
+      };
+
+      test.each([
+        ["color", `.a::selection { color: #111111 }`, "#111"],
+        [
+          "background-color",
+          `.a::selection { background-color: #222222 }`,
+          "#222",
+        ],
+        [
+          "color before background-color",
+          `.a::selection { color: #111111; background-color: #222222 }`,
+          "#222",
+        ],
+        [
+          "color after background-color",
+          `.a::selection { background-color: #222222; color: #111111 }`,
+          "#222",
+        ],
+        [
+          "a more specific color",
+          `.a.a.a::selection { color: #111111 } .a::selection { background-color: #222222 }`,
+          "#222",
+        ],
+        [
+          "an !important color",
+          `.a::selection { color: #111111 !important } .a::selection { background-color: #222222 }`,
+          "#222",
+        ],
+        [
+          "both !important",
+          `.a::selection { background-color: #222222 !important } .a::selection { color: #111111 !important }`,
+          "#222",
+        ],
+        [
+          "two backgrounds",
+          `.a::selection { background-color: #222222 } .a::selection { background-color: #333333 }`,
+          "#333",
+        ],
+        [
+          "an !important background",
+          `.a::selection { background-color: #222222 !important } .a::selection { background-color: #333333 }`,
+          "#222",
+        ],
+        [
+          "an !important color over a color",
+          `.a::selection { color: #111111 !important } .a::selection { color: #444444 }`,
+          "#111",
+        ],
+        [
+          "a variable",
+          `.a::selection { --x: #222222; color: #111111; background-color: var(--x) }`,
+          "#222",
+        ],
+        [
+          "an undefined variable",
+          `.a::selection { color: #111111; background-color: var(--undefined) }`,
+          "#111",
+        ],
+        [
+          "an undefined variable under an !important color",
+          `.a::selection { color: #111111 !important } .a::selection { background-color: var(--undefined) }`,
+          "#111",
+        ],
+        [
+          "transparent",
+          `.a::selection { color: #111111; background-color: transparent }`,
+          "#0000",
+        ],
+        [
+          "light-dark()",
+          `:root { color-scheme: light dark } .a::selection { color: #111111; background-color: light-dark(#222222, #333333) }`,
+          "#222",
+        ],
+        [
+          "currentcolor as its own color",
+          `.a { color: #444444 } .a::selection { color: #111111; background-color: currentcolor }`,
+          "#111",
+        ],
+        [
+          "currentcolor as the element's color",
+          `.a { color: #444444 } .a::selection { background-color: currentcolor }`,
+          "#444",
+        ],
+        [
+          "currentcolor as a fallback",
+          `.a::selection { color: #111111; background-color: var(--undefined, currentcolor) }`,
+          "#111",
+        ],
+        [
+          "currentcolor mixed with a color that reads the element's",
+          `.a { color: #0000ff } .a::selection { color: color-mix(in srgb, currentcolor 50%, transparent); background-color: currentcolor }`,
+          "rgba(0, 0, 255, 0.5)",
+        ],
+      ])("%s", (_name, css, expected) => {
+        for (const props of selectionColors(css)) {
+          expect(props).toMatchObject({ selectionColor: expected, style: {} });
+          expect(Object.keys(props).sort()).toStrictEqual([
+            "children",
+            "selectionColor",
+            "style",
+            "testID",
+          ]);
+        }
+      });
+
+      // An :active rule keeps the element off the cached className plan
+      test("off the cached path", () => {
+        for (const props of selectionColors(
+          `.a::selection { color: #111111; background-color: #222222 } .b:active { opacity: 0.5 }`,
+          "a b",
+        )) {
+          expect(props.selectionColor).toBe("#222");
+        }
+      });
+
+      test("an explicit selectionColor prop wins, as it does over color", () => {
+        register(
+          `.color::selection { color: #111111 } .background::selection { background-color: #222222 }`,
+          options,
+        );
+
+        render(
+          <>
+            <TextInput testID="color" className="color" selectionColor="red" />
+            <TextInput
+              testID="background"
+              className="background"
+              selectionColor="red"
+            />
+          </>,
+        );
+
+        expect(screen.getByTestId("color").props.selectionColor).toBe("red");
+        expect(screen.getByTestId("background").props.selectionColor).toBe(
+          "red",
+        );
+      });
+    },
+  );
+});
+
+test("a ::selection background's currentcolor stays off the element and its children", () => {
+  registerCSS(
+    `.a { color: #444444 } .a::selection { color: #111111; background-color: currentcolor } .child { border-color: currentcolor }`,
+  );
+
+  render(
+    <View testID="parent" className="a">
+      <View testID={testID} className="child" />
+    </View>,
+  );
+
+  expect(screen.getByTestId("parent").props.style).toStrictEqual({
+    color: "#444",
+  });
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    borderColor: "#444",
+  });
+});
+
+test.each([
+  ["a ::selection background", "background"],
+  ["a ::selection font size alone", "large"],
+])("a text color can come and go next to %s", (_name, className) => {
+  registerCSS(
+    `.red { color: red } .background::selection { background-color: gray } .large::selection { font-size: 20px }`,
+  );
+  let mounts = 0;
+  function Child() {
+    useEffect(() => {
+      mounts++;
+    }, []);
+    return null;
+  }
+  const tree = (classes: string) => (
+    <View className={classes}>
+      <Child />
+    </View>
+  );
+
+  render(tree(className));
+  screen.rerender(tree(`${className} red`));
+  screen.rerender(tree(className));
+  expect(mounts).toBe(1);
+});
+
+// An :active rule keeps the element off the cached className plan
+describe.each([["cached"], ["uncached"]])(
+  "what a pseudo-element declares stays off the element, %s",
+  (path) => {
+    const propsOf = (css: string, className: string) => {
+      registerCSS(`${css} .active:active { opacity: 0.5 }`, {
+        inlineVariables: false,
+      });
+      const classes = path === "cached" ? className : `${className} active`;
+
+      render(
+        <>
+          {["first", "second"].map((id) => (
+            <View key={id} testID={`${id}-parent`} className={classes}>
+              <View testID={id} className="child" />
+            </View>
+          ))}
+        </>,
+      );
+
+      return ["first", "second"].map((id) => ({
+        element: screen.getByTestId(`${id}-parent`).props.style,
+        child: screen.getByTestId(id).props.style,
+      }));
+    };
+
+    test.each(["selection", "placeholder"])(
+      "a ::%s custom property",
+      (pseudoElement) => {
+        for (const styles of propsOf(
+          `.a::${pseudoElement} { --x: 9px } .a { width: var(--x, 1px) } .child { height: var(--x, 2px) }`,
+          "a",
+        )) {
+          expect(styles.element).toStrictEqual({ width: 1 });
+          expect(styles.child).toStrictEqual({ height: 2 });
+        }
+      },
+    );
+
+    test("a ::placeholder font size is neither the element's font size nor its em", () => {
+      for (const styles of propsOf(
+        `.small { font-size: 10px } .a::placeholder { font-size: 20px } .a { line-height: 1.5; letter-spacing: 2em }`,
+        "small a",
+      )) {
+        expect(styles.element).toStrictEqual({
+          fontSize: 10,
+          lineHeight: 15,
+          letterSpacing: 20,
+        });
+      }
+    });
+
+    test("a ::selection direction moves no edge on the element or its children", () => {
+      // Left to right, start is left, so the later rule replaces the earlier one
+      for (const styles of propsOf(
+        `.a::selection { direction: rtl } .left { padding-left: 1px } .child { padding-left: 3px } .a { padding-inline-start: 2px } .child { padding-inline-start: 4px }`,
+        "left a",
+      )) {
+        expect(styles.element).toStrictEqual({ paddingInlineStart: 2 });
+        expect(styles.child).toStrictEqual({ paddingInlineStart: 4 });
+      }
+    });
   },
 );
 
