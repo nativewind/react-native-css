@@ -543,6 +543,9 @@ function attachContainerQuery(
   }
 
   if (!containerQueries.includes(ref)) {
+    // Compounds arrive innermost first, so one already listed is a descendant of this one
+    const inner = containerQueries[0];
+    if (inner) ref.s = [...(inner.s ?? []), inner.n ?? null];
     containerQueries.unshift(ref);
   }
 }

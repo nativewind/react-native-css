@@ -136,7 +136,7 @@ test("a chain compiles outermost first, each ancestor class registering a contai
     stylesheet.s?.find(([className]) => className === name)?.[1][0];
 
   expect(rule("subject")?.cq).toStrictEqual([
-    { n: "g:outer" },
+    { n: "g:outer", s: ["g:inner"] },
     { n: "g:inner" },
   ]);
   expect(rule("outer")?.c).toStrictEqual(["g:outer"]);
@@ -294,5 +294,75 @@ test("a chain renders the same styles twice over", () => {
   screen.rerender(tree);
 
   expect(screen.getByTestId("subject").props.style).toStrictEqual(first);
+  expect(screen.getByTestId("subject")).toHaveStyle(RED);
+});
+
+test("a chain follows a change above its inner ancestor, though a nearer container has the same name", () => {
+  registerCSS(`
+    .outer .inner .by-class { color: red; }
+    .outer[data-state="on"] .inner .by-attribute { color: red; }
+  `);
+
+  const tree = (className: string, state: string) => (
+    <View className={className} {...{ dataSet: { state } }}>
+      <View className="inner">
+        <View className="outer">
+          <View testID="by-class" className="by-class" />
+          <View testID="by-attribute" className="by-attribute" />
+        </View>
+      </View>
+    </View>
+  );
+
+  render(tree("will-change-container", "on"));
+  expect(screen.getByTestId("by-class").props.style).toStrictEqual(undefined);
+
+  screen.rerender(tree("will-change-container outer", "off"));
+  expect(screen.getByTestId("by-class")).toHaveStyle(RED);
+  expect(screen.getByTestId("by-attribute").props.style).toStrictEqual(
+    undefined,
+  );
+
+  screen.rerender(tree("will-change-container outer", "on"));
+  expect(screen.getByTestId("by-attribute")).toHaveStyle(RED);
+});
+
+// Tailwind's stacked group variants, as Metro receives them with nesting lowered
+const STACKED_CSS = `
+  .named:is(:where(.group\\/a)[data-state="on"] *):is(:where(.group\\/b)[data-mode="x"] *) { color: red; }
+  .unnamed:is(:where(.group)[data-a="1"] *):is(:where(.group)[data-b="2"] *) { color: red; }
+`;
+
+test("stacked :is() ancestors apply in either nesting order", () => {
+  registerCSS(STACKED_CSS);
+
+  render(
+    <>
+      <View className="group/a" {...{ dataSet: { state: "on" } }}>
+        <View className="group/b" {...{ dataSet: { mode: "x" } }}>
+          <View testID="a-outside" className="named" />
+        </View>
+      </View>
+      <View className="group/b" {...{ dataSet: { mode: "x" } }}>
+        <View className="group/a" {...{ dataSet: { state: "on" } }}>
+          <View testID="b-outside" className="named" />
+        </View>
+      </View>
+    </>,
+  );
+
+  expect(screen.getByTestId("a-outside")).toHaveStyle(RED);
+  expect(screen.getByTestId("b-outside")).toHaveStyle(RED);
+});
+
+test("one group can answer both stacked :is() ancestors", () => {
+  registerCSS(STACKED_CSS);
+
+  render(
+    <View className="group" {...{ dataSet: { a: "1", b: "2" } }}>
+      <View testID="subject" className="unnamed" />
+    </View>,
+  );
+
   expect(screen.getByTestId("subject")).toHaveStyle(RED);
 });

@@ -287,6 +287,8 @@ export interface ContainerQuery {
   m?: MediaCondition;
   p?: PseudoClassesQuery;
   a?: AttributeQuery[];
+  /** For `.a` in `.a .b .x`, the names of the containers between it and the element, innermost first. null is an ancestor with no class */
+  s?: (string | null)[];
 }
 
 /******************************    Specificity    *****************************/
