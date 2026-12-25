@@ -159,19 +159,49 @@ test("a header class reads what the list's classes set, and its own win", () => 
 test.each(["fade", "query", "press"])(
   "grow still sizes the header next to %s",
   (className) => {
-    render(list({ ListHeaderComponentClassName: `grow ${className}` }));
+    // The Views around the header's contents
+    const depth = () => {
+      let count = 0;
+      let node = screen.getByTestId("content").parent;
+      for (; node; node = node.parent) {
+        if ((node.type as unknown) === "View") count++;
+      }
+      return count;
+    };
+    render(list({ ListHeaderComponentClassName: "grow" }));
+    const plain = depth();
+
+    screen.rerender(
+      list({ ListHeaderComponentClassName: `grow ${className}` }),
+    );
     expect(headerStyle()).toMatchObject({ flexGrow: 1 });
-    // Only the View React Native adds measures itself, not one of ours inside it
-    expect(header().props).toHaveProperty("onLayout");
+    // It's on the View React Native adds, not on one of ours inside it
+    expect(depth()).toBe(plain);
   },
 );
 
+test("only the resolved style reaches React Native's View", () => {
+  render(list({ ListHeaderComponentClassName: "pad" }));
+  expect(header().props as object).toHaveProperty("style", { padding: 2 });
+
+  screen.rerender(
+    list({
+      ListHeaderComponentClassName: "pad",
+      ListHeaderComponentStyle: { margin: 1 },
+    }),
+  );
+  expect((header().props as { style: unknown }).style).toStrictEqual([
+    { padding: 2 },
+    [{ margin: 1 }],
+  ]);
+});
+
 test("a header class with a press state follows the header's presses", () => {
-  render(list({ ListHeaderComponentClassName: "press" }));
+  render(list({ ListHeaderComponentClassName: "pad press" }));
   fireEvent(screen.getByTestId("content"), "pressIn");
   expect(headerStyle()).toMatchObject({ opacity: 0.5 });
   fireEvent(screen.getByTestId("content"), "pressOut");
-  expect(headerStyle()).not.toHaveProperty("opacity");
+  expect(headerStyle()).toStrictEqual({ padding: 2 });
 });
 
 test("changing the header's class or style remounts nothing, without a warning", () => {
