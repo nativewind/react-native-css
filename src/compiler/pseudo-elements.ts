@@ -94,10 +94,15 @@ export function scopeRuleToPseudoElement(
     return { rule: undefined, dropped };
   }
 
-  const scoped: StyleRule = { s: rule.s, pe: pseudoElement };
+  // `v` stays even when empty. It keeps the element a variable provider, so that a text color can come and go without
+  // remounting the children, and the runtime only looks for `pe` on a rule that has it
+  const scoped: StyleRule = {
+    s: rule.s,
+    pe: pseudoElement,
+    v: variables ?? [],
+  };
 
   if (declarations.length) scoped.d = declarations;
-  if (variables?.length) scoped.v = variables;
   if (rule.m) scoped.m = rule.m;
   if (rule.p) scoped.p = rule.p;
   if (rule.cq) scoped.cq = rule.cq;

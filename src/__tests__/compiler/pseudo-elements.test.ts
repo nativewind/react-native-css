@@ -155,6 +155,7 @@ describe("::selection", () => {
       rules: [
         {
           pe: "selection",
+          v: [],
           d: [["#f00", ["__rn-css-selection-background"]]],
         },
       ],

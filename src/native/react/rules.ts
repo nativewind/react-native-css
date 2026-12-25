@@ -366,8 +366,7 @@ export function updateRules(
       // We we need to inject React context
       if (rule.a) animated = true;
 
-      // A pseudo-element rule provides too, so that a text color can come and go without remounting the children
-      if (rule.v || rule.pe) {
+      if (rule.v) {
         variables ??= inheritedVariables;
       }
 

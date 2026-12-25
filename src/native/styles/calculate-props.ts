@@ -104,7 +104,7 @@ export function calculateProps(
   // Allocated only when a pseudo-element declares variables, so any other element pays nothing
   let selectionVariables: InlineVariable | undefined;
   let placeholderVariables: InlineVariable | undefined;
-  let hasSelectionRule = false;
+  let hasPseudoElement = false;
 
   // css-variables-1 §3: a var() substitutes the element's computed custom property, so every rule's variables are assigned before any declaration resolves
   for (const rule of rules) {
@@ -115,12 +115,15 @@ export function calculateProps(
         Object.assign((inheritedVariables ??= { [VAR_SYMBOL]: true }), rule);
       }
     } else if (rule.v) {
-      const declared =
-        rule.pe === undefined
-          ? inlineVariables
-          : rule.pe === "selection"
+      let declared = inlineVariables;
+      if (rule.pe) {
+        hasPseudoElement = true;
+        if (rule.v.length === 0) continue;
+        declared =
+          rule.pe === "selection"
             ? (selectionVariables ??= { [VAR_SYMBOL]: "inline" })
             : (placeholderVariables ??= { [VAR_SYMBOL]: "inline" });
+      }
 
       for (const variable of rule.v) {
         declared[variable[0]] = variable[1];
@@ -140,8 +143,6 @@ export function calculateProps(
     if (VAR_SYMBOL in rule || !rule.d) {
       continue;
     }
-
-    if (rule.pe === "selection") hasSelectionRule = true;
 
     const specificity = rule.s;
     const isImportant = Boolean(specificity?.[S.Important]);
@@ -200,7 +201,8 @@ export function calculateProps(
       applyDeclarations(
         get,
         rule.d,
-        (rule.pe &&
+        (hasPseudoElement &&
+          rule.pe &&
           (rule.pe === "selection"
             ? selectionVariables
             : placeholderVariables)) ||
@@ -232,7 +234,7 @@ export function calculateProps(
     );
   }
 
-  if (hasSelectionRule) {
+  if (hasPseudoElement) {
     preferSelectionBackground(normal, important);
   }
 

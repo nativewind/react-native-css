@@ -278,11 +278,10 @@ export function getStaticClassPlan(
 
       if (rule.dv) usesVariables = true;
       // Preserve VariableContext.Provider even when a media-gated rule.v doesn't match
-      // A pseudo-element rule provides too, though its variables are never published
-      if (rule.v || rule.pe) {
+      if (rule.v) {
         hasVariableContext = true;
         // A direction left to runtime is resolved for the children, which only the general path does
-        for (const v of rule.v ?? []) {
+        for (const v of rule.v) {
           if (v[0] === DIRECTION && v[1] !== "ltr" && v[1] !== "rtl") {
             if (staticPlanCache.size >= MAX_PLAN_CACHE) {
               evictOldest(staticPlanCache);
