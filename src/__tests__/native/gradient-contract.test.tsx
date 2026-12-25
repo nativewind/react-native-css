@@ -291,3 +291,41 @@ describe("color-interpolation-method stripping", () => {
     expect(value).toBe(css);
   });
 });
+
+describe("lengths in a gradient that reads a variable keep their unit", () => {
+  test.each([
+    [
+      "linear-gradient(to top, var(--edge), transparent 72px)",
+      "linear-gradient(to top, blue, transparent 72px)",
+    ],
+    [
+      "linear-gradient(var(--edge) 10px, red)",
+      "linear-gradient(blue 10px, red)",
+    ],
+    [
+      "linear-gradient(red var(--pos), var(--edge) 0px)",
+      "linear-gradient(red 12px, blue 0px)",
+    ],
+    [
+      "linear-gradient(45deg, var(--edge) 25%, red 2rem)",
+      "linear-gradient(45deg, blue 25%, red 28px)",
+    ],
+    [
+      "radial-gradient(var(--edge) 4px, red 8px)",
+      "radial-gradient(blue 4px, red 8px)",
+    ],
+  ])("%s", (css, expected) => {
+    registerCSS(
+      `.parent { --edge: blue; --pos: 12px; } .subject { background-image: ${css}; }`,
+    );
+    render(
+      <View className="parent">
+        <View testID="subject" className="subject" />
+      </View>,
+    );
+    const value =
+      screen.getByTestId("subject").props.style.experimental_backgroundImage;
+    expect(value).toBe(expected);
+    expect(processBackgroundImage(value)).toHaveLength(1);
+  });
+});
