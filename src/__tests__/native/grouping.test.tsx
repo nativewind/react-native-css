@@ -127,6 +127,22 @@ test("group selector", () => {
   expect(child.props.style).toStrictEqual(undefined);
 });
 
+test("group selector matches whole class names", () => {
+  registerCSS(
+    `.my-a.my-b .my-class {
+      color: red;
+    }`,
+  );
+
+  render(
+    <View className="my-a-wide my-b">
+      <View testID={childID} className="my-class" />
+    </View>,
+  );
+
+  expect(screen.getByTestId(childID).props.style).toStrictEqual(undefined);
+});
+
 const RED = { color: "#f00" };
 const CHAIN_CSS = `.outer .inner .subject { color: red; }`;
 

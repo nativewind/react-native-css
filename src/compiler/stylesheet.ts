@@ -724,7 +724,7 @@ export class StylesheetBuilder {
               containerRule.aq = rest.map((attr) => [
                 "a",
                 "className",
-                "*=",
+                "~=",
                 attr,
               ]);
             }

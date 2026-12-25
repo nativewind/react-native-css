@@ -96,7 +96,7 @@ test("tiers with multiple classes", () => {
           {
             c: ["g:three.two"],
             s: [0],
-            aq: [["a", "className", "*=", "two"]],
+            aq: [["a", "className", "~=", "two"]],
           },
         ],
       ],
