@@ -14,6 +14,7 @@ import {
   isDirection,
   removeOverriddenEdges,
   removeSplitSides,
+  SELECTION_BACKGROUND,
   Specificity as S,
 } from "react-native-css/utilities";
 
@@ -100,6 +101,10 @@ export function calculateProps(
   let writtenEdges = 0;
 
   const transforms: TransformRecord[] = [];
+  // Allocated only when a pseudo-element declares variables, so any other element pays nothing
+  let selectionVariables: InlineVariable | undefined;
+  let placeholderVariables: InlineVariable | undefined;
+  let hasPseudoElement = false;
 
   // css-variables-1 §3: a var() substitutes the element's computed custom property, so every rule's variables are assigned before any declaration resolves
   for (const rule of rules) {
@@ -110,10 +115,28 @@ export function calculateProps(
         Object.assign((inheritedVariables ??= { [VAR_SYMBOL]: true }), rule);
       }
     } else if (rule.v) {
+      let declared = inlineVariables;
+      if (rule.pe) {
+        hasPseudoElement = true;
+        if (rule.v.length === 0) continue;
+        declared =
+          rule.pe === "selection"
+            ? (selectionVariables ??= { [VAR_SYMBOL]: "inline" })
+            : (placeholderVariables ??= { [VAR_SYMBOL]: "inline" });
+      }
+
       for (const variable of rule.v) {
-        inlineVariables[variable[0]] = variable[1];
+        declared[variable[0]] = variable[1];
       }
     }
+  }
+
+  // A pseudo-element's own variables shadow the element's, which it otherwise inherits
+  if (selectionVariables) {
+    selectionVariables = { ...inlineVariables, ...selectionVariables };
+  }
+  if (placeholderVariables) {
+    placeholderVariables = { ...inlineVariables, ...placeholderVariables };
   }
 
   for (const rule of rules) {
@@ -178,7 +201,12 @@ export function calculateProps(
       applyDeclarations(
         get,
         rule.d,
-        inlineVariables,
+        (hasPseudoElement &&
+          rule.pe &&
+          (rule.pe === "selection"
+            ? selectionVariables
+            : placeholderVariables)) ||
+          inlineVariables,
         inheritedVariables,
         transforms,
         guards,
@@ -206,12 +234,34 @@ export function calculateProps(
     );
   }
 
+  if (hasPseudoElement) {
+    preferSelectionBackground(normal, important);
+  }
+
   return {
     normal,
     guards,
     important,
     normalStyleOnly,
   };
+}
+
+// `::selection { background-color }` is the highlight React Native draws, so it replaces what `color` set. They are
+// different properties, so neither the order of the rules nor !important on `color` changes that
+function preferSelectionBackground(
+  normal: Record<string, any> | undefined,
+  important: Record<string, any> | undefined,
+) {
+  const winner =
+    important?.[SELECTION_BACKGROUND] !== undefined ? important : normal;
+
+  if (winner?.[SELECTION_BACKGROUND] !== undefined) {
+    winner.selectionColor = winner[SELECTION_BACKGROUND];
+    if (winner === normal) delete important?.selectionColor;
+  }
+
+  delete normal?.[SELECTION_BACKGROUND];
+  delete important?.[SELECTION_BACKGROUND];
 }
 
 // css-transforms-2 §6: an element's transform is its `translate`, then its `rotate`, then its `scale`, then its `transform` list
@@ -247,7 +297,7 @@ function collectInlineVariables(
       if (typeof rule[VAR_SYMBOL] === "string") {
         Object.assign(vars, rule);
       }
-    } else if (rule.v) {
+    } else if (rule.v && !rule.pe) {
       for (const variable of rule.v) {
         vars[variable[0]] = variable[1];
       }

@@ -211,7 +211,7 @@ test("a pseudo-element can still use a variable it declares", () => {
   expect(screen.getByTestId(testID).props.placeholderTextColor).toBe("red");
 });
 
-test("a pseudo-element's font size reaches the element, so its em does too", () => {
+test("a pseudo-element's font size and line height stay off the element", () => {
   registerCSS(`
     .small { font-size: 10px }
     .pseudo::placeholder { font-size: 20px; line-height: 1.5em }
@@ -220,8 +220,7 @@ test("a pseudo-element's font size reaches the element, so its em does too", () 
   render(<TextInput testID={testID} className="small pseudo" />);
 
   expect(screen.getByTestId(testID).props.style).toStrictEqual({
-    fontSize: 20,
-    lineHeight: 30,
+    fontSize: 10,
   });
 });
 

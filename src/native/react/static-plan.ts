@@ -318,7 +318,7 @@ export function getStaticClassPlan(
     usesVariables = true;
     // In cascade order, so children inherit the winning rule's variables, but never a pseudo-element's
     for (const rule of rules) {
-      if (rule.v && !rule.s[Specificity.PseudoElements]) {
+      if (rule.v && !rule.pe) {
         ruleVars ??= {};
         ruleVariableNames ??= new Set();
         for (const v of rule.v) {
