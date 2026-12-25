@@ -300,40 +300,12 @@ export function updateRules(
     let hadSpecialTarget = false;
     const target = getDeepPath(currentProps, config.target);
     if (target) {
-      if (Array.isArray(target)) {
-        for (const item of target) {
-          // undefined or falsy is allowed in the style array
-          if (!item || typeof item !== "object") {
-            continue;
-          }
-
-          if (VAR_SYMBOL in item) {
-            hadSpecialTarget = true;
-            inlineVariables.add(item);
-          } else if (
-            INLINE_RULE_SYMBOL in item &&
-            typeof item[INLINE_RULE_SYMBOL] === "string"
-          ) {
-            hadSpecialTarget = true;
-            pushInlineRule(getRead(), item, styleRuleSet);
-          }
-        }
-      } else if (
-        config.target &&
-        typeof target === "object" &&
-        target &&
-        VAR_SYMBOL in target
-      ) {
-        hadSpecialTarget = true;
-        inlineVariables.add(target);
-      } else if (
-        typeof target === "object" &&
-        INLINE_RULE_SYMBOL in target &&
-        typeof target[INLINE_RULE_SYMBOL] === "string"
-      ) {
-        hadSpecialTarget = true;
-        pushInlineRule(getRead(), target, styleRuleSet);
-      }
+      hadSpecialTarget = pushSpecialStyles(
+        target,
+        getRead,
+        inlineVariables,
+        styleRuleSet,
+      );
 
       const direction = inlineDirection(target);
       if (direction !== undefined) {
@@ -744,6 +716,39 @@ const unsetDirectionRule: StyleRule = {
   s: inlineSpecificity,
   v: [[DIRECTION, "unset"]],
 };
+
+/** Adds the vars() and inline rules of a style prop, which can be nested in arrays */
+function pushSpecialStyles(
+  style: any,
+  getRead: () => Getter,
+  inlineVariables: Set<InlineVariable>,
+  styleRuleSet: StyleRule[],
+): boolean {
+  // undefined or falsy is allowed in the style array
+  if (!style || typeof style !== "object") return false;
+
+  if (Array.isArray(style)) {
+    let found = false;
+    for (let i = 0; i < style.length; i++) {
+      if (pushSpecialStyles(style[i], getRead, inlineVariables, styleRuleSet)) {
+        found = true;
+      }
+    }
+    return found;
+  }
+
+  if (VAR_SYMBOL in style) {
+    inlineVariables.add(style);
+    return true;
+  }
+
+  if (typeof style[INLINE_RULE_SYMBOL] === "string") {
+    pushInlineRule(getRead(), style, styleRuleSet);
+    return true;
+  }
+
+  return false;
+}
 
 function pushInlineRule(read: Getter, item: any, styleRuleSet: StyleRule[]) {
   for (const className of item[INLINE_RULE_SYMBOL].split(/\s+/)) {
