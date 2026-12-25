@@ -622,6 +622,23 @@ describe.each([["cached"], ["uncached"]])(
   },
 );
 
+test.each([
+  ["selection", "selectionColor"],
+  ["placeholder", "placeholderTextColor"],
+])(
+  "a ::%s that declares a variable still inherits the element's others",
+  (pseudoElement, prop) => {
+    registerCSS(
+      `.a { --x: red } .a::${pseudoElement} { --y: blue; color: var(--x) }`,
+      { inlineVariables: false },
+    );
+
+    render(<TextInput testID={testID} className="a" />);
+
+    expect(screen.getByTestId(testID).props[prop]).toBe("red");
+  },
+);
+
 // CSS Color 4: currentcolor in a pseudo-element's color is its originating element's color
 describe("currentcolor in a pseudo-element", () => {
   test.each([
