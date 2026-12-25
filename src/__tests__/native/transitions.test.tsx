@@ -473,3 +473,41 @@ describe("transition-property mapped style keys (#532)", () => {
     });
   });
 });
+
+describe.each([
+  ["inlined variables", undefined],
+  ["kept variables", false],
+] as const)("calc() with times, %s", (_, inlineVariables) => {
+  function renderDeclaration(declaration: string) {
+    registerCSS(
+      `.timed { --time: 2s; --index: 3; ${declaration}; }
+       @keyframes fade { from { opacity: 0 } to { opacity: 1 } }`,
+      { inlineVariables },
+    );
+    render(<View testID={testID} className="timed" />);
+    return style();
+  }
+
+  // A list or a single value, depending on whether the compiler or the runtime worked it out
+  test.each([
+    ["transition-duration: calc(2s * 2)", "transitionDuration", 4000],
+    ["transition-duration: calc(var(--time) * 2)", "transitionDuration", 4000],
+    ["transition-delay: calc(var(--index) * 100ms)", "transitionDelay", 300],
+    ["animation-delay: calc(var(--index) * 0.1s)", "animationDelay", 300],
+    ["animation-duration: max(var(--time), 500ms)", "animationDuration", 2000],
+    [
+      "animation: fade calc(var(--index) * 100ms) linear",
+      "animationDuration",
+      300,
+    ],
+    [
+      "animation: fade 1s linear calc(var(--index) * 100ms)",
+      "animationDelay",
+      300,
+    ],
+  ])("%s", (declaration, property, ms) => {
+    expect([renderDeclaration(declaration)?.[property]].flat()).toStrictEqual([
+      ms,
+    ]);
+  });
+});

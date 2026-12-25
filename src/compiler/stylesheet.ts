@@ -1,10 +1,16 @@
 import type { SelectorList } from "lightningcss";
 
+import {
+  boxShorthands,
+  isReplaced,
+  markEdges,
+  writtenEdgeKeys,
+} from "../utilities/edge-keys";
 import { toRNProperty } from "../utilities/property-names";
 import { Specificity, specificityCompareFn } from "../utilities/specificity";
 import {
-  isStyleDescriptorArray,
   isStyleFunction,
+  postProcessStyleFunction,
 } from "../utilities/style-descriptor";
 import type {
   AnimationKeyframes,
@@ -14,6 +20,7 @@ import type {
   ContainerQuery,
   MediaCondition,
   PropertyRegistration,
+  PseudoElement,
   ReactNativeCssStyleSheet,
   StyleDeclaration,
   StyleDescriptor,
@@ -24,10 +31,7 @@ import type {
   VariableValue,
 } from "./compiler.types";
 import type { UnresolvedColorScale } from "./lightningcss-loader";
-import {
-  modifyRuleForPlaceholder,
-  modifyRuleForSelection,
-} from "./pseudo-elements";
+import { scopeRuleToPseudoElement } from "./pseudo-elements";
 import { getClassNameSelectors } from "./selector-builder";
 
 type BuilderMode = "style" | "media" | "container" | "keyframes";
@@ -37,6 +41,10 @@ const staticDeclarations = new WeakMap<
   Record<string, StyleDescriptor>
 >();
 
+/** The edge keys written to each list of declarations, in order */
+const writtenEdges = new WeakMap<StyleDeclaration[], string[]>();
+/** Where the edge keys written after a declaration start in that list */
+const laterEdges = new WeakMap<StyleDeclaration, number>();
 const extraRules = new WeakMap<StyleRule, Partial<StyleRule>[]>();
 
 const keywords = new Set(["unset"]);
@@ -137,7 +145,11 @@ export class StylesheetBuilder {
     rule.aq &&= [...rule.aq];
     rule.c &&= [...rule.c];
     rule.cq &&= [...rule.cq];
-    rule.d &&= [...rule.d];
+    if (rule.d) {
+      const writes = writtenEdges.get(rule.d);
+      rule.d = [...rule.d];
+      if (writes) writtenEdges.set(rule.d, [...writes]);
+    }
     rule.m &&= [...rule.m];
     rule.p &&= { ...rule.p };
     rule.v &&= [...rule.v];
@@ -330,6 +342,8 @@ export class StylesheetBuilder {
   }
 
   private addRuleToRuleSet(name: string, rule = this.rule) {
+    markEdges(rule);
+
     if (this.shared.ruleSets[name]) {
       this.shared.ruleSets[name].push(rule);
     } else {
@@ -444,6 +458,48 @@ export class StylesheetBuilder {
     }
   }
 
+  /** React Native would still rank an earlier, narrower key of this rule first. The runtime only compares rules */
+  private removeOverridden(property: string, declarations: StyleDeclaration[]) {
+    const added = writtenEdgeKeys(property);
+    if (!added) return;
+
+    let writes = writtenEdges.get(declarations);
+    if (!writes) {
+      writes = [];
+      writtenEdges.set(declarations, writes);
+    }
+    writes.push(...added);
+
+    for (let index = declarations.length - 1; index >= 0; index--) {
+      const declaration = declarations[index];
+      if (Array.isArray(declaration)) {
+        const path = declaration[1];
+        const own =
+          typeof path === "string" ? writtenEdgeKeys(path) : undefined;
+        const from = laterEdges.get(declaration);
+        if (
+          from !== undefined &&
+          own?.every((key) => isReplaced(key, writes, from))
+        ) {
+          declarations.splice(index, 1);
+        }
+      } else if (declaration) {
+        for (const key of Object.keys(declaration)) {
+          if (
+            added.includes(key) ||
+            isReplaced(key, writes, writes.lastIndexOf(key) + 1)
+          ) {
+            Reflect.deleteProperty(declaration, key);
+          }
+        }
+        if (!Object.keys(declaration).length) {
+          declarations.splice(index, 1);
+          staticDeclarations.delete(declarations);
+        }
+      }
+    }
+  }
+
   private pushDescriptor(
     rawProperty: string,
     value: StyleDescriptor,
@@ -476,14 +532,27 @@ export class StylesheetBuilder {
       propPath = [propPath];
     }
 
+    if (typeof propPath === "string") {
+      this.removeOverridden(propPath, declarations);
+    }
+
     if (Array.isArray(propPath) || holdsStyleFunction(value)) {
-      if (delayed) {
-        declarations.push([value, propPath, 1]);
-      } else {
-        declarations.push([value, propPath]);
+      // It may split into its sides at runtime, so a later static side has to be applied after it
+      if (typeof propPath === "string" && boxShorthands.has(propPath)) {
+        staticDeclarations.delete(declarations);
       }
+
+      const declaration: StyleDeclaration = delayed
+        ? [value, propPath, 1]
+        : [value, propPath];
+      declarations.push(declaration);
+      laterEdges.set(declaration, writtenEdges.get(declarations)?.length ?? 0);
     } else if (typeof value === "string" && keywords.has(value)) {
-      declarations.push([value, propPath]);
+      // What follows starts a new record, as a later value of this property has to come after the keyword
+      staticDeclarations.delete(declarations);
+      const declaration: StyleDeclaration = [value, propPath];
+      declarations.push(declaration);
+      laterEdges.set(declaration, writtenEdges.get(declarations)?.length ?? 0);
     } else if (typeof propPath === "string") {
       let staticDeclarationRecord = staticDeclarations.get(declarations);
       if (!staticDeclarationRecord) {
@@ -575,16 +644,27 @@ export class StylesheetBuilder {
       this.options,
     );
 
+    const warnedPseudoElements = new Set<PseudoElement>();
+
     for (const selector of normalizedSelectors) {
       // We are going to be apply the current rule to n selectors, so we clone the rule
       let rule: StyleRule | undefined = this.cloneRule(this.rule);
+      const pseudoElement =
+        selector.type === "className" ? selector.pseudoElement : undefined;
 
-      if (selector.type === "className" && selector.pseudoElementQuery) {
-        if (selector.pseudoElementQuery.includes("selection")) {
-          rule = modifyRuleForSelection(rule);
-        } else if (selector.pseudoElementQuery.includes("placeholder")) {
-          rule = modifyRuleForPlaceholder(rule);
+      if (pseudoElement) {
+        const scoped = scopeRuleToPseudoElement(rule, pseudoElement);
+
+        // One authored rule reports once, however many selectors it expands to
+        if (!warnedPseudoElements.has(pseudoElement)) {
+          warnedPseudoElements.add(pseudoElement);
+
+          for (const property of scoped.dropped) {
+            this.addWarning("style", `::${pseudoElement}`, property);
+          }
         }
+
+        rule = scoped.rule;
       }
 
       if (!rule) {
@@ -668,10 +748,15 @@ export class StylesheetBuilder {
         const extraRulesArray = extraRules.get(this.rule);
         if (extraRulesArray) {
           for (const extraRule of extraRulesArray) {
-            this.addRuleToRuleSet(
-              className,
-              this.createRuleFromPartial(rule, extraRule),
-            );
+            const merged = this.createRuleFromPartial(rule, extraRule);
+            // An extra rule brings its own declarations, so they are scoped as well
+            const scopedExtraRule = pseudoElement
+              ? scopeRuleToPseudoElement(merged, pseudoElement).rule
+              : merged;
+
+            if (scopedExtraRule) {
+              this.addRuleToRuleSet(className, scopedExtraRule);
+            }
           }
         }
       } else {
@@ -745,40 +830,6 @@ function holdsStyleFunction(entry: StyleDescriptor): boolean {
     isStyleFunction(entry) ||
     (Array.isArray(entry) && entry.some(holdsStyleFunction))
   );
-}
-
-function postProcessStyleFunction(value: StyleDescriptor): [
-  // Should it be delayed
-  boolean,
-  // Does it use variables
-  boolean,
-] {
-  if (!Array.isArray(value)) {
-    return [false, false];
-  }
-
-  if (isStyleDescriptorArray(value)) {
-    let shouldDelay = false;
-    let usesVariables = false;
-    for (const v of value) {
-      const [delayed, variables] = postProcessStyleFunction(v);
-      shouldDelay ||= delayed;
-      usesVariables ||= variables;
-    }
-
-    return [shouldDelay, usesVariables];
-  }
-
-  let [shouldDelay, usesVariables] = postProcessStyleFunction(value[2]);
-
-  usesVariables ||= value[1] === "var" || value[1] === "rem";
-  shouldDelay ||= value[3] === 1 || usesVariables;
-
-  if (shouldDelay) {
-    return [true, usesVariables];
-  }
-
-  return [false, false];
 }
 
 function alignTransitionList(

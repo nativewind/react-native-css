@@ -473,15 +473,36 @@ describe.each([
         "--x: linear;",
         { animationTimingFunction: ["linear", "ease-in"] },
       ],
-      ["margin: var(--x) 2px", "--x: 4px;", { margin: [4, 2] }],
-      ["padding: var(--x) 2px", "--x: 4px;", { padding: [4, 2] }],
-      ["border-width: var(--x) 2px", "--x: 4px;", { borderWidth: [4, 2] }],
+      [
+        "margin: var(--x) 2px",
+        "--x: 4px;",
+        { marginTop: 4, marginRight: 2, marginBottom: 4, marginLeft: 2 },
+      ],
+      [
+        "padding: var(--x) 2px",
+        "--x: 4px;",
+        { paddingTop: 4, paddingRight: 2, paddingBottom: 4, paddingLeft: 2 },
+      ],
+      [
+        "border-width: var(--x) 2px",
+        "--x: 4px;",
+        {
+          borderTopWidth: 4,
+          borderRightWidth: 2,
+          borderBottomWidth: 4,
+          borderLeftWidth: 2,
+        },
+      ],
       [
         "font-family: var(--x), sans-serif",
         "--x: Inter;",
-        { fontFamily: ["Inter", "sans-serif"] },
+        { fontFamily: "Inter" },
       ],
-      ["margin: calc(var(--x) + 10px) 2px", "--x: 4px;", { margin: [14, 2] }],
+      [
+        "margin: calc(var(--x) + 10px) 2px",
+        "--x: 4px;",
+        { marginTop: 14, marginRight: 2, marginBottom: 14, marginLeft: 2 },
+      ],
       [
         "filter: drop-shadow(1px 2px 3px currentcolor)",
         "color: #123456;",
@@ -530,8 +551,11 @@ test("list descriptors reactively update when an ancestor's vars() changes", () 
   );
   expect(style()).toStrictEqual({
     transitionDuration: [500, 2000],
-    margin: [4, 2],
-    fontFamily: ["Inter", "sans-serif"],
+    marginTop: 4,
+    marginRight: 2,
+    marginBottom: 4,
+    marginLeft: 2,
+    fontFamily: "Inter",
   });
 
   rerender(
@@ -541,8 +565,11 @@ test("list descriptors reactively update when an ancestor's vars() changes", () 
   );
   expect(style()).toStrictEqual({
     transitionDuration: [1200, 2000],
-    margin: [10, 2],
-    fontFamily: ["Georgia", "sans-serif"],
+    marginTop: 10,
+    marginRight: 2,
+    marginBottom: 10,
+    marginLeft: 2,
+    fontFamily: "Georgia",
   });
 });
 
@@ -562,8 +589,11 @@ test("non-animated list descriptors stay reactive after StaticClassPlan promotio
     </View>,
   );
   expect(style()).toStrictEqual({
-    margin: [4, 2],
-    fontFamily: ["Inter", "sans-serif"],
+    marginTop: 4,
+    marginRight: 2,
+    marginBottom: 4,
+    marginLeft: 2,
+    fontFamily: "Inter",
   });
 
   rerender(
@@ -573,8 +603,11 @@ test("non-animated list descriptors stay reactive after StaticClassPlan promotio
     </View>,
   );
   expect(style()).toStrictEqual({
-    margin: [12, 2],
-    fontFamily: ["Georgia", "sans-serif"],
+    marginTop: 12,
+    marginRight: 2,
+    marginBottom: 12,
+    marginLeft: 2,
+    fontFamily: "Georgia",
   });
 });
 
@@ -598,6 +631,9 @@ test("JSON-serialized stylesheets preserve inherited variable resolution in list
   expect(style()).toStrictEqual({
     transitionDuration: [500, 2000],
     transitionProperty: ["width", "height"],
-    margin: [4, 2],
+    marginTop: 4,
+    marginRight: 2,
+    marginBottom: 4,
+    marginLeft: 2,
   });
 });

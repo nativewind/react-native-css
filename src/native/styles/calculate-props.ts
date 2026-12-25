@@ -1,20 +1,87 @@
 /* eslint-disable */
+import { I18nManager } from "react-native";
+
 import type {
   InlineVariable,
   StyleDeclaration,
   StyleDescriptor,
   StyleRule,
 } from "react-native-css/compiler";
-import { Specificity as S } from "react-native-css/utilities";
+import {
+  boxShorthands,
+  dependsOnDirection,
+  DIRECTION,
+  isDirection,
+  removeOverriddenEdges,
+  removeSplitSides,
+  SELECTION_BACKGROUND,
+  Specificity as S,
+} from "react-native-css/utilities";
 
 import type { RenderGuard } from "../conditions/guards";
-import { applyValue } from "../objects";
+import { applyValue, getDeepPath } from "../objects";
 import {
   VAR_SYMBOL,
   type Getter,
   type VariableContextValue,
 } from "../reactivity";
-import { resolveValue } from "./resolve";
+import { hasMissingToken, splitBoxShorthand } from "./box-shorthand";
+import { resolveValue, type ResolveValueOptions } from "./resolve";
+
+type Rules = readonly (StyleRule | InlineVariable | VariableContextValue)[];
+type Target = string | readonly string[];
+
+// What the rules set as the direction of a style target
+function targetDirection(rules: Rules, target: Target): StyleDescriptor {
+  // Last first, as the last rule wins, and the last declaration in it
+  for (let i = rules.length - 1; i >= 0; i--) {
+    const rule = rules[i]!;
+    if (VAR_SYMBOL in rule || !rule.v) continue;
+    if (!samePath(rule.target || "style", target)) continue;
+    for (let j = rule.v.length - 1; j >= 0; j--) {
+      const variable = rule.v[j]!;
+      if (variable[0] === DIRECTION) return variable[1];
+    }
+  }
+  return undefined;
+}
+
+// Right-to-left, React Native lays left out as start and right as end on every element, unless the app turned that off with I18nManager.swapLeftAndRightInRTL(false). Otherwise start and end follow the element's direction
+function leftMeansEnd(
+  get: Getter,
+  rules: Rules | undefined,
+  target: Target,
+  options: ResolveValueOptions,
+  guards: RenderGuard[],
+): boolean {
+  const appIsRTL = I18nManager.isRTL;
+  if (appIsRTL && I18nManager.doLeftAndRightSwapInRTL !== false) return false;
+  // Not looked up as a var() would be: a direction on :root or * sets the variable, but React Native never gets the style
+  const compute = (value: StyleDescriptor): unknown =>
+    value === undefined || isDirection(value)
+      ? value
+      : resolveValue(value, get, options);
+  let direction = compute(
+    rules
+      ? targetDirection(rules, target)
+      : (options.inlineVariables?.[DIRECTION] as StyleDescriptor),
+  );
+  // A component's other targets sit inside the one `style` sets, so they inherit from it
+  if (rules && !isDirection(direction) && !samePath("style", target)) {
+    direction = compute(targetDirection(rules, "style"));
+  }
+  if (!isDirection(direction) && options.inheritedVariables) {
+    direction = options.inheritedVariables[DIRECTION];
+    guards.push(["v", DIRECTION, options.inheritedVariables[DIRECTION]]);
+  }
+  return isDirection(direction) ? direction === "rtl" : appIsRTL;
+}
+
+// In a right-to-left app React Native swaps left for start on every element, whatever its own direction. Otherwise
+// that depends on the element's `direction`, which it can also get from a parent
+export function leftIsAlwaysStart(): boolean {
+  return I18nManager.isRTL && I18nManager.doLeftAndRightSwapInRTL !== false;
+}
 
 export function calculateProps(
   get: Getter,
@@ -30,8 +97,14 @@ export function calculateProps(
   let normal: Record<string, any> | undefined;
   let important: Record<string, any> | undefined;
   let normalStyleOnly = true;
+  // The kinds of edge key written so far, over every target
+  let writtenEdges = 0;
 
   const transforms: TransformRecord[] = [];
+  // Allocated only when a pseudo-element declares variables, so any other element pays nothing
+  let selectionVariables: InlineVariable | undefined;
+  let placeholderVariables: InlineVariable | undefined;
+  let hasPseudoElement = false;
 
   // css-variables-1 §3: a var() substitutes the element's computed custom property, so every rule's variables are assigned before any declaration resolves
   for (const rule of rules) {
@@ -42,10 +115,28 @@ export function calculateProps(
         Object.assign((inheritedVariables ??= { [VAR_SYMBOL]: true }), rule);
       }
     } else if (rule.v) {
+      let declared = inlineVariables;
+      if (rule.pe) {
+        hasPseudoElement = true;
+        if (rule.v.length === 0) continue;
+        declared =
+          rule.pe === "selection"
+            ? (selectionVariables ??= { [VAR_SYMBOL]: "inline" })
+            : (placeholderVariables ??= { [VAR_SYMBOL]: "inline" });
+      }
+
       for (const variable of rule.v) {
-        inlineVariables[variable[0]] = variable[1];
+        declared[variable[0]] = variable[1];
       }
     }
+  }
+
+  // A pseudo-element's own variables shadow the element's, which it otherwise inherits
+  if (selectionVariables) {
+    selectionVariables = { ...inlineVariables, ...selectionVariables };
+  }
+  if (placeholderVariables) {
+    placeholderVariables = { ...inlineVariables, ...placeholderVariables };
   }
 
   for (const rule of rules) {
@@ -53,7 +144,8 @@ export function calculateProps(
       continue;
     }
 
-    const isImportant = Boolean(rule.s?.[S.Important]);
+    const specificity = rule.s;
+    const isImportant = Boolean(specificity?.[S.Important]);
     let topLevelTarget = isImportant ? (important ??= {}) : (normal ??= {});
     let target = topLevelTarget;
 
@@ -76,11 +168,45 @@ export function calculateProps(
       }
     }
 
+    if (specificity !== undefined && specificity.length > S.EdgeWrites) {
+      if ((writtenEdges & specificity[S.EdgeOverrides]!) !== 0) {
+        // Only a physical key against a logical one needs the direction
+        const leftIsEnd =
+          dependsOnDirection(writtenEdges, specificity[S.EdgeWrites]!) &&
+          leftMeansEnd(
+            get,
+            rules,
+            ruleTarget,
+            {
+              inlineVariables,
+              inheritedVariables,
+              renderGuards: guards,
+              calculateProps,
+            },
+            guards,
+          );
+        removeOverriddenEdges(target, rule.d, leftIsEnd);
+        if (isImportant && normal) {
+          // The !important style is layered over the normal one, so what it overrides has to go from there too
+          const normalTarget = getDeepPath(normal, ruleTarget);
+          if (normalTarget) {
+            removeOverriddenEdges(normalTarget, rule.d, leftIsEnd);
+          }
+        }
+      }
+      writtenEdges |= specificity[S.EdgeWrites]!;
+    }
+
     if (
       applyDeclarations(
         get,
         rule.d,
-        inlineVariables,
+        (hasPseudoElement &&
+          rule.pe &&
+          (rule.pe === "selection"
+            ? selectionVariables
+            : placeholderVariables)) ||
+          inlineVariables,
         inheritedVariables,
         transforms,
         guards,
@@ -108,12 +234,34 @@ export function calculateProps(
     );
   }
 
+  if (hasPseudoElement) {
+    preferSelectionBackground(normal, important);
+  }
+
   return {
     normal,
     guards,
     important,
     normalStyleOnly,
   };
+}
+
+// `::selection { background-color }` is the highlight React Native draws, so it replaces what `color` set. They are
+// different properties, so neither the order of the rules nor !important on `color` changes that
+function preferSelectionBackground(
+  normal: Record<string, any> | undefined,
+  important: Record<string, any> | undefined,
+) {
+  const winner =
+    important?.[SELECTION_BACKGROUND] !== undefined ? important : normal;
+
+  if (winner?.[SELECTION_BACKGROUND] !== undefined) {
+    winner.selectionColor = winner[SELECTION_BACKGROUND];
+    if (winner === normal) delete important?.selectionColor;
+  }
+
+  delete normal?.[SELECTION_BACKGROUND];
+  delete important?.[SELECTION_BACKGROUND];
 }
 
 // css-transforms-2 §6: an element's transform is its `translate`, then its `rotate`, then its `scale`, then its `transform` list
@@ -149,7 +297,7 @@ function collectInlineVariables(
       if (typeof rule[VAR_SYMBOL] === "string") {
         Object.assign(vars, rule);
       }
-    } else if (rule.v) {
+    } else if (rule.v && !rule.pe) {
       for (const variable of rule.v) {
         vars[variable[0]] = variable[1];
       }
@@ -287,6 +435,34 @@ function pushEntries(entries: unknown[], value: unknown) {
   }
 }
 
+// On its own because a function that holds a closure is slower on Hermes, and applyDeclarations runs for every rule
+function removeOverriddenSplitSides(
+  target: Record<string, any>,
+  declaration: StyleDeclaration,
+  splitSides: Set<string>,
+  get: Getter,
+  rules: Rules | undefined,
+  path: Target,
+  inlineVariables: InlineVariable,
+  inheritedVariables: VariableContextValue | undefined,
+  guards: RenderGuard[],
+) {
+  removeSplitSides(target, declaration, splitSides, () =>
+    leftMeansEnd(
+      get,
+      rules,
+      path,
+      {
+        inlineVariables,
+        inheritedVariables,
+        renderGuards: guards,
+        calculateProps,
+      },
+      guards,
+    ),
+  );
+}
+
 export function applyDeclarations(
   get: Getter,
   declarations: StyleDeclaration[],
@@ -298,7 +474,7 @@ export function applyDeclarations(
   topLevelTarget = target,
   path: string | readonly string[] = "style",
   important = false,
-  rules?: readonly (StyleRule | InlineVariable | VariableContextValue)[],
+  rules?: Rules,
   baseInlineVariables?: InlineVariable,
 ) {
   const originalTarget = target;
@@ -306,9 +482,25 @@ export function applyDeclarations(
   // A list these declarations write replaces the one an earlier rule declared, so each starts a new list.
   // A list's entries are written together, so remembering the last one started is enough
   let startedList: unknown;
+  // The sides a split shorthand wrote, which can outrank a later declaration
+  let splitSides: Set<string> | undefined;
 
   for (const declaration of declarations) {
     target = originalTarget;
+
+    if (splitSides !== undefined) {
+      removeOverriddenSplitSides(
+        target,
+        declaration,
+        splitSides,
+        get,
+        rules,
+        path,
+        inlineVariables,
+        inheritedVariables,
+        guards,
+      );
+    }
 
     if (!Array.isArray(declaration)) {
       // Static styles
@@ -371,7 +563,7 @@ export function applyDeclarations(
         continue;
       }
 
-      value = resolveValue(value, get, {
+      const options: ResolveValueOptions = {
         inlineVariables:
           slot === -2 && rules
             ? collectInlineVariables(rules, baseInlineVariables)
@@ -379,13 +571,35 @@ export function applyDeclarations(
         inheritedVariables,
         renderGuards: guards,
         calculateProps,
-      });
+      };
+      value = resolveValue(value, get, options);
+
+      // React Native takes no list for these, so one that only the runtime sees is split into its sides
+      let sides: readonly string[] | undefined;
+      if (Array.isArray(value) && typeof propPath === "string") {
+        sides = boxShorthands.get(propPath);
+      }
 
       // A runtime value that resolves to nothing removes the property, as css-variables-1 §3.1 resets one a var() leaves without a value
       if (value === undefined && declaration[2]) {
         delete target[prop];
-      } else {
+        continue;
+      }
+
+      if (sides === undefined) {
         applyValue(target, prop, value);
+      } else {
+        // Whatever it writes, even nothing, it replaces what these declarations wrote before it
+        delete target[prop];
+        // A shorthand sets both start and end, so the direction makes no difference
+        removeOverriddenEdges(target, [declaration], false);
+        if (
+          !hasMissingToken(declaration[0], value, get, options) &&
+          splitBoxShorthand(target, prop, sides, value)
+        ) {
+          splitSides ??= new Set();
+          for (const side of sides) splitSides.add(side);
+        }
       }
     }
   }

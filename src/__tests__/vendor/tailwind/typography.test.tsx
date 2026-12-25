@@ -1,5 +1,70 @@
 import { renderCurrentTest, renderSimple } from "./_tailwind";
 
+describe("Typography - Font Family", () => {
+  // React Native takes one family, so each stack renders as its first
+  test("font-sans", async () => {
+    expect(await renderCurrentTest()).toStrictEqual({
+      props: { style: { fontFamily: "ui-sans-serif" } },
+    });
+  });
+  test("font-serif", async () => {
+    expect(await renderCurrentTest()).toStrictEqual({
+      props: { style: { fontFamily: "ui-serif" } },
+    });
+  });
+  test("font-mono", async () => {
+    expect(await renderCurrentTest()).toStrictEqual({
+      props: { style: { fontFamily: "ui-monospace" } },
+    });
+  });
+  test("font-[Inter]", async () => {
+    expect(await renderCurrentTest()).toStrictEqual({
+      props: { style: { fontFamily: "Inter" } },
+    });
+  });
+
+  test("font-sans with an overridden --font-sans", async () => {
+    // A second definition stops the compiler inlining the variable, so the stack reaches render
+    expect(
+      await renderSimple({
+        className: "font-sans",
+        sourceInline: ["font-sans"],
+        extraCss: `.dark { --font-sans: Georgia, serif; }`,
+      }),
+    ).toStrictEqual({
+      props: { style: { fontFamily: "ui-sans-serif" } },
+    });
+  });
+
+  test.each([
+    ["font-serif", "--font-serif", "ui-serif"],
+    ["font-mono", "--font-mono", "ui-monospace"],
+  ])("%s with an overridden %s", async (className, variable, family) => {
+    // A second definition stops the compiler inlining the variable, so the stack reaches render
+    expect(
+      await renderSimple({
+        className,
+        sourceInline: [className],
+        extraCss: `.dark { ${variable}: Georgia, serif; }`,
+      }),
+    ).toStrictEqual({
+      props: { style: { fontFamily: family } },
+    });
+  });
+
+  test("font-sans overridden at :root", async () => {
+    expect(
+      await renderSimple({
+        className: "font-sans",
+        sourceInline: ["font-sans"],
+        extraCss: `:root { --font-sans: Georgia, serif; }`,
+      }),
+    ).toStrictEqual({
+      props: { style: { fontFamily: "Georgia" } },
+    });
+  });
+});
+
 describe("Typography - Font Size", () => {
   test("text-xs", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
@@ -345,9 +410,8 @@ describe("Typography - Text Color", () => {
     expect(await renderCurrentTest()).toStrictEqual({
       props: {
         style: {
-          color: {
-            semantic: ["label", "labelColor"],
-          },
+          // The root seed, concrete on every platform — light arm.
+          color: "#000000",
         },
       },
     });
@@ -688,3 +752,41 @@ describe("Typography - Content", () => {
     });
   });
 });
+
+// Tailwind keeps line-height in a var() once a utility that sets the font size also reads --tw-leading
+describe.each([undefined, false] as const)(
+  "Typography - Line Height with a unit, inlineVariables: %s",
+  (inlineVariables) => {
+    const extraCss = `@theme {
+      --text-body: 17px;
+      --text-body--line-height: 22px;
+      --text-prose: 17px;
+      --text-prose--line-height: 1.5rem;
+      --text-ratio: 17px;
+      --text-ratio--line-height: 1.3;
+    }`;
+
+    test.each([
+      ["text-base leading-6 md:text-lg", 15.75, 21],
+      ["text-base leading-[22px] md:text-lg", 15.75, 22],
+      ["text-body", 17, 22],
+      ["text-prose", 17, 21],
+      ["text-ratio", 17, 22.1],
+      ["text-lg", 15.75, 24.5],
+      ["text-lg leading-6", 15.75, 21],
+      ["text-lg/6", 15.75, 21],
+      ["text-base md:text-lg", 15.75, 24.5],
+      ["text-base leading-tight md:text-lg", 15.75, 19.69],
+      ["text-base/6 md:text-lg/7", 15.75, 24.5],
+    ])("%s", async (className, fontSize, lineHeight) => {
+      expect(
+        await renderSimple({
+          className,
+          sourceInline: className.split(" "),
+          inlineVariables,
+          extraCss,
+        }),
+      ).toStrictEqual({ props: { style: { fontSize, lineHeight } } });
+    });
+  },
+);

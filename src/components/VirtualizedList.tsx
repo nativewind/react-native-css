@@ -10,14 +10,15 @@ import {
   type StyledProps,
 } from "react-native-css";
 
+import { keepProvider } from "../utilities/keep-provider";
 import { copyComponentProperties } from "./copyComponentProperties";
 
-const mapping: StyledConfiguration<typeof RNVirtualizedList> = {
+const mapping: StyledConfiguration<typeof RNVirtualizedList> = keepProvider({
   className: "style",
   ListFooterComponentClassName: "ListFooterComponentStyle",
   ListHeaderComponentClassName: "ListHeaderComponentStyle",
   contentContainerClassName: "contentContainerStyle",
-};
+});
 
 export const VirtualizedList = copyComponentProperties(
   RNVirtualizedList,

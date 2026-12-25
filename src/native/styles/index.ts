@@ -1,7 +1,11 @@
 /* eslint-disable */
 import type { InlineVariable, StyleRule } from "react-native-css/compiler";
-import { specificityCompareFn } from "react-native-css/utilities";
+import {
+  specificityCompareFn,
+  withoutOverriddenEdges,
+} from "react-native-css/utilities";
 
+import { INLINE_RULE_SYMBOL } from "../../utilities/inline-rule";
 import { getInteractionHandler } from "../react/interaction";
 import {
   INTERACTION_ACTIVE,
@@ -12,13 +16,15 @@ import {
   type Config,
 } from "../react/useNativeCss";
 import {
+  ComputedObservable,
   family,
-  observable,
+  isObserved,
   VAR_SYMBOL,
+  type ComputedObservableInternal,
   type Effect,
   type VariableContextValue,
 } from "../reactivity";
-import { calculateProps } from "./calculate-props";
+import { calculateProps, leftIsAlwaysStart } from "./calculate-props";
 
 /**
  * Checks if the left style object has any properties that are not present in the right style object.
@@ -135,9 +141,11 @@ function filterCssVariables(value: any, depth = 0): any | undefined {
     if (kept !== undefined) filtered[key] = kept;
   }
 
-  // A style object with no string keys, such as {}, adds nothing, as before
+  // A style object with no string keys, such as {}, adds nothing, as before. Neither does an inline rule, at any depth
   if (filtered === undefined) {
-    return depth === 0 && !hasKeys ? undefined : value;
+    return !hasKeys && (depth === 0 || INLINE_RULE_SYMBOL in value)
+      ? undefined
+      : value;
   }
 
   for (const key in filtered) {
@@ -145,6 +153,64 @@ function filterCssVariables(value: any, depth = 0): any | undefined {
   }
   return undefined;
 }
+
+type CalculatedProps = ReturnType<typeof calculateProps>;
+
+interface StylesObservableInternal
+  extends ComputedObservableInternal<CalculatedProps, void> {
+  _hash: number;
+  _baseGet(subscriber?: Effect): CalculatedProps;
+  _baseUnsubscribe(subscriber: Effect): void;
+  _sortedRules: (StyleRule | InlineVariable | VariableContextValue)[];
+}
+
+function computeStylesProps(
+  this: StylesObservableInternal,
+  read: Parameters<typeof calculateProps>[0],
+): CalculatedProps {
+  return calculateProps(read, this._sortedRules);
+}
+
+function StylesObservable(
+  this: StylesObservableInternal,
+  hash: number,
+  sortedRules: (StyleRule | InlineVariable | VariableContextValue)[],
+) {
+  (ComputedObservable as any).call(this, computeStylesProps);
+  this._hash = hash;
+  this._sortedRules = sortedRules;
+}
+
+StylesObservable.prototype = Object.create(ComputedObservable.prototype);
+StylesObservable.prototype.constructor = StylesObservable;
+// Called as methods, since `.call` is a native call on Hermes and these run for every mounted element
+StylesObservable.prototype._baseGet = ComputedObservable.prototype.get;
+StylesObservable.prototype._baseUnsubscribe =
+  ComputedObservable.prototype.unsubscribe;
+
+StylesObservable.prototype.get = function get(
+  this: StylesObservableInternal,
+  subscriber?: Effect,
+): CalculatedProps {
+  const wasObserved = isObserved(this);
+  const value = this._baseGet(subscriber);
+  // React runs an element's effects again after cleaning them up (StrictMode, a re-shown <Activity>), so the entry it holds comes back
+  if (subscriber !== undefined && !wasObserved) {
+    stylesFamily.getOrInsert(this._hash, this);
+  }
+  return value;
+};
+
+StylesObservable.prototype.unsubscribe = function unsubscribe(
+  this: StylesObservableInternal,
+  subscriber: Effect,
+): void {
+  this._baseUnsubscribe(subscriber);
+  if (!isObserved(this)) {
+    // By identity, since a released entry's hash may already map to the entry that replaced it
+    stylesFamily.deleteIf(this._hash, this);
+  }
+};
 
 export const stylesFamily = family(
   (
@@ -154,7 +220,7 @@ export const stylesFamily = family(
       | {
           sorted: (StyleRule | InlineVariable | VariableContextValue)[];
         },
-  ) => {
+  ): StylesObservableInternal => {
     let sortedRules: (StyleRule | InlineVariable | VariableContextValue)[];
     if ("sorted" in rules) {
       sortedRules = rules.sorted;
@@ -165,27 +231,7 @@ export const stylesFamily = family(
       }
     }
 
-    const obs = observable((read) => calculateProps(read, sortedRules));
-
-    const { get, unsubscribe } = obs;
-    return Object.assign(obs, {
-      get: (effect?: Effect) => {
-        const wasUnobserved = obs.observers.size === 0;
-        const value = get(effect);
-        // React runs an element's effects again after cleaning them up (StrictMode, a re-shown <Activity>), so the entry it holds comes back
-        if (effect && wasUnobserved) {
-          stylesFamily.getOrInsert(hash, obs);
-        }
-        return value;
-      },
-      unsubscribe: (effect: Effect) => {
-        unsubscribe(effect);
-        if (obs.observers.size === 0) {
-          // By identity, since a released entry's hash may already map to the entry that replaced it
-          stylesFamily.deleteIf(hash, obs);
-        }
-      },
-    });
+    return new (StylesObservable as any)(hash, sortedRules);
   },
 );
 
@@ -197,14 +243,16 @@ function applyInteractions(
   const interactions = state.interactions;
   if (!interactions) return;
 
+  const weakKey = state.ruleEffect;
+
   if (interactions & INTERACTION_HOVER) {
     result.onHoverIn = getInteractionHandler(
-      state.ruleEffectGetter,
+      weakKey,
       "onHoverIn",
       inline?.onHoverIn,
     );
     result.onHoverOut = getInteractionHandler(
-      state.ruleEffectGetter,
+      weakKey,
       "onHoverOut",
       inline?.onHoverOut,
     );
@@ -212,30 +260,26 @@ function applyInteractions(
 
   if (interactions & INTERACTION_ACTIVE) {
     result.onPress = getInteractionHandler(
-      state.ruleEffectGetter,
+      weakKey,
       "onPress",
       inline?.onPress,
     );
     result.onPressIn = getInteractionHandler(
-      state.ruleEffectGetter,
+      weakKey,
       "onPressIn",
       inline?.onPressIn,
     );
     result.onPressOut = getInteractionHandler(
-      state.ruleEffectGetter,
+      weakKey,
       "onPressOut",
       inline?.onPressOut,
     );
   }
 
   if (interactions & INTERACTION_FOCUS) {
-    result.onBlur = getInteractionHandler(
-      state.ruleEffectGetter,
-      "onBlur",
-      inline?.onBlur,
-    );
+    result.onBlur = getInteractionHandler(weakKey, "onBlur", inline?.onBlur);
     result.onFocus = getInteractionHandler(
-      state.ruleEffectGetter,
+      weakKey,
       "onFocus",
       inline?.onFocus,
     );
@@ -243,7 +287,7 @@ function applyInteractions(
 
   if (interactions & INTERACTION_LAYOUT) {
     result.onLayout = getInteractionHandler(
-      state.ruleEffectGetter,
+      weakKey,
       "onLayout",
       inline?.onLayout,
     );
@@ -253,8 +297,9 @@ function applyInteractions(
 // Fast path for single-config components without !important or nativeStyleMapping.
 // Shares target-prop merging with deepMergeConfig via mergeInlineTargetStyle();
 // keep non-target prop copy semantics in sync with mergeDefinedProps().
-function getSingleConfigStyledProps(
-  state: ComponentState,
+export function getSingleConfigStyledProps(
+  // Undefined for an element with only an inline style, which has no state
+  state: ComponentState | undefined,
   source: string,
   target: string,
   isArrayTarget: boolean,
@@ -264,7 +309,7 @@ function getSingleConfigStyledProps(
 ) {
   if (!inline) {
     const result = left ? { ...left } : {};
-    if (state.interactions) {
+    if (state?.interactions) {
       applyInteractions(state, result, inline);
     }
     return result;
@@ -276,7 +321,7 @@ function getSingleConfigStyledProps(
   // Zero-copy fast path for unstyled wrapped components without className/style/interactions
   if (
     !left &&
-    !state.interactions &&
+    !state?.interactions &&
     rawRight === undefined &&
     (!skipSource || !(source in inline))
   ) {
@@ -342,7 +387,7 @@ function getSingleConfigStyledProps(
     }
   }
 
-  if (state.interactions) {
+  if (state?.interactions) {
     applyInteractions(state, result, inline);
   }
 
@@ -532,6 +577,20 @@ function composeStyleCallback(left: unknown, right: unknown): StyleCallback {
   ];
 }
 
+// A callback's keys are only known once Pressable has called it
+function layerImportant(under: unknown, important: unknown): unknown {
+  return isStyleCallback(under)
+    ? (state: unknown) => layerImportant(under(state), important)
+    : [
+        withoutOverriddenEdges(
+          under,
+          important,
+          leftIsAlwaysStart(),
+        ),
+        important,
+      ];
+}
+
 // Shared inline target-prop merge used by both getSingleConfigStyledProps() and deepMergeConfig().
 function mergeInlineTargetStyle(
   leftHasTarget: boolean,
@@ -596,8 +655,8 @@ function deepMergeConfig(
       } else if (!rightIsInline && right?.style) {
         // Merging non-inline styles (e.g., important styles)
         if (left?.style) {
-          if (isStyleCallback(left.style) || isStyleCallback(right.style)) {
-            result.style = composeStyleCallback(left.style, right.style);
+          if (isStyleCallback(left.style)) {
+            result.style = layerImportant(left.style, right.style);
           } else if (
             typeof left.style === "object" &&
             !Array.isArray(left.style) &&
@@ -608,9 +667,15 @@ function deepMergeConfig(
             result.style = right.style;
           } else {
             // Layered rather than flattened: a copy would merge an inline animated style's handle into a plain object
-            result.style = Array.isArray(left.style)
-              ? [...left.style, right.style]
-              : [left.style, right.style];
+            // React Native would let a narrower key underneath beat an !important one, so those are left out
+            const under = withoutOverriddenEdges(
+              left.style,
+              right.style,
+              leftIsAlwaysStart(),
+            );
+            result.style = Array.isArray(under)
+              ? [...under, right.style]
+              : [under, right.style];
           }
         }
       }
@@ -678,12 +743,7 @@ function deepMergeConfig(
       right[finalKey] !== undefined
     ) {
       // An !important value layers over the class's and the inline value rather than replacing both
-      const leftValue = left[finalKey];
-      const rightValue = right[finalKey];
-      result[finalKey] =
-        isStyleCallback(leftValue) || isStyleCallback(rightValue)
-          ? composeStyleCallback(leftValue, rightValue)
-          : [leftValue, rightValue];
+      result[finalKey] = layerImportant(left[finalKey], right[finalKey]);
     }
 
     return result;
@@ -723,10 +783,7 @@ function deepMergeConfig(
     }
   } else if (rawRight !== undefined) {
     if (leftHasTarget) {
-      result[target] =
-        isStyleCallback(left![target]) || isStyleCallback(rawRight)
-          ? composeStyleCallback(left![target], rawRight)
-          : [left![target], rawRight];
+      result[target] = layerImportant(left![target], rawRight);
     } else {
       result[target] = rawRight;
     }

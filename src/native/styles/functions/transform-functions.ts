@@ -6,7 +6,7 @@ import {
 
 import type { SimpleResolveValue, StyleFunctionResolver } from "../resolve";
 import { scaleFactor } from "../scale-factor";
-import { isTransformComponent } from "../transform-component";
+import { angleComponent, isTranslateComponent } from "../transform-component";
 
 // A component left without a valid value makes the declaration invalid at computed-value time (css-variables-1 §3.1), which null carries
 export const scale: StyleFunctionResolver = (resolveValue, descriptor) => {
@@ -17,11 +17,9 @@ export const scale: StyleFunctionResolver = (resolveValue, descriptor) => {
 
 export const rotate: StyleFunctionResolver = (resolveValue, descriptor) => {
   const operands = resolveOperands(resolveValue, descriptor[2]);
-  const angle = operands[0];
+  const angle = operands.length === 1 ? angleComponent(operands[0]) : null;
 
-  return operands.length === 1 && isTransformComponent(angle)
-    ? { rotate: angle }
-    : null;
+  return angle === null ? null : { rotate: angle };
 };
 
 export const translate: StyleFunctionResolver = (resolveValue, descriptor) => {
@@ -73,7 +71,7 @@ function translatePair(operands: readonly unknown[], count: number): unknown {
   const x = operands[0];
   const y = count > 1 ? operands[1] : 0;
 
-  if (count > 2 || !isTransformComponent(x) || !isTransformComponent(y)) {
+  if (count > 2 || !isTranslateComponent(x) || !isTranslateComponent(y)) {
     return null;
   }
 

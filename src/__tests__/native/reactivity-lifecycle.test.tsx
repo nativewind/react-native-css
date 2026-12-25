@@ -4,11 +4,18 @@ import {
   StrictMode,
   Suspense,
   use,
+  useLayoutEffect,
+  useState,
   type ReactElement,
 } from "react";
 import { Text } from "react-native";
 
-import { act, render, renderAsync } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  renderAsync,
+} from "@testing-library/react-native";
 import { styled } from "react-native-css";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
@@ -673,3 +680,400 @@ test("an element Activity hid after a viewport update does not spuriously re-ren
     setViewport(originalWidth, originalHeight);
   }
 });
+
+test.each([
+  ["used once", 1],
+  ["used again, which caches its plan", 2],
+])(
+  "a rule change undone before React renders commits none of it, for a className %s",
+  (_use, count) => {
+    registerCSS(`
+    .audit-undone { opacity: 0.1; }
+    @media (min-width: 600px) { .audit-undone { opacity: 0.9; } }
+  `);
+    const originalWidth = vw.get();
+    const originalHeight = vh.get();
+    setViewport(500, 500);
+    const committed: unknown[] = [];
+    const Recorder = styled(
+      ({ style }: { style?: unknown }) => {
+        useLayoutEffect(() => {
+          committed.push(style);
+        });
+        return null;
+      },
+      { className: "style" },
+    );
+    const screen = render(
+      <>
+        {Array.from({ length: count }, (_, index) => (
+          <Recorder key={index} className="audit-undone" />
+        ))}
+      </>,
+    );
+    try {
+      act(() => {
+        vw.set(700);
+        vw.set(500);
+      });
+      expect(new Set(committed)).toStrictEqual(new Set([{ opacity: 0.1 }]));
+      setViewport(700, 500);
+      expect(committed.at(-1)).toStrictEqual({ opacity: 0.9 });
+    } finally {
+      screen.unmount();
+      setViewport(originalWidth, originalHeight);
+    }
+  },
+);
+
+test.each([
+  [
+    "a query other than the first to change",
+    `@media (min-height: 600px) { .audit-queued { height: 9px; } }
+     @media (min-width: 600px) { .audit-queued { width: 9px; } }`,
+    { width: 500, height: 500 },
+    () => {
+      vw.set(700);
+      vh.set(700);
+      vw.set(500);
+    },
+    { opacity: 0.1, height: 9 },
+  ],
+  [
+    "a condition only the queued update read",
+    `@media (min-width: 600px) and (min-height: 600px) { .audit-queued { opacity: 0.9; } }`,
+    { width: 500, height: 700 },
+    () => {
+      vw.set(700);
+      vh.set(500);
+    },
+    { opacity: 0.1 },
+  ],
+] as const)(
+  "several rule changes before React renders commit only the last styles, with %s",
+  (_change, media, start, change, expected) => {
+    registerCSS(`.audit-queued { opacity: 0.1; } ${media}`);
+    const originalWidth = vw.get();
+    const originalHeight = vh.get();
+    setViewport(start.width, start.height);
+    const committed: unknown[] = [];
+    const Recorder = styled(
+      ({ style }: { style?: unknown }) => {
+        useLayoutEffect(() => {
+          committed.push(style);
+        });
+        return null;
+      },
+      { className: "style" },
+    );
+    // The first use of a className is uncached and the rest share its cached plan
+    const screen = render(
+      <>
+        <Recorder className="audit-queued" />
+        <Recorder className="audit-queued" />
+        <Recorder className="audit-queued" />
+      </>,
+    );
+    committed.length = 0;
+    try {
+      act(change);
+      for (const style of committed) {
+        expect(style).toStrictEqual(expected);
+      }
+    } finally {
+      screen.unmount();
+      setViewport(originalWidth, originalHeight);
+    }
+  },
+);
+
+test("an element Suspense hid catches up on a change that only a discarded render has read", async () => {
+  registerCSS(".audit-suspense-hidden { width: 10vw; }");
+  const original = vw.get();
+  vw.set(500);
+  let suspend!: (suspended: boolean) => void;
+  let update!: (count: number) => void;
+  let resolve!: () => void;
+  const pending = new Promise<void>((done) => {
+    resolve = done;
+  });
+  function Sample() {
+    const [count, setCount] = useState(0);
+    update = setCount;
+    return (
+      <View
+        testID="sample"
+        className="audit-suspense-hidden"
+        nativeID={String(count)}
+      />
+    );
+  }
+  function Gate() {
+    const [suspended, setSuspended] = useState(false);
+    suspend = setSuspended;
+    if (suspended) use(pending);
+    return null;
+  }
+  const screen = await renderAsync(
+    <Suspense fallback={null}>
+      <Sample />
+      <Gate />
+    </Suspense>,
+  );
+  const step = (run: () => void) =>
+    act(() => {
+      run();
+      return Promise.resolve();
+    });
+  try {
+    await step(() => {
+      suspend(true);
+    });
+    await step(() => {
+      vw.set(900);
+    });
+    // Reads the new width, then suspends again, so React discards it
+    await step(() => {
+      startTransition(() => {
+        update(1);
+      });
+    });
+    await step(() => {
+      update(0);
+    });
+    await step(resolve);
+    expect(screen.getByTestId("sample").props.style).toStrictEqual({
+      width: 90,
+    });
+  } finally {
+    await screen.unmountAsync();
+    act(() => {
+      vw.set(original);
+    });
+  }
+});
+
+test("a render React retries after a viewport change commits no styles from the discarded attempt", async () => {
+  registerCSS(`
+    .audit-retry-first { opacity: 0.1; }
+    .audit-retry-second { opacity: 0.3; }
+    @media (min-width: 600px) { .audit-retry-second { opacity: 0.9; } }
+  `);
+  const originalWidth = vw.get();
+  const originalHeight = vh.get();
+  setViewport(500, 500);
+  const committed: unknown[] = [];
+  const Recorder = styled(
+    ({ style }: { style?: unknown }) => {
+      useLayoutEffect(() => {
+        committed.push(style);
+      });
+      return null;
+    },
+    { className: "style" },
+  );
+  let change!: (changed: boolean) => void;
+  let resolve!: () => void;
+  const pending = new Promise<void>((done) => {
+    resolve = done;
+  });
+  function Gate({ suspended }: { suspended: boolean }) {
+    if (suspended) use(pending);
+    return null;
+  }
+  function Sample() {
+    const [changed, setChanged] = useState(false);
+    change = setChanged;
+    return (
+      <Suspense fallback={null}>
+        <Recorder
+          className={changed ? "audit-retry-second" : "audit-retry-first"}
+        />
+        <Gate suspended={changed} />
+      </Suspense>
+    );
+  }
+  const screen = await renderAsync(<Sample />);
+  try {
+    await act(() => {
+      startTransition(() => {
+        change(true);
+      });
+      return Promise.resolve();
+    });
+    setViewport(700, 500);
+    await act(() => {
+      resolve();
+      return Promise.resolve();
+    });
+    expect(committed).toStrictEqual([{ opacity: 0.1 }, { opacity: 0.9 }]);
+  } finally {
+    await screen.unmountAsync();
+    setViewport(originalWidth, originalHeight);
+  }
+});
+
+test.each([
+  ["nothing else", 500, { height: 5 }],
+  ["an urgent rule change", 700, { height: 5, width: 10 }],
+] as const)(
+  "a rule change in a suspended transition waits for it, alongside %s",
+  async (_alongside, width, urgentStyle) => {
+    registerCSS(`
+      .audit-lane { height: 5px; }
+      @media (min-width: 600px) { .audit-lane { width: 10px; } }
+      @media (min-height: 600px) { .audit-lane { height: 50px; } }
+    `);
+    const originalWidth = vw.get();
+    const originalHeight = vh.get();
+    setViewport(500, 500);
+    let suspend!: (suspended: boolean) => void;
+    let update!: (count: number) => void;
+    let resolve!: () => void;
+    const pending = new Promise<void>((done) => {
+      resolve = done;
+    });
+    function Gate({ suspended }: { suspended: boolean }) {
+      if (suspended) use(pending);
+      return null;
+    }
+    function Sample() {
+      const [suspended, setSuspended] = useState(false);
+      const [count, setCount] = useState(0);
+      suspend = setSuspended;
+      update = setCount;
+      return (
+        <Suspense fallback={null}>
+          <View
+            testID="sample"
+            className="audit-lane"
+            nativeID={String(count)}
+          />
+          <Gate suspended={suspended} />
+        </Suspense>
+      );
+    }
+    const screen = await renderAsync(<Sample />);
+    const step = (run: () => void) =>
+      act(() => {
+        run();
+        return Promise.resolve();
+      });
+    try {
+      await step(() => {
+        startTransition(() => {
+          suspend(true);
+          vh.set(700);
+        });
+      });
+      await step(() => {
+        update(1);
+      });
+      expect(screen.getByTestId("sample").props).toMatchObject({
+        nativeID: "1",
+        style: { height: 5 },
+      });
+      await step(() => {
+        vw.set(width);
+      });
+      // Applies now rather than waiting for the transition
+      expect(screen.getByTestId("sample").props.style.width).toBe(
+        "width" in urgentStyle ? urgentStyle.width : undefined,
+      );
+      await step(resolve);
+      expect(screen.getByTestId("sample").props.style).toStrictEqual({
+        ...urgentStyle,
+        height: 50,
+      });
+    } finally {
+      await screen.unmountAsync();
+      setViewport(originalWidth, originalHeight);
+    }
+  },
+);
+
+// The guards miss both changes, so only the contexts' identity shows them
+test.each([
+  [
+    "variables",
+    `.retry-before { --outer: red; }
+     .retry-after { --outer: green; }
+     .retry-outer { color: var(--outer); }`,
+    { color: "green", zIndex: 2 },
+  ],
+  [
+    "containers",
+    `.retry-old, .retry-new { container-name: middle; }
+     .retry-before { container-name: first; }
+     .retry-after { container-name: first second; }
+     @container second (min-width: 0px) { .retry-outer { color: green; } }`,
+    { color: "#008000", zIndex: 2 },
+  ],
+])(
+  "a render React retries after inherited %s change does not reuse the discarded attempt",
+  async (_context, css, expected) => {
+    registerCSS(`
+      .retry-old { --own: 1; }
+      .retry-new { --own: 2; }
+      .retry-outer { z-index: var(--own); }
+      ${css}
+    `);
+    let change!: (changed: boolean) => void;
+    let changeOuter!: (changed: boolean) => void;
+    let resolve!: () => void;
+    const pending = new Promise<void>((done) => {
+      resolve = done;
+    });
+    function Gate({ suspended }: { suspended: boolean }) {
+      if (suspended) use(pending);
+      return null;
+    }
+    function Sample() {
+      const [changed, setChanged] = useState(false);
+      const [outerChanged, setOuterChanged] = useState(false);
+      change = setChanged;
+      changeOuter = setOuterChanged;
+      return (
+        <View
+          testID="outer"
+          className={outerChanged ? "retry-after" : "retry-before"}
+        >
+          <Suspense fallback={null}>
+            <View className={changed ? "retry-new" : "retry-old"}>
+              <View testID="inner" className="retry-outer" />
+              <Gate suspended={changed} />
+            </View>
+          </Suspense>
+        </View>
+      );
+    }
+    const screen = await renderAsync(<Sample />);
+    const step = (run: () => void) =>
+      act(() => {
+        run();
+        return Promise.resolve();
+      });
+    try {
+      fireEvent(screen.getByTestId("outer"), "layout", {
+        nativeEvent: { layout: { width: 100, height: 100 } },
+      });
+      await step(() => {
+        startTransition(() => {
+          change(true);
+        });
+      });
+      await step(() => {
+        startTransition(() => {
+          changeOuter(true);
+        });
+      });
+      await step(resolve);
+      fireEvent(screen.getByTestId("outer"), "layout", {
+        nativeEvent: { layout: { width: 100, height: 100 } },
+      });
+      expect(screen.getByTestId("inner").props.style).toStrictEqual(expected);
+    } finally {
+      await screen.unmountAsync();
+    }
+  },
+);

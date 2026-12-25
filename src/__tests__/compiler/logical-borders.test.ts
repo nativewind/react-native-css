@@ -1,9 +1,18 @@
 import { compile } from "react-native-css/compiler";
+import { Specificity } from "react-native-css/utilities";
 
 const getRule = (css: string) => {
   const compiled = compile(`.my-class { ${css} }`);
   return {
-    rule: compiled.stylesheet().s?.find((rule) => rule[0] === "my-class")?.[1],
+    rule: compiled
+      .stylesheet()
+      .s?.find((rule) => rule[0] === "my-class")?.[1]
+      .map((rule) => {
+        // These rules only have an order and a class name; the rest is the edge masks
+        const { Important, EdgeWrites } = Specificity;
+        expect(rule.s.slice(Important, EdgeWrites).some(Boolean)).toBe(false);
+        return { ...rule, s: rule.s.slice(0, Important) };
+      }),
     warnings: compiled.warnings(),
   };
 };

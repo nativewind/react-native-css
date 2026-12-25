@@ -7,7 +7,7 @@ import type {
 } from "react-native-css/compiler";
 
 import type { Getter } from "../reactivity";
-import { resolveValue } from "../styles/resolve";
+import { resolveOutsideLineHeight } from "../styles/resolve";
 import { viewportLength } from "../styles/units";
 import { and, negate, or } from "./kleene";
 
@@ -210,7 +210,7 @@ function resolveMediaLength(
       return value * 14;
     }
     return withInitialMediaRem(() => {
-      const resolved: unknown = resolveValue(descriptor, get, {});
+      const resolved: unknown = resolveOutsideLineHeight(descriptor, get, {});
       return typeof resolved === "number" ? resolved : undefined;
     });
   }

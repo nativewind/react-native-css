@@ -23,6 +23,7 @@ import {
   VAR_SYMBOL,
   type Effect,
   type Getter,
+  type Observable,
 } from "./reactivity";
 import { resolveValue } from "./styles/resolve";
 
@@ -103,10 +104,10 @@ export function useNativeVariable(name: string): any {
   const inheritedVariables = useContext(VariableContext);
   const [, forceUpdate] = useState(0);
   const [effect] = useState(() => {
-    const effect: Effect = {
-      observers: new Set(),
+    const effect = {
+      observers: new Set<Observable<any, any>>(),
       run: () => forceUpdate((state) => state + 1),
-    };
+    } satisfies Effect;
 
     const get: Getter = (observable) => observable.get(effect);
 

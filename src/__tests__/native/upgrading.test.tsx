@@ -72,3 +72,18 @@ test("will-change-container", () => {
   // There shouldn't be any error, as we continued to have a container
   expect(log.mock.calls).toEqual([]);
 });
+
+test("removing a class whose media query never matched warns about nothing", () => {
+  registerCSS(`@media (min-width: 9999px) { .wide { height: 5px } }`);
+
+  // Mounted with the class
+  const mounted = render(<Text className="wide" />);
+  mounted.rerender(<Text />);
+
+  // Mounted unstyled, then given the class
+  const upgraded = render(<Text />);
+  upgraded.rerender(<Text className="wide" />);
+  upgraded.rerender(<Text />);
+
+  expect(log.mock.calls).toEqual([]);
+});

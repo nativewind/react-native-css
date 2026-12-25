@@ -1,14 +1,29 @@
 /* eslint-disable */
-import type { InlineVariable, StyleRule } from "react-native-css/compiler";
+import type {
+  InlineVariable,
+  StyleDescriptor,
+  StyleRule,
+} from "react-native-css/compiler";
 import { StyleCollection } from "react-native-css/native-internal";
+import {
+  dependsOnDirection,
+  DIRECTION,
+  inlineSpecificity,
+  isDirection,
+  Specificity,
+  specificityCompareFn,
+} from "react-native-css/utilities";
 
 import { testRule } from "../conditions";
 import { DEFAULT_CONTAINER_NAME } from "../conditions/container-query";
 import {
   hasSpecialStyleEntry,
   INLINE_RULE_SYMBOL,
+  inlineDirection,
   NO_SPECIAL_STYLE,
   type RenderGuard,
+  sameGuards,
+  specialStyleKey,
 } from "../conditions/guards";
 import { getDeepPath } from "../objects";
 import {
@@ -21,12 +36,12 @@ import {
   recordRead,
   VAR_SYMBOL,
   weakFamily,
-  type ContainerContextValue,
   type Getter,
   type RenderReads,
   type VariableContextValue,
 } from "../reactivity";
 import { stylesFamily } from "../styles";
+import { resolveValue } from "../styles/resolve";
 import { substituteOwnReferences } from "../styles/variables";
 import {
   generateHash,
@@ -42,15 +57,25 @@ import {
   INTERACTION_FOCUS,
   INTERACTION_HOVER,
   INTERACTION_LAYOUT,
+  PROVIDES_DIRECTION,
   type ComponentState,
   type Config,
 } from "./useNativeCss";
 
 export { generateHash, INLINE_RULE_SYMBOL, MAX_PLAN_CACHE };
 
+// Read for every rule, and an import is slower to read
+const EdgeWrites = Specificity.EdgeWrites;
+
 function warnVariableChange(source: unknown) {
   console.log(
     `ReactNativeCss: className '${source}' added or removed a variable after the initial render. This causes the components state to be reset and all children be re-mounted. Use the className 'will-change-variable' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
+  );
+}
+
+function warnDirectionAdded() {
+  console.log(
+    `ReactNativeCss: an inline style added a direction after the initial render. This causes the components state to be reset and all children be re-mounted. To avoid this, give the style a direction from the start, such as { direction: isRTL ? "rtl" : undefined }, or use the className 'will-change-variable'.`,
   );
 }
 
@@ -62,6 +87,8 @@ export function updateRules(
   inheritedContainers = state.inheritedContainers,
   forceUpdate = false,
   isRerender = true,
+  // Nothing the element's own styles read has changed, so only what it publishes is derived again
+  keepStyles = false,
 ): ComponentState {
   const configs = state.configs;
 
@@ -108,9 +135,28 @@ export function updateRules(
           }
 
           if (process.env.NODE_ENV !== "production" && isRerender) {
-            if (Boolean(variables) !== Boolean(state.variables)) {
+            if (
+              !config.keepsProvider &&
+              Boolean(variables) !== Boolean(state.variables)
+            ) {
               warnVariableChange(source);
             }
+          }
+
+          if (keepStyles) {
+            return {
+              ...state,
+              currentProps,
+              inheritedVariables,
+              inheritedContainers,
+              variables,
+              // Not the fast guards, so testGuards also compares what the kept styles read
+              guards: [
+                ["a", config.source, source],
+                ["s", "style", NO_SPECIAL_STYLE],
+              ],
+              fastSource: undefined,
+            };
           }
 
           if (plan.ruleReads[1] !== plan.notifier.version) {
@@ -150,7 +196,7 @@ export function updateRules(
               fastSourceValue: source,
               fastStyleTarget: "style",
               isPlanState: true,
-              ruleReads: forceUpdate ? [...ruleReads] : ruleReads,
+              ruleReads,
             };
           }
 
@@ -176,6 +222,8 @@ export function updateRules(
     }
   }
 
+  const weakKey = state.ruleEffect;
+
   // React may discard the render this pass runs in, so it subscribes nothing and the commit observes what it read.
   // Allocate reads lazily so unstyled views share EMPTY_READS, and only create a Getter closure if needed.
   let ruleReadsArr: unknown[] | undefined;
@@ -192,11 +240,21 @@ export function updateRules(
   const rules = new Set<StyleRule | InlineVariable | VariableContextValue>();
 
   let usesVariables = false;
+  let writtenEdges = 0;
 
-  let variables: VariableContextValue | undefined;
-  let ruleVariableNames: Set<string> | undefined;
+  // Dropping the provider would remount the children, so one an inline direction added stays
+  let providesDirection = state.interactions
+    ? state.interactions & PROVIDES_DIRECTION
+    : 0;
+  let variables: VariableContextValue | undefined = providesDirection
+    ? inheritedVariables
+    : undefined;
+  // Each variable the rules set, with the rule its value came from
+  let ruleVariables: Map<string, StyleRule> | undefined;
+  // What an earlier className prop set as the direction, which a later one's children inherit through it
+  let outerDirection: StyleDescriptor;
   let publishedChanged = false;
-  let containers: ContainerContextValue | undefined;
+  let containers: string[] | undefined;
   const inlineVariables = new Set<InlineVariable>();
 
   let animated = false;
@@ -241,49 +299,33 @@ export function updateRules(
     let hadSpecialTarget = false;
     const target = getDeepPath(currentProps, config.target);
     if (target) {
-      if (Array.isArray(target)) {
-        for (const item of target) {
-          // undefined or falsy is allowed in the style array
-          if (!item || typeof item !== "object") {
-            continue;
-          }
+      hadSpecialTarget = pushSpecialStyles(
+        target,
+        getRead,
+        inlineVariables,
+        styleRuleSet,
+      );
 
-          if (VAR_SYMBOL in item) {
-            hadSpecialTarget = true;
-            inlineVariables.add(item);
-          } else if (
-            INLINE_RULE_SYMBOL in item &&
-            typeof item[INLINE_RULE_SYMBOL] === "string"
-          ) {
-            hadSpecialTarget = true;
-            pushInlineRule(getRead(), item, styleRuleSet);
-          }
-        }
-      } else if (
-        config.target &&
-        typeof target === "object" &&
-        target &&
-        VAR_SYMBOL in target
-      ) {
+      const direction = inlineDirection(target);
+      if (direction !== undefined) {
         hadSpecialTarget = true;
-        inlineVariables.add(target);
-      } else if (
-        typeof target === "object" &&
-        INLINE_RULE_SYMBOL in target &&
-        typeof target[INLINE_RULE_SYMBOL] === "string"
-      ) {
-        hadSpecialTarget = true;
-        pushInlineRule(getRead(), target, styleRuleSet);
+        // A key without a value also provides, so that a direction can come and go without remounting the children
+        providesDirection = PROVIDES_DIRECTION;
+        variables ??= inheritedVariables;
+        // It joins the cascade as a rule, above the classes and below an !important one
+        styleRuleSet.push(
+          direction === "ltr"
+            ? ltrRule
+            : direction === "rtl"
+              ? rtlRule
+              : unsetDirectionRule,
+        );
       }
     }
 
     if (!canUseScalarGuards) {
       if (shallowTarget && isShallowTarget && shallowTarget !== config.source) {
-        guards!.push([
-          "s",
-          shallowTarget,
-          hadSpecialTarget ? target : NO_SPECIAL_STYLE,
-        ]);
+        guards!.push(["s", shallowTarget, specialStyleKey(target)]);
       }
     }
 
@@ -301,8 +343,8 @@ export function updateRules(
       }
 
       if (rule.c) {
-        containers ??= inheritedContainers;
-        activeFamily(state.ruleEffectGetter);
+        containers ??= [];
+        activeFamily(weakKey);
         checkedInteractions = true;
       }
 
@@ -314,7 +356,7 @@ export function updateRules(
         (rule.p || rule.m || rule.aq || rule.cq) &&
         !testRule(
           rule,
-          state.ruleEffectGetter,
+          weakKey,
           getRead(),
           currentProps,
           guards ?? (ruleGuards ??= []),
@@ -324,44 +366,44 @@ export function updateRules(
         continue;
       }
 
-      if (rule.v) {
+      if (rule.v && !rule.pe) {
         if (variables === inheritedVariables) {
           variables = { ...inheritedVariables };
         }
 
-        ruleVariableNames ??= new Set();
+        ruleVariables ??= new Map();
         for (const v of rule.v) {
+          // Children inherit the winning rule's value, wherever its class is in the className. Between className props, the later one wins
+          const setBy = ruleVariables.get(v[0]);
+          if (
+            setBy !== undefined &&
+            specificityCompareFn(setBy, rule) > 0 &&
+            styleRuleSet.includes(setBy)
+          ) {
+            continue;
+          }
+          if (
+            v[0] === DIRECTION &&
+            setBy !== undefined &&
+            !styleRuleSet.includes(setBy)
+          ) {
+            outerDirection = variables![DIRECTION] as StyleDescriptor;
+          }
           variables![v[0]] = v[1];
-          ruleVariableNames.add(v[0]);
+          ruleVariables.set(v[0], rule);
         }
       }
 
       if (rule.c) {
-        // We're going to set a value, so we need to create a new object
-        if (containers === inheritedContainers) {
-          containers = {
-            ...inheritedContainers,
-            // This container becomes the default container
-            [DEFAULT_CONTAINER_NAME]: {
-              key: state.ruleEffectGetter,
-              props: currentProps,
-            },
-          };
-        }
-
-        // This this component as the named container
-        for (const name of rule.c) {
-          containers![name] = {
-            key: state.ruleEffectGetter,
-            props: currentProps,
-          };
-        }
+        // This container becomes the default container
+        if (containers!.length === 0) containers!.push(DEFAULT_CONTAINER_NAME);
+        containers!.push(...rule.c);
 
         // Enable hover/active/focus/layout handlers
-        hoverFamily(state.ruleEffectGetter);
-        activeFamily(state.ruleEffectGetter);
-        focusFamily(state.ruleEffectGetter);
-        containerLayoutFamily(state.ruleEffectGetter);
+        hoverFamily(weakKey);
+        activeFamily(weakKey);
+        focusFamily(weakKey);
+        containerLayoutFamily(weakKey);
       }
 
       if (rule.a) {
@@ -373,13 +415,25 @@ export function updateRules(
         rule = getRuleVariation(rule)(config);
       }
 
+      // Most rules set no edge and have a shorter specificity. Hermes is slow to read past the end of an array
+      const specificity = rule.s;
+      if (specificity.length > EdgeWrites) {
+        writtenEdges |= specificity[EdgeWrites]!;
+      }
+
       // Add the rule to the set and update the hash
       rules.add(rule);
     }
 
     if (canUseScalarGuards) {
       const hasRuleGuards = ruleGuards !== undefined && ruleGuards.length > 0;
-      if (isShallowTarget && !hadSpecialTarget && !hasRuleGuards) {
+      // Kept styles never use the fast guards, so testGuards also compares what they read
+      if (
+        !keepStyles &&
+        isShallowTarget &&
+        !hadSpecialTarget &&
+        !hasRuleGuards
+      ) {
         fastSource = config.source;
         fastSourceValue = source;
         fastStyleTarget =
@@ -395,11 +449,7 @@ export function updateRules(
           isShallowTarget &&
           shallowTarget !== config.source
         ) {
-          guards.push([
-            "s",
-            shallowTarget,
-            hadSpecialTarget ? target : NO_SPECIAL_STYLE,
-          ]);
+          guards.push(["s", shallowTarget, specialStyleKey(target)]);
         }
         if (hasRuleGuards) {
           guards.push(...ruleGuards!);
@@ -408,11 +458,19 @@ export function updateRules(
     }
 
     if (process.env.NODE_ENV !== "production") {
-      if (isRerender) {
-        const pressable = activeFamily.has(state.ruleEffectGetter);
+      // Kept styles mean the element's own props and rules are unchanged, so it can't have added or removed anything
+      if (isRerender && !keepStyles) {
+        const pressable = activeFamily.has(weakKey);
 
-        if (Boolean(variables) !== Boolean(state.variables)) {
-          warnVariableChange(source);
+        if (
+          !config.keepsProvider &&
+          Boolean(variables) !== Boolean(state.variables)
+        ) {
+          if (providesDirection) {
+            warnDirectionAdded();
+          } else {
+            warnVariableChange(source);
+          }
         } else if (Boolean(containers) !== Boolean(state.containers)) {
           console.log(
             `ReactNativeCss: className '${source}' added or removed a container after the initial render. This causes the components state to be reset and all children be re-mounted. This will cause unexpected behavior. Use the className 'will-change-container' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
@@ -430,7 +488,9 @@ export function updateRules(
     }
   }
 
-  if (forceUpdate) {
+  const inheritedChanged = inheritedVariables !== state.inheritedVariables;
+
+  if (forceUpdate && !keepStyles) {
     state = {
       ...state,
       guards,
@@ -444,29 +504,20 @@ export function updateRules(
     };
   }
 
-  let interactions = state.interactions ?? 0;
+  let interactions = (state.interactions ?? 0) | providesDirection;
   if (checkedInteractions) {
-    if (
-      !(interactions & INTERACTION_HOVER) &&
-      hoverFamily.has(state.ruleEffectGetter)
-    ) {
+    if (!(interactions & INTERACTION_HOVER) && hoverFamily.has(weakKey)) {
       interactions |= INTERACTION_HOVER;
     }
-    if (
-      !(interactions & INTERACTION_ACTIVE) &&
-      activeFamily.has(state.ruleEffectGetter)
-    ) {
+    if (!(interactions & INTERACTION_ACTIVE) && activeFamily.has(weakKey)) {
       interactions |= INTERACTION_ACTIVE;
     }
-    if (
-      !(interactions & INTERACTION_FOCUS) &&
-      focusFamily.has(state.ruleEffectGetter)
-    ) {
+    if (!(interactions & INTERACTION_FOCUS) && focusFamily.has(weakKey)) {
       interactions |= INTERACTION_FOCUS;
     }
     if (
       !(interactions & INTERACTION_LAYOUT) &&
-      containerLayoutFamily.has(state.ruleEffectGetter)
+      containerLayoutFamily.has(weakKey)
     ) {
       interactions |= INTERACTION_LAYOUT;
     }
@@ -491,12 +542,17 @@ export function updateRules(
       isPlanState: false,
       variables,
       containers,
-      // Fresh [] forces useLayoutEffect([ruleReads, stylesObs]) to re-run and refresh ruleEffect.committed
-      ruleReads: forceUpdate && ruleReads === EMPTY_READS ? [] : ruleReads,
+      ruleReads,
     };
   }
 
-  if (usesVariables || variables || inlineVariables.size) {
+  if (
+    usesVariables ||
+    variables ||
+    inlineVariables.size ||
+    // The element's direction is an inherited variable
+    (writtenEdges !== 0 && dependsOnDirection(writtenEdges))
+  ) {
     rules.add(inheritedVariables);
 
     if (inlineVariables.size) {
@@ -512,10 +568,25 @@ export function updateRules(
       variables = published;
     }
 
-    if (variables && ruleVariableNames) {
+    if (variables && ruleVariables) {
+      // Only a runtime value needs more, so most elements skip this
+      if (
+        variables[DIRECTION] !== undefined &&
+        !isDirection(variables[DIRECTION])
+      ) {
+        publishDirection(
+          variables,
+          ruleVariables,
+          inlineVariables,
+          inheritedVariables,
+          outerDirection,
+          getRead(),
+        );
+      }
+
       publishedChanged = substituteOwnReferences(
         variables,
-        ruleVariableNames,
+        ruleVariables,
         inlineVariables,
         state.variables,
         getRead(),
@@ -527,26 +598,48 @@ export function updateRules(
     }
   }
 
+  if (keepStyles) {
+    return {
+      ...state,
+      currentProps,
+      inheritedVariables,
+      inheritedContainers,
+      variables,
+      containers,
+      guards,
+      fastSource,
+    };
+  }
+
   // Generate a StyleObservable for this unique set of rules / variables.
   // Style guards are read lazily by testGuards() on subsequent renders, avoiding
   // an extra stylesObs.get() and array copy during updateRules().
   const stylesObs = stylesFamily(generateStateHash(state, rules), rules);
 
   // If these are the same styles with no inline variables, we can skip the update.
-  // When forceUpdate created a new state (changed currentProps/guards), return a
-  // fresh ruleReads so the commit effect refreshes ruleEffect.committed.
+  // A forced update still returns a new state, which is what makes the commit effect run again.
+  // Kept styles can be older than what the element publishes, so matching styles don't mean its variables match.
   if (
     state.stylesObs === stylesObs &&
+    !inheritedChanged &&
     !inlineVariables.size &&
     !publishedChanged &&
     interactions === (state.interactions ?? 0)
   ) {
-    return !forceUpdate && readSameObservables(state.ruleReads, ruleReads)
+    return !forceUpdate &&
+      readSameObservables(state.ruleReads, ruleReads) &&
+      fastSource === state.fastSource &&
+      sameGuards(state.guards, guards)
       ? state
       : {
           ...state,
-          // Fresh [] forces useLayoutEffect([ruleReads, stylesObs]) to re-run and refresh ruleEffect.committed
-          ruleReads: forceUpdate && ruleReads === EMPTY_READS ? [] : ruleReads,
+          // New CSS can change what the rules depend on without changing which of them match
+          guards,
+          fastSource,
+          fastSourceValue,
+          fastStyleTarget,
+          isPlanState: false,
+          ruleReads,
         };
   }
 
@@ -579,6 +672,79 @@ const getRuleVariation = weakFamily((rule: StyleRule) => {
     return { ...rule, target: config.target };
   });
 });
+
+// Children inherit the computed direction, so theirs doesn't change with a variable they set themselves
+function publishDirection(
+  variables: VariableContextValue,
+  ruleVariables: ReadonlyMap<string, StyleRule>,
+  inlineVariables: ReadonlySet<InlineVariable>,
+  inheritedVariables: VariableContextValue | undefined,
+  outerDirection: StyleDescriptor,
+  read: Getter,
+) {
+  // Only what the element sets itself. Resolving also writes to this object, so it can't be the one the children get
+  const ownVariables: InlineVariable = { [VAR_SYMBOL]: "inline" };
+  for (const name of ruleVariables.keys()) {
+    ownVariables[name] = variables[name];
+  }
+  Object.assign(ownVariables, ...inlineVariables);
+
+  const options = { inlineVariables: ownVariables, inheritedVariables };
+  let direction: unknown = resolveValue(
+    variables[DIRECTION] as StyleDescriptor,
+    read,
+    options,
+  );
+  if (!isDirection(direction)) {
+    direction = resolveValue(outerDirection, read, options);
+  }
+  variables[DIRECTION] = isDirection(direction)
+    ? direction
+    : inheritedVariables?.[DIRECTION];
+}
+
+// Constants, as the resolved styles are cached by the identity of their rules
+const ltrRule: StyleRule = { s: inlineSpecificity, v: [[DIRECTION, "ltr"]] };
+const rtlRule: StyleRule = { s: inlineSpecificity, v: [[DIRECTION, "rtl"]] };
+
+// In React Native, a later style whose direction has no value clears an earlier one
+const unsetDirectionRule: StyleRule = {
+  s: inlineSpecificity,
+  v: [[DIRECTION, "unset"]],
+};
+
+/** Adds the vars() and inline rules of a style prop, which can be nested in arrays */
+function pushSpecialStyles(
+  style: any,
+  getRead: () => Getter,
+  inlineVariables: Set<InlineVariable>,
+  styleRuleSet: StyleRule[],
+): boolean {
+  // undefined or falsy is allowed in the style array
+  if (!style || typeof style !== "object") return false;
+
+  if (Array.isArray(style)) {
+    let found = false;
+    for (let i = 0; i < style.length; i++) {
+      if (pushSpecialStyles(style[i], getRead, inlineVariables, styleRuleSet)) {
+        found = true;
+      }
+    }
+    return found;
+  }
+
+  if (VAR_SYMBOL in style) {
+    inlineVariables.add(style);
+    return true;
+  }
+
+  if (typeof style[INLINE_RULE_SYMBOL] === "string") {
+    pushInlineRule(getRead(), style, styleRuleSet);
+    return true;
+  }
+
+  return false;
+}
 
 function pushInlineRule(read: Getter, item: any, styleRuleSet: StyleRule[]) {
   for (const className of item[INLINE_RULE_SYMBOL].split(/\s+/)) {

@@ -14,7 +14,7 @@ import {
   type ContainerContextValue,
   type Getter,
 } from "../reactivity";
-import { testAttributes } from "./attributes";
+import { readAttribute, testAttributes } from "./attributes";
 import {
   compareMediaFeature,
   evaluateCondition,
@@ -31,27 +31,72 @@ import { matches } from "./kleene";
 
 export const DEFAULT_CONTAINER_NAME = "c:___default___";
 
-export function testContainerQueries(
+/** The container a query asks about: in `.a .b .x`, the nearest `.a` above the `.b` that the element finds */
+export function findContainer(
+  query: ContainerQuery,
+  containers: ContainerContextValue,
+) {
+  if (query.s) {
+    for (const name of query.s) {
+      const inner = containers[name ?? DEFAULT_CONTAINER_NAME];
+      if (!inner) return undefined;
+      containers = inner.scope;
+    }
+  }
+  return containers[query.n ?? DEFAULT_CONTAINER_NAME];
+}
+
+/**
+ * Record the containers a rule depends on, whether or not its queries get tested. Another condition
+ * can stop the rule first and turn true later, when the containers have to be current.
+ */
+export function guardContainers(
   queries: ContainerQuery[],
   inheritedContainers: ContainerContextValue,
   guards: RenderGuard[],
+) {
+  for (const query of queries) {
+    if (query.s) {
+      const container = findContainer(query, inheritedContainers);
+      guards.push(["cs", query, container?.key]);
+      for (const attribute of query.a ?? []) {
+        const value = readAttribute(attribute, container?.props);
+        guards.push(["cs", query, value, attribute]);
+      }
+      continue;
+    }
+    const name = query.n ?? DEFAULT_CONTAINER_NAME;
+    const container = inheritedContainers[name];
+    guards.push(["c", name, container?.key]);
+    if (query.a) {
+      for (const attribute of query.a) {
+        guards.push([
+          "ca",
+          name,
+          attribute,
+          readAttribute(attribute, container?.props),
+        ]);
+      }
+    }
+  }
+}
+
+export function testContainerQueries(
+  queries: ContainerQuery[],
+  inheritedContainers: ContainerContextValue,
   get: Getter,
 ) {
   return queries.every((query) => {
-    return testContainerQuery(query, inheritedContainers, guards, get);
+    return testContainerQuery(query, inheritedContainers, get);
   });
 }
 
 export function testContainerQuery(
   query: ContainerQuery,
   inheritedContainers: ContainerContextValue,
-  guards: RenderGuard[],
   get: Getter,
 ): boolean {
-  const name = query.n ?? DEFAULT_CONTAINER_NAME;
-  const container = inheritedContainers[name];
-
-  guards.push(["c", name, container]);
+  const container = findContainer(query, inheritedContainers);
 
   if (!container) {
     return false;

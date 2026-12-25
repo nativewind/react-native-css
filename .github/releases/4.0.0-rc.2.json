@@ -1,10 +1,10 @@
 {
   "name": "react-native-css",
   "version": "4.0.0-rc.2",
-  "sourceCommit": "f4c68a5261e0c955ce251c0b31799fe21b75cdde",
+  "sourceCommit": "f13009f976e77b7ebc7eff37263e98b4071e5082",
   "archive": "react-native-css-4.0.0-rc.2.tgz",
-  "sha256": "eaf388c671df251a6e4dc80d4d20bc09efe545014ea16379fa7ee6dc2b074527",
-  "integrity": "sha512-tiitRacNac74Gf3fpPYBcSPQ0SUFEKxXZ/Qr3+4h1q0OCXtFxkijlM8FqFxdkh2i+qx0EHnQjZsCbHIivHRC2w==",
+  "sha256": "2072f87eb297d776450f8e3f1ebf04b01a85f4b9c1ea67af50d540e126ed523f",
+  "integrity": "sha512-5fXrHMdkbyoSQkzY7qcN7JLr7SbTJgR81ajrbb3CKO6J4K5msi0IxWgJ+7TV0a0XKbiVO6fEXdpXvvI2A2Wjgg==",
   "consumerDependencies": {
     "@babel/core": "7.29.7",
     "@expo/metro-config": "58.0.24",

@@ -140,7 +140,7 @@ test("every read of a stylesheet lists each variable's most specific value first
     vr: [
       ["tone", [["blue", [["=", "prefers-color-scheme", "dark"]]], ["red"]]],
     ],
-    vu: [["gap", [[2, [[">=", "width", 100]]], [1]]]],
+    vu: [["gap", [["2px", [[">=", "width", 100]]], ["1px"]]]],
   };
 
   const first = compiled.stylesheet();
@@ -492,6 +492,7 @@ test("a transform value the compiler cannot convert is ignored, with a warning",
         [
           {
             d: [
+              [[{}, "rotateZ", "0.9deg"], "rotate"],
               [
                 [
                   [{}, "scaleX", 2],
@@ -511,7 +512,6 @@ test("a transform value the compiler cannot convert is ignored, with a warning",
     values: {
       transform: ["1cap"],
       translate: ["calc()"],
-      rotate: ["1 grad"],
     },
   });
 });
@@ -532,7 +532,7 @@ test("simplifies rem", () => {
                 borderWidth: 142,
               },
             ],
-            s: [1, 1],
+            s: [1, 1, 0, 0, 0, 0, expect.any(Number)] as number[],
           },
         ],
       ],

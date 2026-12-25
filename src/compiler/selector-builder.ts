@@ -9,6 +9,7 @@ import type {
   ContainerQuery,
   MediaCondition,
   PseudoClassesQuery,
+  PseudoElement,
   SpecificityArray,
 } from "./compiler.types";
 
@@ -20,7 +21,7 @@ interface ReactNativeClassNameSelector {
   containerQuery?: ContainerQuery[];
   pseudoClassesQuery?: PseudoClassesQuery;
   attributeQuery?: AttributeQuery[];
-  pseudoElementQuery?: string[];
+  pseudoElement?: PseudoElement;
 }
 
 interface ReactNativeGlobalSelector {
@@ -135,8 +136,7 @@ function parseComponents(
         case "placeholder": {
           specificity[Specificity.PseudoElements] =
             (specificity[Specificity.PseudoElements] ?? 0) + 1;
-          root.pseudoElementQuery ??= [];
-          root.pseudoElementQuery.push(component.kind);
+          root.pseudoElement = component.kind;
           return parseComponents(rest, options, root, ref, specificity);
         }
         default: {
@@ -543,6 +543,9 @@ function attachContainerQuery(
   }
 
   if (!containerQueries.includes(ref)) {
+    // Compounds arrive innermost first, so one already listed is a descendant of this one
+    const inner = containerQueries[0];
+    if (inner) ref.s = [...(inner.s ?? []), inner.n ?? null];
     containerQueries.unshift(ref);
   }
 }

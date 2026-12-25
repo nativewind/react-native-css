@@ -10,12 +10,13 @@ import { isDeepEqual } from "react-native-css/utilities";
 import { DEFAULT_CONTAINER_NAME } from "../native/conditions/container-query";
 import {
   batch,
+  createStaticObservable,
   family,
-  observable,
   type Observable,
   type VariableContextValue,
 } from "../native/reactivity";
 import {
+  INITIAL_COLOR,
   registeredInheritance,
   registeredInitialValues,
   rootVariables,
@@ -45,14 +46,12 @@ declare global {
 }
 
 function createStyleCollection(): StyleCollectionType {
+  const bumpVersion = () => {
+    collection.version++;
+  };
+
   const styles = family<string, Observable<StyleRuleSet>>(() => {
-    const obs = observable<StyleRuleSet>([], isDeepEqual);
-    const baseSet = obs.set;
-    obs.set = (arg) => {
-      collection.version++;
-      baseSet(arg);
-    };
-    return obs;
+    return createStaticObservable<StyleRuleSet>([], isDeepEqual, bumpVersion);
   });
 
   const baseDelete = styles.delete.bind(styles);
@@ -82,7 +81,7 @@ function createStyleCollection(): StyleCollectionType {
   const collection: StyleCollectionType = {
     styles,
     keyframes: family<string, Observable<Animation[1]>>(() => {
-      return observable([], isDeepEqual);
+      return createStaticObservable<Animation[1]>([], isDeepEqual);
     }),
     version: 0,
     inject: function (options: ReactNativeCssStyleSheet) {
@@ -130,8 +129,13 @@ function createStyleCollection(): StyleCollectionType {
         }
 
         if (options.vr) {
-          for (const entry of options.vr) {
-            rootVariables(entry[0]).set(entry[1]);
+          for (const [name, values] of options.vr) {
+            rootVariables(name).set(
+              // A :root color can be set only under a media query, and the initial color applies when that doesn't match
+              name === "__rn-css-color"
+                ? [...values, ...INITIAL_COLOR]
+                : values,
+            );
           }
         }
 

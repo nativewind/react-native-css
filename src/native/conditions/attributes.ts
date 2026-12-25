@@ -21,33 +21,29 @@ export function guardAttributes(
   guards: RenderGuard[],
 ) {
   for (const query of queries) {
-    const type = query[0];
-    const prop = query[1];
-    const value =
-      props && type === "a"
-        ? props[prop]
-        : (props?.dataSet as Record<string, unknown> | undefined)?.[prop];
-    guards.push([type, prop, value]);
+    guards.push([query[0], query[1], readAttribute(query, props)]);
   }
 }
 
+export function readAttribute(
+  query: AttributeQuery,
+  props: Record<string, unknown> | undefined | null,
+): unknown {
+  return query[0] === "a"
+    ? props?.[query[1]]
+    : (props?.dataSet as Record<string, unknown> | undefined)?.[query[1]];
+}
+
 function testAttribute(
-  [type, prop, operator, testValue, caseSensitivity]: AttributeQuery,
+  query: AttributeQuery,
   props: Record<string, unknown> | undefined | null,
   guards: RenderGuard[],
 ) {
-  let value: unknown = undefined;
+  const operator = query[2];
+  let testValue = query[3];
+  const value = readAttribute(query, props);
 
-  if (props) {
-    if (type === "a") {
-      value = props[prop];
-    } else {
-      const dataSet = props.dataSet as Record<string, unknown> | undefined;
-      value = dataSet?.[prop];
-    }
-  }
-
-  guards.push([type, prop, value]);
+  guards.push([query[0], query[1], value]);
 
   if (!operator) {
     return value !== undefined && value !== null && value !== false;
@@ -64,7 +60,7 @@ function testAttribute(
   )
     return false;
   let actual = String(value);
-  if (caseSensitivity === "i") {
+  if (query[4] === "i") {
     // CSS attribute flags fold ASCII letters only, not Unicode characters.
     actual = actual.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
     testValue = testValue.replace(/[A-Z]/g, (letter) => letter.toLowerCase());

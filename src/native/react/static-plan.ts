@@ -6,10 +6,16 @@ import type {
   StyleRuleSet,
 } from "react-native-css/compiler";
 import { StyleCollection } from "react-native-css/native-internal";
-import { Specificity, specificityCompareFn } from "react-native-css/utilities";
+import {
+  DIRECTION,
+  rulesDependOnDirection,
+  Specificity,
+  specificityCompareFn,
+} from "react-native-css/utilities";
 
 import { testMediaQuery } from "../conditions/media-query";
 import {
+  isObserved,
   observable,
   weakFamily,
   type Getter,
@@ -218,7 +224,7 @@ export function getStaticClassPlan(
     // An unobserved plan does not receive pushes while unmounted (e.g. after navigating away
     // and flipping colorScheme or orientation). Re-check lazily; if any dependency moved,
     // notifier evicts the stale entry and we rebuild fresh in place to avoid a double render.
-    if (cached.notifier.observers.size === 0) {
+    if (!isObserved(cached.notifier)) {
       cached.notifier.get();
       if (staticPlanCache.get(key) === cached) {
         return cached;
@@ -272,22 +278,25 @@ export function getStaticClassPlan(
 
       if (rule.dv) usesVariables = true;
       // Preserve VariableContext.Provider even when a media-gated rule.v doesn't match
-      if (rule.v) hasVariableContext = true;
+      if (rule.v) {
+        hasVariableContext = true;
+        // A direction left to runtime is resolved for the children, which only the general path does
+        for (const v of rule.v) {
+          if (v[0] === DIRECTION && v[1] !== "ltr" && v[1] !== "rtl") {
+            if (staticPlanCache.size >= MAX_PLAN_CACHE) {
+              evictOldest(staticPlanCache);
+            }
+            staticPlanCache.set(key, null);
+            return undefined;
+          }
+        }
+      }
 
       if (rule.m) {
         const matched = testMediaQuery(rule.m, readUnobserved);
         (mediaRules ??= []).push(rule.m);
         (mediaResults ??= []).push(matched);
         if (!matched) continue;
-      }
-
-      if (rule.v) {
-        ruleVars ??= {};
-        ruleVariableNames ??= new Set();
-        for (const v of rule.v) {
-          ruleVars[v[0]] = v[1];
-          ruleVariableNames.add(v[0]);
-        }
       }
 
       if (rule.s[Specificity.Important]) {
@@ -297,11 +306,27 @@ export function getStaticClassPlan(
     }
   }
 
+  const rules = Array.from(ruleSet);
+  if (rules.length > 1) {
+    rules.sort(specificityCompareFn);
+  }
+
   let varDepObs: Observable<unknown, unknown>[] | undefined;
   let varDepVals: unknown[] | undefined;
 
   if (hasVariableContext) {
     usesVariables = true;
+    // In cascade order, so children inherit the winning rule's variables, but never a pseudo-element's
+    for (const rule of rules) {
+      if (rule.v && !rule.pe) {
+        ruleVars ??= {};
+        ruleVariableNames ??= new Set();
+        for (const v of rule.v) {
+          ruleVars[v[0]] = v[1];
+          ruleVariableNames.add(v[0]);
+        }
+      }
+    }
     if (ruleVars && ruleVariableNames) {
       let seenVarDeps: Set<Observable<unknown, unknown>> | undefined;
       const planVarGet: Getter = (obs) => {
@@ -323,11 +348,6 @@ export function getStaticClassPlan(
     }
   }
 
-  const rules = Array.from(ruleSet);
-  if (rules.length > 1) {
-    rules.sort(specificityCompareFn);
-  }
-
   let hashA = 0;
   let hashB = 0;
   for (const rule of rules) {
@@ -335,6 +355,9 @@ export function getStaticClassPlan(
     hashA = (hashA + h) | 0;
     hashB = (hashB + mixHashB(h)) | 0;
   }
+
+  // The element's direction is an inherited variable
+  usesVariables ||= rulesDependOnDirection(rules);
 
   let rev = 0;
   let plan: StaticClassPlan | undefined = undefined;

@@ -47,3 +47,43 @@ export function commaListItems(value: unknown): unknown {
   }
   return items;
 }
+
+export function postProcessStyleFunction(value: StyleDescriptor): [
+  // Should it be delayed
+  boolean,
+  // Does it use variables
+  boolean,
+] {
+  if (!Array.isArray(value)) {
+    return [false, false];
+  }
+
+  if (isStyleDescriptorArray(value)) {
+    let shouldDelay = false;
+    let usesVariables = false;
+    for (const v of value) {
+      const [delayed, variables] = postProcessStyleFunction(v);
+      shouldDelay ||= delayed;
+      usesVariables ||= variables;
+    }
+
+    return [shouldDelay, usesVariables];
+  }
+
+  let [shouldDelay, usesVariables] = postProcessStyleFunction(value[2]);
+
+  usesVariables ||= value[1] === "var" || value[1] === "rem";
+  shouldDelay ||= value[3] === 1 || usesVariables;
+
+  if (shouldDelay) {
+    return [true, usesVariables];
+  }
+
+  return [false, false];
+}
+
+/**
+ * Where `::selection { background-color }` is written until calculateProps gives it to selectionColor, over whatever
+ * `::selection { color }` set
+ */
+export const SELECTION_BACKGROUND = "__rn-css-selection-background";

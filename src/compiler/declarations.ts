@@ -38,6 +38,7 @@ import type {
   UnresolvedColor,
 } from "lightningcss";
 
+import { boxShorthands } from "../utilities/edge-keys";
 import { toRNProperty } from "../utilities/property-names";
 import { isStyleFunction } from "../utilities/style-descriptor";
 import { NO_TEXT_SHADOW } from "../utilities/text-shadow";
@@ -231,7 +232,7 @@ const parsers: {
   "fill": parseSVGPaint,
   "filter": parseFilter,
   "flex": parseFlex,
-  "flex-basis": parseLengthPercentageDeclaration,
+  "flex-basis": parseLengthPercentageOrAutoDeclaration,
   "flex-direction": ({ value }) => value,
   "flex-flow": parseFlexFlow,
   "flex-grow": ({ value }) => value,
@@ -699,7 +700,7 @@ function parseFlex(
   builder.addDescriptor("flex-shrink", value.shrink);
   builder.addDescriptor(
     "flex-basis",
-    parseLengthPercentageOrAuto(value.basis, builder),
+    parseLengthPercentageOrAuto(value.basis, builder, { allowAuto: true }),
   );
 }
 
@@ -1165,6 +1166,10 @@ export function parseUnparsedDeclaration(
       builder.addDescriptor("--__rn-css-em", value);
     }
 
+    if (property === "direction") {
+      builder.addDescriptor("--__rn-css-direction", value);
+    }
+
     if (property === "color") {
       if (
         !isStyleFunction(value) ||
@@ -1263,6 +1268,14 @@ function isSoleInitial(tokens: TokenOrValue[]) {
   );
 }
 
+function isValueToken(tokenOrValue: TokenOrValue): boolean {
+  return (
+    tokenOrValue.type !== "token" ||
+    (tokenOrValue.value.type !== "white-space" &&
+      tokenOrValue.value.type !== "comment")
+  );
+}
+
 export function reduceParseUnparsed(
   tokenOrValues: TokenOrValue[],
   builder: StylesheetBuilder,
@@ -1276,6 +1289,15 @@ export function reduceParseUnparsed(
     .filter((v) => v !== undefined);
 
   if (result.length === 0) {
+    return undefined;
+  }
+
+  // Leaving out a value the compiler can't read, such as `1ch`, would move the ones after it onto other sides
+  if (
+    result.length > 1 &&
+    boxShorthands.has(toRNProperty(propertyRename[property] ?? property)) &&
+    result.length < tokenOrValues.filter(isValueToken).length
+  ) {
     return undefined;
   }
 
@@ -1392,6 +1414,15 @@ export function parseUnparsed(
     );
     // `0` and `false` are values, not absences
     if (args === undefined) return;
+    // A list is no line height, so its lengths need no unit
+    if (
+      property.startsWith("--") &&
+      Array.isArray(args) &&
+      args.length > 1 &&
+      !isStyleFunction(args)
+    ) {
+      return args.map(dropLengthUnit);
+    }
     if (Array.isArray(args) && args.length === 1) {
       return args[0];
     } else if (
@@ -1497,7 +1528,7 @@ export function parseUnparsed(
       }
     }
     case "length":
-      return parseLength(tokenOrValue.value, builder);
+      return keepLengthUnit(parseLength(tokenOrValue.value, builder), property);
     case "angle":
       return parseAngle(tokenOrValue.value, builder);
     case "token":
@@ -1536,7 +1567,10 @@ export function parseUnparsed(
         case "percentage":
           return `${round(tokenOrValue.value.value * 100)}%`;
         case "dimension":
-          return parseDimension(tokenOrValue.value, builder);
+          return keepLengthUnit(
+            parseDimension(tokenOrValue.value, builder),
+            property,
+          );
         case "comma":
           return CommaSeparator as unknown as StyleDescriptor;
         case "delim": {
@@ -1631,6 +1665,28 @@ export function absoluteLengthToPx(length: {
     );
   }
   return undefined;
+}
+
+// A number in a line height multiplies the font size, so where a length can still reach one at runtime it keeps its unit: in line-height itself, and in custom and registered properties. A zero does too, since calc() only adds a length to a length
+export function keepLengthUnit(
+  value: StyleDescriptor,
+  property: string,
+): StyleDescriptor {
+  return typeof value === "number" &&
+    (property === "line-height" ||
+      property === "@property" ||
+      property.startsWith("--"))
+    ? `${value}px`
+    : value;
+}
+
+function dropLengthUnit(value: StyleDescriptor): StyleDescriptor {
+  if (typeof value === "string" && /^-?[\d.]+px$/.test(value)) {
+    return parseFloat(value);
+  }
+  return Array.isArray(value) && !isStyleFunction(value)
+    ? value.map(dropLengthUnit)
+    : value;
 }
 
 export function parseLength(
@@ -1754,7 +1810,7 @@ export function parseLength(
   return;
 }
 
-export function parseAngle(angle: Angle | number, builder: StylesheetBuilder) {
+export function parseAngle(angle: Angle | number, _builder: StylesheetBuilder) {
   if (typeof angle === "number") {
     return `${angle}deg`;
   }
@@ -1763,8 +1819,13 @@ export function parseAngle(angle: Angle | number, builder: StylesheetBuilder) {
     case "deg":
     case "rad":
       return `${angle.value}${angle.type}`;
+    // React Native reads only deg and rad
+    case "turn":
+      return `${round(angle.value * 360)}deg`;
+    case "grad":
+      return `${round(angle.value * 0.9)}deg`;
     default:
-      builder.addWarning("value", `${angle.value} ${angle.type}`);
+      angle satisfies never;
       return undefined;
   }
 }
@@ -2825,10 +2886,10 @@ export function parseAspectRatio({
   value,
 }: DeclarationType<"aspect-ratio">): StyleDescriptor {
   if (!value.ratio) {
-    return;
-  } else if (value.auto) {
-    return "auto";
+    // Plain `auto` removes an earlier ratio. Reanimated throws on "auto"
+    return "unset";
   } else {
+    // `auto <ratio>` is the ratio for an element without a natural one, such as a View
     const [width, height] = value.ratio;
     if (width === height) {
       return 1;
@@ -2920,7 +2981,16 @@ export function parseDimensionPercentageFor_LengthValue(
   }
 }
 
-const allowAutoProperties = new Set(["pointer-events"]);
+const allowAutoProperties = new Set([
+  "pointer-events",
+  // Dropping the `auto` beside a var() would move the values after it onto other sides
+  "inset",
+  "inset-block",
+  "inset-inline",
+  "margin",
+  "margin-block",
+  "margin-inline",
+]);
 
 export function parseEnv(
   value: EnvironmentVariable,
@@ -3068,6 +3138,9 @@ export function parseColorMix(
   ];
 }
 
+/** The properties that take an angle */
+const angleProperties = new Set(["filter", "rotate", "transform"]);
+
 export function parseCalcArguments(
   [...args]: TokenOrValue[],
   builder: StylesheetBuilder,
@@ -3094,16 +3167,32 @@ export function parseCalcArguments(
         break;
       }
       case "length": {
-        const value = parseLength(arg.value, builder);
+        const value = keepLengthUnit(parseLength(arg.value, builder), property);
         if (value !== undefined) {
-          parsed.push(value);
+          // Beside an angle a length is invalid, which the runtime can only tell while it has its unit
+          parsed.push(
+            typeof value === "number" && angleProperties.has(property)
+              ? `${value}px`
+              : value,
+          );
         }
         break;
       }
+      case "angle": {
+        const value = parseAngle(arg.value, builder);
+        if (value === undefined) {
+          return undefined;
+        }
+
+        parsed.push(value);
+        break;
+      }
+      case "time":
+        // Times can cancel out in any property, which the runtime works out
+        parsed.push([{}, "time", parseTime(arg.value)]);
+        break;
       case "color":
       case "url":
-      case "angle":
-      case "time":
       case "resolution":
       case "dashed-ident":
         break;

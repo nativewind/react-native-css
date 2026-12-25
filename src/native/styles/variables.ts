@@ -21,6 +21,7 @@ import {
   type VariableContextValue,
 } from "../reactivity";
 import type { ResolveValueOptions, SimpleResolveValue } from "./resolve";
+import { dimensionReads } from "./units";
 
 export function varResolver(
   resolve: SimpleResolveValue,
@@ -53,13 +54,13 @@ export function varResolver(
   }
 
   variableHistory.add(name);
+  const readsBefore = dimensionReads;
 
   try {
     let value = resolve(inlineVariables?.[name] as StyleDescriptor);
     if (variableCycles.has(name)) return resolve(fallback);
     if (value !== undefined) {
-      options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
-      options.inlineVariables[name] = value;
+      cache(options, name, value, inlineVariables?.[name], readsBefore);
 
       return value;
     }
@@ -85,11 +86,11 @@ export function varResolver(
     // A universal selector declares the variable on this element. It has lower
     // specificity than the element's class declarations, but beats inheritance.
     if (!inheritsExplicitly) {
-      value = resolve(get(universalVariables(name)));
+      const universalValue = get(universalVariables(name));
+      value = resolve(universalValue);
       if (variableCycles.has(name)) return resolve(fallback);
       if (value !== undefined) {
-        options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
-        options.inlineVariables[name] = value;
+        cache(options, name, value, universalValue, readsBefore);
         return value;
       }
     }
@@ -129,30 +130,28 @@ export function varResolver(
     if (isInheriting) {
       const rootValue = get(rootVariables(name));
       if (rootValue !== undefined) {
-        value = resolve(
-          Array.isArray(rootValue)
-            ? substituteOwnValues(
-                rootValue,
-                (reference) => get(rootVariables(reference)),
-                get,
-              )
-            : rootValue,
-        );
+        const substituted = Array.isArray(rootValue)
+          ? substituteOwnValues(
+              rootValue,
+              (reference) => get(rootVariables(reference)),
+              get,
+            )
+          : rootValue;
+        value = resolve(substituted);
         if (variableCycles.has(name)) return resolve(fallback);
         if (value !== undefined) {
-          options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
-          options.inlineVariables[name] = value;
+          cache(options, name, value, substituted, readsBefore);
           return value;
         }
       }
     }
 
     // A registered initial value applies only where no declaration reaches the element
-    value = resolve(get(registeredInitialValues(name)));
+    const initialValue = get(registeredInitialValues(name));
+    value = resolve(initialValue);
     if (variableCycles.has(name)) return resolve(fallback);
     if (value !== undefined) {
-      options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
-      options.inlineVariables[name] = value;
+      cache(options, name, value, initialValue, readsBefore);
       return value;
     }
 
@@ -240,7 +239,7 @@ function substituteOwnValues(
 // Returns whether a value the element publishes differs from the one it published last
 export function substituteOwnReferences(
   variables: VariableContextValue,
-  ruleVariableNames: ReadonlySet<string>,
+  ruleVariableNames: Pick<ReadonlyMap<string, unknown>, "has" | "keys">,
   inlineVariables: ReadonlySet<InlineVariable>,
   previous: Readonly<VariableContextValue> | undefined,
   get: Getter,
@@ -254,7 +253,7 @@ export function substituteOwnReferences(
   let changed = false;
 
   // An inline vars() value is a value, never a reference, so only the rules' variables need rewriting
-  for (const name of ruleVariableNames) {
+  for (const name of ruleVariableNames.keys()) {
     // Read without subscribing: if a later stylesheet flips `inherits` on a name this element publishes, the change is
     // picked up only when the element next updates for another reason. In practice that matters only during Fast Refresh.
     if (registeredInheritance(name).get()) {
@@ -325,4 +324,19 @@ function markCycle(
     if (dependency === name) inCycle = true;
     if (inCycle) cycles.add(dependency);
   }
+}
+
+/** A number that read a length or a time is cached as it was written, or the next reader would take it for a plain number */
+function cache(
+  options: ResolveValueOptions,
+  name: string,
+  value: unknown,
+  written: unknown,
+  readsBefore: number,
+) {
+  options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
+  options.inlineVariables[name] =
+    typeof value === "number" && dimensionReads !== readsBefore
+      ? written
+      : value;
 }

@@ -1,4 +1,5 @@
 import { compileWithAutoDebug } from "react-native-css/jest";
+import { Specificity } from "react-native-css/utilities";
 
 // prettier-ignore
 const tests = [
@@ -39,5 +40,12 @@ test.each(tests)("declarations for %s", (declarations, expected) => {
     throw new Error("No rule found for .my-class");
   }
 
-  expect(myClassDeclarations).toStrictEqual(expected);
+  expect(
+    myClassDeclarations.map((rule) => {
+      // These rules only have an order and a class name; the rest is the edge masks
+      const { Important, EdgeWrites } = Specificity;
+      expect(rule.s.slice(Important, EdgeWrites).some(Boolean)).toBe(false);
+      return { ...rule, s: rule.s.slice(0, Important) };
+    }),
+  ).toStrictEqual(expected);
 });

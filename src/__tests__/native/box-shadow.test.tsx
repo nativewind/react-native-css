@@ -106,8 +106,7 @@ test("single shadow - without color inherits default", () => {
     blurRadius: 6,
     spreadDistance: -1,
   });
-  // Color is inherited from platform default (PlatformColor)
-  expect(component.props.style.boxShadow[0].color).toBeDefined();
+  expect(component.props.style.boxShadow[0].color).toBe("#000000");
 });
 
 test("inset shadow - basic", () => {
@@ -171,8 +170,7 @@ test("inset shadow - without color inherits default", () => {
     blurRadius: 10,
     spreadDistance: 5,
   });
-  // Color is inherited from platform default (PlatformColor)
-  expect(component.props.style.boxShadow[0].color).toBeDefined();
+  expect(component.props.style.boxShadow[0].color).toBe("#000000");
 });
 
 test("inset shadow - blur and color without spread", () => {
@@ -526,7 +524,7 @@ describe("shadow values from runtime variables", () => {
         offsetY: 4,
         blurRadius: 6,
         spreadDistance: -1,
-        color: { semantic: ["label", "labelColor"] },
+        color: "#000000",
       },
     ]);
   });
@@ -619,7 +617,7 @@ describe("shadow values from runtime variables", () => {
         offsetY: 0,
         blurRadius: 10,
         spreadDistance: 5,
-        color: { semantic: ["label", "labelColor"] },
+        color: "#000000",
       },
     ]);
   });
@@ -766,6 +764,20 @@ describe("shadow values from runtime variables", () => {
   });
 });
 
+test("a platformColor() color reaches the shadow as the platform's object", () => {
+  registerCSS(`
+    .test {
+      box-shadow: 0 0 0 2px platformColor(label);
+    }
+  `);
+
+  render(<View testID={testID} className="test" />);
+  const component = screen.getByTestId(testID);
+
+  expect(component.props.style.boxShadow[0].color).toStrictEqual({
+    semantic: ["label"],
+  });
+});
 describe("@property defaults with shadow variables", () => {
   test("transparent defaults are filtered", () => {
     registerCSS(`
@@ -800,7 +812,7 @@ describe("@property defaults with shadow variables", () => {
     ]);
   });
 
-  test("currentcolor resolves to platform color object", () => {
+  test("currentcolor resolves to the concrete root seed", () => {
     registerCSS(`
       @property --my-shadow {
         syntax: "*";
@@ -829,8 +841,7 @@ describe("@property defaults with shadow variables", () => {
       blurRadius: 0,
       spreadDistance: 2,
     });
-    // currentcolor resolves to a platform color object, not a string
-    expect(typeof component.props.style.boxShadow[0].color).toBe("object");
+    expect(component.props.style.boxShadow[0].color).toBe("#000000");
   });
 
   test("three vars with two transparent (Tailwind ring pattern)", () => {
