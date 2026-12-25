@@ -5,6 +5,7 @@ import type {
 } from "react-native-css/compiler";
 import { registeredInheritance } from "react-native-css/native-internal";
 
+import { INLINE_RULE_SYMBOL } from "../../utilities/inline-rule";
 import type { ComponentState } from "../react/useNativeCss";
 import {
   VAR_SYMBOL,
@@ -13,7 +14,7 @@ import {
 } from "../reactivity";
 import { readAttribute } from "./attributes";
 
-export const INLINE_RULE_SYMBOL = Symbol("react-native-css.inlineRule");
+export { INLINE_RULE_SYMBOL };
 export const NO_SPECIAL_STYLE = Symbol("react-native-css.noSpecialStyle");
 
 /**

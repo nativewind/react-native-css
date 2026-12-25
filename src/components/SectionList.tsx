@@ -1,15 +1,12 @@
 import {
   createElement,
-  isValidElement,
   useMemo,
-  type ComponentType,
   type ReactElement,
   type ReactNode,
 } from "react";
 import {
   Platform,
   SectionList as RNSectionList,
-  StyleSheet,
   type SectionListProps,
   type StyleProp,
   type ViewStyle,
@@ -21,8 +18,8 @@ import {
   type StyledProps,
 } from "react-native-css";
 
+import { INLINE_RULE_SYMBOL } from "../utilities/inline-rule";
 import { copyComponentProperties } from "./copyComponentProperties";
-import { View } from "./View";
 
 const mapping: StyledConfiguration<typeof RNSectionList> = {
   className: "style",
@@ -31,80 +28,30 @@ const mapping: StyledConfiguration<typeof RNSectionList> = {
   contentContainerClassName: "contentContainerStyle",
 };
 
-type Part = ComponentType | ReactElement | null | undefined;
-
-const Slot = (_: { style?: StyleProp<ViewStyle> }) => null;
-const slotMapping = { className: "style" } as const;
-
-interface PartStyle {
-  className: string | undefined;
-  style: StyleProp<ViewStyle>;
-}
-
-/** Adds the variables a part's class sets, from inside the list so they extend the list's own */
-function PartVariables({
-  children,
-  ...props
-}: PartStyle & { children?: ReactNode }) {
-  const element = useCssElement(Slot, props, slotMapping);
-  return element.type === Slot
-    ? children
-    : createElement(
-        element.type,
-        { value: (element.props as { value: unknown }).value } as object,
-        children,
-      );
-}
-
 /**
- * Resolves the class of a header or footer. Its style goes on the View React
- * Native puts around that part, and the variables it sets go around the part
- * alone. Resolving it on the list would wrap the rows in those variables too
+ * Passes the class of a header or footer on in its style. React Native gives
+ * that style to a View inside the list, which is ours with
+ * `globalClassNamePolyfill` and resolves the class there. Resolving it on the
+ * list would pass the variables it sets to the rows, and miss the list's own
  */
-function usePart(
-  part: Part,
-  partClassName: string | undefined,
+function usePartStyle(
   style: StyleProp<ViewStyle>,
+  className: string | undefined,
   hasClassName: boolean,
-  inverted: boolean | null | undefined,
-) {
-  // Keeps the variable provider there from the start, as adding it later would remount the part
-  const className = hasClassName
-    ? `will-change-variable ${partClassName ?? ""}`
-    : undefined;
-  const element = useCssElement(
-    Slot,
-    { className, style },
-    slotMapping,
-  ) as ReactElement<{ children?: ReactNode }>;
-  const slot = (element.type === Slot ? element : element.props.children) as
-    | ReactElement<{ style?: StyleProp<ViewStyle> }>
-    | undefined;
-
-  // A transition, container or press handler needs a component of ours
-  const needsView =
-    slot?.type !== Slot ||
-    Object.keys(slot.props).some((key) => key !== "style") ||
-    // On React Native's View, a transform would replace the one that turns the part the right way up
-    (inverted &&
-      className &&
-      StyleSheet.flatten([slot.props.style]).transform !== undefined);
-
-  const isStyled = hasClassName || element.type !== Slot;
-  const content = useMemo(() => {
-    if (!part || !isStyled) return part;
-    const child = isValidElement(part) ? part : createElement(part);
-    return needsView
-      ? createElement(View, { className, style }, child)
-      : createElement(PartVariables, { className, style }, child);
-  }, [part, isStyled, needsView, className, style]);
-
-  return [content, needsView ? undefined : slot.props.style] as const;
+): StyleProp<ViewStyle> {
+  return useMemo(() => {
+    if (!hasClassName) return style;
+    // Keeps the variable provider there from the start, as adding it later would remount the part
+    const rule = {
+      [INLINE_RULE_SYMBOL]: `will-change-variable ${className ?? ""}`.trim(),
+    };
+    return [rule, style] as StyleProp<ViewStyle>;
+  }, [style, className, hasClassName]);
 }
 
-// The ScrollView inside the list resolves `className` and
-// `contentContainerClassName`. Resolving them here would let a transform undo
-// `inverted`, and a new variable reset the list
+// `className` and `contentContainerClassName` are left to the ScrollView
+// inside the list. Resolving them here would let a transform undo `inverted`,
+// and a new variable reset the list
 function useNativeSectionList(
   type: typeof RNSectionList,
   allProps: StyledProps<SectionListProps<any, any>, typeof mapping>, // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -114,26 +61,18 @@ function useNativeSectionList(
     ListFooterComponentClassName,
     ...props
   } = allProps;
-  const [ListHeaderComponent, ListHeaderComponentStyle] = usePart(
-    props.ListHeaderComponent,
-    ListHeaderComponentClassName,
-    props.ListHeaderComponentStyle,
-    "ListHeaderComponentClassName" in allProps,
-    props.inverted,
-  );
-  const [ListFooterComponent, ListFooterComponentStyle] = usePart(
-    props.ListFooterComponent,
-    ListFooterComponentClassName,
-    props.ListFooterComponentStyle,
-    "ListFooterComponentClassName" in allProps,
-    props.inverted,
-  );
   return createElement(type, {
     ...props,
-    ListHeaderComponent,
-    ListHeaderComponentStyle,
-    ListFooterComponent,
-    ListFooterComponentStyle,
+    ListHeaderComponentStyle: usePartStyle(
+      props.ListHeaderComponentStyle,
+      ListHeaderComponentClassName,
+      "ListHeaderComponentClassName" in allProps,
+    ),
+    ListFooterComponentStyle: usePartStyle(
+      props.ListFooterComponentStyle,
+      ListFooterComponentClassName,
+      "ListFooterComponentClassName" in allProps,
+    ),
   });
 }
 
