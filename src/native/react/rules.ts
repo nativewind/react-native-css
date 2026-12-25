@@ -66,7 +66,6 @@ export { generateHash, INLINE_RULE_SYMBOL, MAX_PLAN_CACHE };
 
 // Read for every rule, and an import is slower to read
 const EdgeWrites = Specificity.EdgeWrites;
-const PseudoElements = Specificity.PseudoElements;
 
 function warnVariableChange(source: unknown) {
   console.log(
@@ -367,10 +366,8 @@ export function updateRules(
       // We we need to inject React context
       if (rule.a) animated = true;
 
-      // A pseudo-element's variables are its own and never reach the element's children
-      const publishesVariables = Boolean(rule.v) && !rule.pe;
-
-      if (publishesVariables) {
+      // A pseudo-element rule provides too, so that a text color can come and go without remounting the children
+      if (rule.v || rule.pe) {
         variables ??= inheritedVariables;
       }
 
@@ -398,16 +395,13 @@ export function updateRules(
         continue;
       }
 
-      if (publishesVariables && rule.v) {
+      if (rule.v && !rule.pe) {
         if (variables === inheritedVariables) {
           variables = { ...inheritedVariables };
         }
 
-        // Children never inherit a pseudo-element's variables
-        const ownVariables = rule.s[PseudoElements] ? [] : rule.v;
-
         ruleVariables ??= new Map();
-        for (const v of ownVariables) {
+        for (const v of rule.v) {
           // Children inherit the winning rule's value, wherever its class is in the className. Between className props, the later one wins
           const setBy = ruleVariables.get(v[0]);
           if (
