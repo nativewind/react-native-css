@@ -6,16 +6,17 @@ import {
   type StyledProps,
 } from "react-native-css";
 
+import { keepProvider } from "../utilities/keep-provider";
 import { copyComponentProperties } from "./copyComponentProperties";
 
-const mapping: StyledConfiguration<typeof RNTextInput> = {
+const mapping: StyledConfiguration<typeof RNTextInput> = keepProvider({
   className: {
     target: "style",
     nativeStyleMapping: {
       textAlign: true,
     },
   },
-};
+});
 
 export const TextInput = copyComponentProperties(
   RNTextInput,
