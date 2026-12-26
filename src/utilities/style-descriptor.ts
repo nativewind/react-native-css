@@ -72,7 +72,12 @@ export function postProcessStyleFunction(value: StyleDescriptor): [
 
   let [shouldDelay, usesVariables] = postProcessStyleFunction(value[2]);
 
-  usesVariables ||= value[1] === "var" || value[1] === "rem";
+  usesVariables ||=
+    value[1] === "var" ||
+    value[1] === "rem" ||
+    // These read @keyframes, which can use variables too, and can come later or from another stylesheet
+    value[1] === "animation" ||
+    value[1] === "animationName";
   shouldDelay ||= value[3] === 1 || usesVariables;
 
   if (shouldDelay) {
@@ -83,7 +88,7 @@ export function postProcessStyleFunction(value: StyleDescriptor): [
 }
 
 /**
- * Where `::selection { background-color }` is written until calculateProps gives it to selectionColor, over whatever
- * `::selection { color }` set
+ * The variable that holds `::selection { background-color }`, as written, until calculateProps knows the ::selection's
+ * own color. That is what currentcolor means in it, even through other variables
  */
 export const SELECTION_BACKGROUND = "__rn-css-selection-background";

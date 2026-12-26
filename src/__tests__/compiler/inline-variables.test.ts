@@ -132,10 +132,10 @@ describe("a variable is folded only where its value is provable", () => {
 
   test("a keyframe's declaration is a second definition", () => {
     const sheet = compile(
-      `.a { --x: 10px; width: var(--x); animation: grow 1s; } @keyframes grow { to { --x: 20px; } }`,
+      `.a { --x: 10px; width: var(--x); } .moving { animation: grow 1s; } @keyframes grow { to { --x: 20px; } }`,
     ).stylesheet();
 
-    // While the animation runs, `.a`'s `--x` is the keyframe's
+    // While .moving's animation runs on it, `.a`'s `--x` is the keyframe's
     expect(foldedValue(sheet, "a", "width")).toBeUndefined();
     expect(readsAtRuntime(sheet, "a")).toBe(true);
   });

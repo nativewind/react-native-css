@@ -435,6 +435,26 @@ describe.each(stylesheetRoutes)("::selection, %s", (_route, register) => {
           "#111",
         ],
         [
+          "an unset background",
+          `.a::selection { color: #111111; background-color: unset }`,
+          "#111",
+        ],
+        [
+          "an unset background over an earlier one",
+          `.a::selection { color: #111111; background-color: #222222 } .a::selection { background-color: unset }`,
+          "#111",
+        ],
+        [
+          "an !important unset background over an earlier one",
+          `.a::selection { color: #111111; background-color: #222222 } .a::selection { background-color: unset !important }`,
+          "#111",
+        ],
+        [
+          "a variable holding unset",
+          `.a::selection { --x: unset; color: #111111; background-color: var(--x) } .b::selection { --x: #222222 }`,
+          "#111",
+        ],
+        [
           "transparent",
           `.a::selection { color: #111111; background-color: transparent }`,
           "#0000",
@@ -464,15 +484,66 @@ describe.each(stylesheetRoutes)("::selection, %s", (_route, register) => {
           `.a { color: #0000ff } .a::selection { color: color-mix(in srgb, currentcolor 50%, transparent); background-color: currentcolor }`,
           "rgba(0, 0, 255, 0.5)",
         ],
+        // The unused .b rules keep the compiler from inlining the variable
+        [
+          "currentcolor in the ::selection's own variable",
+          `.a { color: #444444 } .a::selection { color: #111111; --x: currentcolor; background-color: var(--x) } .b::selection { --x: #222222 }`,
+          "#111",
+        ],
+        [
+          "currentcolor in a variable through another",
+          `.a { color: #444444 } .a::selection { color: #111111; --x: currentcolor; --y: var(--x); background-color: var(--y) } .b::selection { --x: #222222; --y: #222222 }`,
+          "#111",
+        ],
+        [
+          "currentcolor in the element's variable, which the element reads too",
+          `.a { color: #444444; --x: currentcolor; border-color: var(--x) } .a::selection { color: #111111; background-color: var(--x) } .b { --x: #222222 }`,
+          "#111",
+        ],
+        [
+          "currentcolor in a :root variable",
+          `:root { --x: currentcolor } .a { color: #444444 } .a::selection { color: #111111; background-color: var(--x) } .b { --x: #222222 }`,
+          "#111",
+        ],
+        [
+          "currentcolor in a variable, without a color of its own",
+          `.a { color: #444444 } .a::selection { --x: currentcolor; background-color: var(--x) } .b::selection { --x: #222222 }`,
+          "#444",
+        ],
+        [
+          "a variable both of its colors read",
+          `.a { color: #444444 } .a::selection { --x: currentcolor; color: var(--x); background-color: var(--undefined) } .b::selection { --x: #222222 }`,
+          "#444",
+        ],
+        [
+          "currentcolor beside an !important color",
+          `.a::selection { color: #111111 !important } .a::selection { color: #222222; background-color: currentcolor }`,
+          "#111",
+        ],
+        [
+          "currentcolor when its own !important color is undefined",
+          `.a { color: #444444 } .a::selection { color: #111111; background-color: currentcolor } .a::selection { color: var(--undefined) !important }`,
+          "#444",
+        ],
+        [
+          "currentcolor when its own !important color is unset",
+          `.a { color: #444444 } .a::selection { color: #111111; background-color: currentcolor } .a::selection { color: unset !important }`,
+          "#444",
+        ],
+        [
+          "currentcolor when its own color is undefined",
+          `.a { color: #444444 } .a::selection { color: var(--undefined); background-color: currentcolor }`,
+          "#444",
+        ],
       ])("%s", (_name, css, expected) => {
         for (const props of selectionColors(css)) {
-          expect(props).toMatchObject({ selectionColor: expected, style: {} });
-          expect(Object.keys(props).sort()).toStrictEqual([
-            "children",
-            "selectionColor",
-            "style",
-            "testID",
-          ]);
+          const { style, testID: _testID, children, ...rest } = props;
+          expect(rest).toStrictEqual({ selectionColor: expected });
+          expect(children).toBeUndefined();
+          // !important styles come as a list
+          expect([style].flat()).not.toContainEqual(
+            expect.objectContaining({ backgroundColor: expect.anything() }),
+          );
         }
       });
 
@@ -484,6 +555,19 @@ describe.each(stylesheetRoutes)("::selection, %s", (_route, register) => {
         )) {
           expect(props.selectionColor).toBe("#222");
         }
+      });
+
+      test("an !important background wins over an explicit selectionColor prop", () => {
+        register(
+          `.a::selection { background-color: #222222 !important }`,
+          options,
+        );
+
+        render(
+          <TextInput testID={testID} className="a" selectionColor="red" />,
+        );
+
+        expect(screen.getByTestId(testID).props.selectionColor).toBe("#222");
       });
 
       test("an explicit selectionColor prop wins, as it does over color", () => {
@@ -510,6 +594,75 @@ describe.each(stylesheetRoutes)("::selection, %s", (_route, register) => {
       });
     },
   );
+});
+
+test("a ::selection background's currentcolor follows its color in either scheme", () => {
+  registerCSS(`
+    :root { color-scheme: light dark }
+    .a::selection { color: light-dark(#111111, #222222); background-color: currentcolor }
+  `);
+
+  render(<TextInput testID={testID} className="a" />);
+  expect(screen.getByTestId(testID).props.selectionColor).toBe("#111");
+
+  act(() => {
+    colorScheme.set("dark");
+  });
+  expect(screen.getByTestId(testID).props.selectionColor).toBe("#222");
+});
+
+test.each([
+  "background-color: light-dark(#111111, #222222); border-color: light-dark(#333333, #444444)",
+  "background-color: light-dark(var(--x), #222222); color: light-dark(#333333, #444444)",
+])("a light-dark() ::selection background beside another: %s", (body) => {
+  registerCSS(`
+    :root { color-scheme: light dark }
+    .a { --x: #111111 }
+    .b { --x: #555555 }
+    .a::selection { ${body} }
+  `);
+
+  render(<TextInput testID={testID} className="a" />);
+  expect(screen.getByTestId(testID).props.selectionColor).toBe("#111");
+
+  act(() => {
+    colorScheme.set("dark");
+  });
+  expect(screen.getByTestId(testID).props.selectionColor).toBe("#222");
+});
+
+test("a ::selection background's currentcolor in an ancestor's variable is the ::selection's color", () => {
+  registerCSS(`
+    .parent { color: #999999; --x: currentcolor }
+    .other { --x: #222222 }
+    .a { color: #444444 }
+    .a::selection { color: #111111; background-color: var(--x) }
+  `);
+
+  render(
+    <View className="parent">
+      <TextInput testID={testID} className="a" />
+    </View>,
+  );
+
+  expect(screen.getByTestId(testID).props.selectionColor).toBe("#111");
+});
+
+test("a ::selection background's currentcolor follows an inherited color", () => {
+  registerCSS(
+    `.one { color: #111111 } .two { color: #222222 } .a::selection { background-color: currentcolor }`,
+  );
+  const tree = (className: string) => (
+    <View className={className}>
+      <TextInput testID={testID} className="a" />
+    </View>
+  );
+
+  render(tree("one"));
+  expect(screen.getByTestId(testID).props.selectionColor).toBe("#111");
+
+  screen.rerender(tree("two"));
+  expect(screen.getByTestId(testID).props.selectionColor).toBe("#222");
 });
 
 test("a ::selection background's currentcolor stays off the element and its children", () => {

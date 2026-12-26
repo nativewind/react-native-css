@@ -350,6 +350,12 @@ export function updateRules(
 
       if (rule.p) {
         checkedInteractions = true;
+        // will-change-pressable sets nothing. Add its handlers without observing them, so a hover: or active: added later knows the current state
+        if (rule.p.a && !rule.d && !rule.v && !rule.c) {
+          hoverFamily(weakKey);
+          activeFamily(weakKey);
+          continue;
+        }
       }
 
       if (

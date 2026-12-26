@@ -61,10 +61,42 @@ test("test compiler", () => {
                 animationTimingFunction: "ease",
               },
             ],
+            dv: 1,
             s: [1, 1],
           },
         ],
       ],
     ],
   });
+});
+
+// The runtime only gives an element its inherited variables if a rule is marked as reading some
+test.each([
+  ["animation: grow 1s", 1],
+  ["animation-name: grow", 1],
+  ["animation-name: none, grow", 1],
+  ["animation: none", undefined],
+  ["animation-name: none", undefined],
+  ["animation: 1s", undefined],
+  ["animation-duration: 1s", undefined],
+  ["transition: opacity 1s", undefined],
+])(
+  "only a rule with keyframes is marked as reading variables: %s",
+  (css, dv) => {
+    const rule = compile(`.a { ${css}; }`).stylesheet().s?.[0]?.[1][0];
+
+    expect(rule?.d).toBeDefined();
+    expect(rule?.dv).toBe(dv);
+  },
+);
+
+test("a shorthand left to the runtime is marked as reading variables", () => {
+  // lightningcss can't parse linear()
+  const rule = compile(`.a { animation: grow 1s linear(0, 1); }`).stylesheet()
+    .s?.[0]?.[1][0];
+
+  expect(rule?.d).toStrictEqual([
+    [[{}, "animation", expect.arrayContaining(["grow"])], "animation", 1],
+  ]);
+  expect(rule?.dv).toBe(1);
 });
