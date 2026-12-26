@@ -64,9 +64,10 @@ export function scopeRuleToPseudoElement(
   const declarations: StyleDeclaration[] = [];
   const dropped: string[] = [];
 
-  // The compiler mirrors color and font-size into variables of its own, which would be the element's
+  // The compiler mirrors color and font-size into variables of its own, which would be the element's. In the extra rule
+  // light-dark() adds, that also drops the light background, which would otherwise win over the dark one
   const variables = (rule.v ?? []).filter(
-    ([name]) => !name.startsWith("__rn-css-") || name === SELECTION_BACKGROUND,
+    ([name]) => !name.startsWith("__rn-css-"),
   );
 
   for (const declaration of rule.d ?? []) {

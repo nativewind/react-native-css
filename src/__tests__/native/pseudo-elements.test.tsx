@@ -573,6 +573,26 @@ test("a ::selection background's currentcolor follows its color in either scheme
   expect(screen.getByTestId(testID).props.selectionColor).toBe("#222");
 });
 
+test.each([
+  "background-color: light-dark(#111111, #222222); border-color: light-dark(#333333, #444444)",
+  "background-color: light-dark(var(--x), #222222); color: light-dark(#333333, #444444)",
+])("a light-dark() ::selection background beside another: %s", (body) => {
+  registerCSS(`
+    :root { color-scheme: light dark }
+    .a { --x: #111111 }
+    .b { --x: #555555 }
+    .a::selection { ${body} }
+  `);
+
+  render(<TextInput testID={testID} className="a" />);
+  expect(screen.getByTestId(testID).props.selectionColor).toBe("#111");
+
+  act(() => {
+    colorScheme.set("dark");
+  });
+  expect(screen.getByTestId(testID).props.selectionColor).toBe("#222");
+});
+
 test("a ::selection background's currentcolor follows an inherited color", () => {
   registerCSS(
     `.one { color: #111111 } .two { color: #222222 } .a::selection { background-color: currentcolor }`,
