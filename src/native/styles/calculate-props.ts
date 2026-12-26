@@ -284,7 +284,9 @@ function assignVariables(
         for (const { pe, variables } of scopes) {
           if (pe) continue;
           for (const name in variables) {
-            if (name in rule) variables[name] = (rule as InlineVariable)[name]!;
+            if (Object.hasOwn(rule, name)) {
+              variables[name] = (rule as InlineVariable)[name]!;
+            }
           }
         }
       }

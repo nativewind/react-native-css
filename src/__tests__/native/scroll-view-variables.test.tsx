@@ -328,7 +328,7 @@ test("two targets inside style don't see each other's variables", () => {
 
 test("an animation shorthand reads its own target's variables", () => {
   registerCSS(`
-    .one { --time: 1s }
+    .one.one { --time: 1s }
     .two { --time: 2s }
     .fade { animation: fade var(--time) }
     @keyframes fade { to { opacity: 1 } }
@@ -343,6 +343,24 @@ test("an animation shorthand reads its own target's variables", () => {
   );
   expect(props).toHaveProperty("jestInlineStyle.animationDuration", 1000);
   expect(props).toHaveProperty("contentContainerStyle.animationDuration", 2000);
+});
+
+test("vars() doesn't override a variable named after an object method", () => {
+  registerCSS(`
+    .one { --toString: 1px }
+    .two { --toString: 2px; width: var(--toString) }
+  `);
+
+  render(
+    <ScrollView
+      style={vars({ "--size": "3px" })}
+      contentContainerClassName="two"
+    />,
+  );
+
+  expect(
+    screen.UNSAFE_getByType(RNScrollView as ComponentType<object>).props,
+  ).toHaveProperty("contentContainerStyle", { width: 2 });
 });
 
 // These set a prop of the component itself, so every target's rules compete for it
@@ -377,4 +395,18 @@ test("a ::selection background wins over a color from another target", () => {
   expect(
     screen.UNSAFE_getByType(RNScrollView as ComponentType<object>).props,
   ).toHaveProperty("selectionColor", "#f00");
+});
+
+test("a target's ::selection doesn't read another's ::selection variables", () => {
+  registerCSS(`
+    .one::selection { --highlight: red }
+    .two::selection { --highlight: blue }
+    .read::selection { color: var(--highlight, green) }
+  `);
+
+  render(<ScrollView className="one" contentContainerClassName="read" />);
+
+  expect(
+    screen.UNSAFE_getByType(RNScrollView as ComponentType<object>).props,
+  ).toHaveProperty("selectionColor", "green");
 });
