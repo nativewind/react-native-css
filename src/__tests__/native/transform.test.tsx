@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react-native";
+import { render, screen } from "@testing-library/react-native";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 
@@ -166,39 +166,54 @@ function renderStyle(css: string): unknown {
 // A second definition keeps each variable from being inlined, so it resolves at runtime
 const decoy = `.decoy { --sx: 9; --sy: 9; --t: 9px; --offset: 1px; --s: 1; --x: 9px; --y: 9px; --r: 9deg; }`;
 
-test.each([
-  ["translateX", "5px", 5],
-  ["translateY", "50%", "50%"],
-  ["scaleX", "2", 2],
-  ["rotateX", "5deg", "5deg"],
-  ["skewY", "5deg", "5deg"],
-])("%s() takes a var() whose fallback is a var()", (name, declared, value) => {
-  // .other stops the compiler inlining --a
-  registerCSS(`
-    .my-class { --a: ${declared}; transform: ${name}(var(--none, var(--a))); }
-    .other { --a: 0; }
-  `);
+describe("a var() fallback that is a function gives what it would on its own", () => {
+  // --none and --missing are never set. .other stops the compiler inlining the rest
+  const variables = `
+    .my-class { font-size: 10px; --a: 5px; --s: 2; --d: 5deg; --t: translateX(5px); }
+    .other { --a: 0px; --s: 0; --d: 0deg; --t: none; }
+  `;
 
-  const component = render(
-    <View testID={testID} className="my-class" />,
-  ).getByTestId(testID);
+  test.each([
+    ["translateX(var(--none, var(--a)))", [{ translateX: 5 }]],
+    ["translateY(var(--none, 1em))", [{ translateY: 10 }]],
+    ["translateX(var(--none, calc(1px + var(--a))))", [{ translateX: 6 }]],
+    [
+      "translateX(getPixelSizeForLayoutSize(var(--none, var(--a))))",
+      [{ translateX: 10 }],
+    ],
+    ["scaleX(var(--none, var(--s)))", [{ scaleX: 2 }]],
+    ["rotateX(var(--none, var(--d)))", [{ rotateX: "5deg" }]],
+    ["skewY(var(--none, var(--d)))", [{ skewY: "5deg" }]],
+    ["var(--none, translateX(5px))", [{ translateX: 5 }]],
+    ["var(--none, var(--t))", [{ translateX: 5 }]],
+    // css-variables-1 §3: one var() without a value invalidates the whole declaration
+    ["translateX(var(--none, var(--missing))) rotate(5deg)", []],
+    ["translate(var(--none, var(--missing)), 10px)", []],
+    ["scale(2, var(--none, var(--missing)))", []],
+    ["var(--none, var(--missing))", []],
+  ])("transform: %s", (value, transform) => {
+    registerCSS(`${variables} .my-class { transform: ${value}; }`);
+    render(<View testID={testID} className="my-class" />);
 
-  expect(component.props.style).toStrictEqual({
-    transform: [{ [name]: value }],
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({
+      fontSize: 10,
+      transform,
+    });
   });
-});
 
-test("a transform is none when neither a variable nor its fallback is set", () => {
-  registerCSS(
-    `.my-class { transform: translateX(var(--none, var(--missing))) rotate(5deg); }`,
-  );
+  test.each([
+    ["blur(roundToNearestPixel(var(--none, var(--a))))", [{ blur: 5 }]],
+    ["var(--none, blur(5px))", [{ blur: 5 }]],
+    ["var(--none, var(--missing))", []],
+  ])("filter: %s", (value, filter) => {
+    registerCSS(`${variables} .my-class { filter: ${value}; }`);
+    render(<View testID={testID} className="my-class" />);
 
-  const component = render(
-    <View testID={testID} className="my-class" />,
-  ).getByTestId(testID);
-
-  // css-variables-1 §3: one invalid var() invalidates the whole declaration. React Native throws on { translateX: [] }
-  expect(component.props.style).toStrictEqual({ transform: [] });
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({
+      fontSize: 10,
+      filter,
+    });
+  });
 });
 
 // React Native requires exactly one property per transform object, and its validator throws otherwise

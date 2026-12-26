@@ -1117,7 +1117,15 @@ export function parseUnparsedDeclaration(
   builder.descriptorProperties = [property];
 
   if (unparsedRuntimeParsing.has(property)) {
-    const args = parseUnparsed(declaration.value.value, builder, property);
+    let args = parseUnparsed(declaration.value.value, builder, property);
+
+    // A lone function is still a list, so that one without a value gives an empty list, which replaces an earlier rule's
+    if (
+      (property === "filter" || property === "transform") &&
+      isStyleFunction(args)
+    ) {
+      args = [args];
+    }
 
     if (property === "text-shadow" && args === "none") {
       // lightningcss leaves `none` unparsed, and resolved at runtime it would land after a later rule's text shadow
@@ -1425,11 +1433,6 @@ export function parseUnparsed(
     }
     if (Array.isArray(args) && args.length === 1) {
       return args[0];
-    } else if (
-      (property === "filter" || property === "transform") &&
-      isStyleFunction(args)
-    ) {
-      return [args];
     } else {
       return args;
     }
