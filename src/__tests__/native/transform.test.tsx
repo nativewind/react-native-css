@@ -166,7 +166,6 @@ function renderStyle(css: string): unknown {
 // A second definition keeps each variable from being inlined, so it resolves at runtime
 const decoy = `.decoy { --sx: 9; --sy: 9; --t: 9px; --offset: 1px; --s: 1; --x: 9px; --y: 9px; --r: 9deg; }`;
 
-// React Native requires exactly one property per transform object, and its validator throws otherwise
 test.each([
   ["translateX", "5px", 5],
   ["translateY", "50%", "50%"],
@@ -189,6 +188,20 @@ test.each([
   });
 });
 
+test("a transform is none when neither a variable nor its fallback is set", () => {
+  registerCSS(
+    `.my-class { transform: translateX(var(--none, var(--missing))) rotate(5deg); }`,
+  );
+
+  const component = render(
+    <View testID={testID} className="my-class" />,
+  ).getByTestId(testID);
+
+  // css-variables-1 §3: one invalid var() invalidates the whole declaration. React Native throws on { translateX: [] }
+  expect(component.props.style).toStrictEqual({ transform: [] });
+});
+
+// React Native requires exactly one property per transform object, and its validator throws otherwise
 describe("one property per entry", () => {
   // Chromium 153, Firefox 155 and WebKit 26.6 scale each axis by its own operand
   test.each([

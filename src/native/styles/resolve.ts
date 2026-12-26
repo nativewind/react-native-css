@@ -334,8 +334,8 @@ export function resolveValue(
       } else if (transformKeys.has(name)) {
         // translate, rotate, scale, etc.
         let resolved = simpleResolve(value[2], castToArray);
-        // In a transform, a var() fallback that is itself a function compiles to a list of one, which stands for that value
-        if (Array.isArray(resolved) && resolved.length === 1) {
+        // In a transform, a var() fallback that is itself a function compiles to a list of one, which stands for that value. It is empty when that value resolves to nothing
+        if (Array.isArray(resolved) && resolved.length <= 1) {
           resolved = resolved[0];
         }
         // CSS scale percentages describe a factor, unlike translation percentages.
