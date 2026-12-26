@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react-native";
+import { render, screen } from "@testing-library/react-native";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 
@@ -165,6 +165,76 @@ function renderStyle(css: string): unknown {
 
 // A second definition keeps each variable from being inlined, so it resolves at runtime
 const decoy = `.decoy { --sx: 9; --sy: 9; --t: 9px; --offset: 1px; --s: 1; --x: 9px; --y: 9px; --r: 9deg; }`;
+
+describe("a var() fallback that is a function gives what it would on its own", () => {
+  // --none and --missing are never set. .other stops the compiler inlining the rest
+  const variables = `
+    .my-class { font-size: 10px; --a: 5px; --s: 2; --d: 5deg; --t: translateX(5px); }
+    .other { --a: 0px; --s: 0; --d: 0deg; --t: none; }
+  `;
+
+  test.each([
+    ["translateX(var(--none, var(--a)))", [{ translateX: 5 }]],
+    ["translateY(var(--none, 1em))", [{ translateY: 10 }]],
+    ["translateX(var(--none, calc(1px + var(--a))))", [{ translateX: 6 }]],
+    [
+      "translateX(getPixelSizeForLayoutSize(var(--none, var(--a))))",
+      [{ translateX: 10 }],
+    ],
+    ["scaleX(var(--none, var(--s)))", [{ scaleX: 2 }]],
+    ["rotateX(var(--none, var(--d)))", [{ rotateX: "5deg" }]],
+    ["skewY(var(--none, var(--d)))", [{ skewY: "5deg" }]],
+    ["var(--none, translateX(5px))", [{ translateX: 5 }]],
+    ["var(--none, var(--t))", [{ translateX: 5 }]],
+    // css-variables-1 §3: one var() without a value invalidates the whole declaration
+    ["translateX(var(--none, var(--missing))) rotate(5deg)", []],
+    ["translate(var(--none, var(--missing)), 10px)", []],
+    ["scale(2, var(--none, var(--missing)))", []],
+    ["var(--none, var(--missing))", []],
+  ])("transform: %s", (value, transform) => {
+    registerCSS(`${variables} .my-class { transform: ${value}; }`);
+    render(<View testID={testID} className="my-class" />);
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({
+      fontSize: 10,
+      transform,
+    });
+  });
+
+  test.each([
+    ["blur(roundToNearestPixel(var(--none, var(--a))))", [{ blur: 5 }]],
+    ["var(--none, blur(5px))", [{ blur: 5 }]],
+    ["var(--none, var(--missing))", []],
+  ])("filter: %s", (value, filter) => {
+    registerCSS(`${variables} .my-class { filter: ${value}; }`);
+    render(<View testID={testID} className="my-class" />);
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({
+      fontSize: 10,
+      filter,
+    });
+  });
+});
+
+// React Native throws on a list or a boolean where it takes one value
+test.each([
+  "translateX(5px var(--missing))",
+  "translateY(var(--list))",
+  "translateX(var(--missing, 5px, 6px))",
+  "translateX(var(--flag))",
+  "scaleX(2 var(--missing))",
+  "rotateX(5deg var(--missing))",
+])("a transform function takes one value: %s", (value) => {
+  registerCSS(`
+    .my-class { --list: 1px 2px; --flag: true; transform: ${value}; }
+    .other { --list: 0; --flag: 0; }
+  `);
+  render(<View testID={testID} className="my-class" />);
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    transform: [],
+  });
+});
 
 // React Native requires exactly one property per transform object, and its validator throws otherwise
 describe("one property per entry", () => {
