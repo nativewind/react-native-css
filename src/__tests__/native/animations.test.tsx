@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import { StyleSheet } from "react-native";
 
-import { render, screen } from "@testing-library/react-native";
+import { act, render, screen } from "@testing-library/react-native";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 
@@ -736,42 +736,53 @@ describe("animation shorthand via CSS variables (#525, #530)", () => {
 });
 
 test.each([
-  ["var()", "var(--w)", "--w: 7px", "--w: 9px", 7, 9],
-  ["var() with a fallback", "var(--w, 3px)", "--w: 7px", "--w: 9px", 7, 9],
-  ["em", "2em", "font-size: 20px", "font-size: 30px", 40, 60],
+  ["var()", "width", "var(--w)", "--w: 7px", "--w: 9px", 7, 9],
+  ["a fallback", "width", "var(--w, 3px)", "--w: 7px", "--w: 9px", 7, 9],
+  ["em", "width", "2em", "font-size: 20px", "font-size: 30px", 40, 60],
+  [
+    "currentcolor",
+    "color",
+    "currentcolor",
+    "color: red",
+    "color: blue",
+    "#f00",
+    "#00f",
+  ],
 ])(
   "keyframes read what the parent provides: %s",
-  (_label, value, first, second, before, after) => {
+  (_label, property, value, first, second, before, after) => {
     registerCSS(
       `.first { ${first}; } .second { ${second}; }
       .motion { animation: grow 1s; }
-      @keyframes grow { from { width: ${value}; } to { width: 4px; } }`,
+      @keyframes grow { from { ${property}: ${value}; } to { opacity: 0.5; } }`,
     );
     const child = <View testID={testID} className="motion" />;
     const { rerender } = render(<View className="first">{child}</View>);
-    expect(style()?.animationName).toMatchObject([{ from: { width: before } }]);
+    expect(style()?.animationName).toMatchObject([
+      { from: { [property]: before } },
+    ]);
 
     rerender(<View className="second">{child}</View>);
-    expect(style()?.animationName).toMatchObject([{ from: { width: after } }]);
+    expect(style()?.animationName).toMatchObject([
+      { from: { [property]: after } },
+    ]);
   },
 );
 
-test.each([
-  ["animation-name", "animation-name: grow"],
-  ["a shorthand parsed at runtime", "animation: grow 1s linear(0, 1)"],
-])("keyframes read the parent's variable: %s", (_label, declaration) => {
-  registerCSS(
-    `.first { --w: 7px; } .second { --w: 9px; }
-    .motion { ${declaration}; }
-    @keyframes grow { from { width: var(--w); } to { width: 4px; } }`,
-  );
+test("keyframes from a later stylesheet read the parent's variables", () => {
+  // Declared twice, as the compiler drops a variable with one value that its own stylesheet doesn't read
+  registerCSS(`
+    .first { --w: 7px; } .second { --w: 9px; }
+    .motion { animation: grow 1s; }
+  `);
   render(
     <View className="first">
       <View testID={testID} className="motion" />
     </View>,
   );
-  // The runtime parser gives one name without a list
-  expect([style()?.animationName].flat()).toMatchObject([
-    { from: { width: 7 } },
-  ]);
+
+  act(() => {
+    registerCSS(`@keyframes grow { from { width: var(--w); } }`);
+  });
+  expect(style()?.animationName).toMatchObject([{ from: { width: 7 } }]);
 });

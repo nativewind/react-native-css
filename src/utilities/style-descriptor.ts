@@ -72,7 +72,12 @@ export function postProcessStyleFunction(value: StyleDescriptor): [
 
   let [shouldDelay, usesVariables] = postProcessStyleFunction(value[2]);
 
-  usesVariables ||= value[1] === "var" || value[1] === "rem";
+  usesVariables ||=
+    value[1] === "var" ||
+    value[1] === "rem" ||
+    // These read @keyframes, which can use variables too, and can come later or from another stylesheet
+    value[1] === "animation" ||
+    value[1] === "animationName";
   shouldDelay ||= value[3] === 1 || usesVariables;
 
   if (shouldDelay) {
