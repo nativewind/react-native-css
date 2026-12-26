@@ -506,6 +506,11 @@ describe.each(stylesheetRoutes)("::selection, %s", (_route, register) => {
           "#444",
         ],
         [
+          "currentcolor beside an !important color",
+          `.a::selection { color: #111111 !important } .a::selection { color: #222222; background-color: currentcolor }`,
+          "#111",
+        ],
+        [
           "currentcolor when its own color is undefined",
           `.a { color: #444444 } .a::selection { color: var(--undefined); background-color: currentcolor }`,
           "#444",
