@@ -209,3 +209,88 @@ test("a component with a single className prop keeps its children too", () => {
   expect(mounted).toHaveBeenCalledTimes(1);
   expect(log).not.toHaveBeenCalled();
 });
+
+// `contentContainerStyle` is a view inside the one `style` sets, so it inherits variables and doesn't hand them up
+test.each([
+  ["only the content container sets it", "read", "two", 9, 2],
+  ["the content container inherits it", "one", "read", 1, 1],
+  ["each sets its own", "one read", "two read", 1, 2],
+])("a variable where %s", (_, className, contentClassName, outer, inner) => {
+  registerCSS(`
+    .one { --size: 1px }
+    .two { --size: 2px }
+    .read { width: var(--size, 9px) }
+  `);
+
+  render(
+    <ScrollView
+      testID="list"
+      className={className}
+      contentContainerClassName={contentClassName}
+    >
+      <View testID="child" className="read" />
+    </ScrollView>,
+  );
+
+  const list = screen.UNSAFE_getByType(RNScrollView as ComponentType<object>)
+    .props as { style?: object; contentContainerStyle?: object };
+
+  // With no class of its own that reads it, a style has no width
+  expect(list.style).toStrictEqual(
+    className === "one" ? undefined : { width: outer },
+  );
+  expect(list.contentContainerStyle).toStrictEqual(
+    contentClassName === "two" ? undefined : { width: inner },
+  );
+  // Children are inside both, so the content container's value reaches them
+  expect(screen.getByTestId("child")).toHaveStyle({
+    width: contentClassName === "read" ? 1 : 2,
+  });
+});
+
+test("the content container's font size, colour and transform variables stay in it", () => {
+  registerCSS(`
+    .outer { letter-spacing: .1em; border-color: currentcolor }
+    .inner { font-size: 20px; color: red; --size: 2px; letter-spacing: .1em; border-color: currentcolor; translate: var(--size) }
+    .outer-move { translate: var(--size, 9px) }
+  `);
+
+  render(
+    <ScrollView
+      className="outer outer-move"
+      contentContainerClassName="inner"
+    />,
+  );
+
+  const list = screen.UNSAFE_getByType(RNScrollView as ComponentType<object>)
+    .props as { style: object; contentContainerStyle: object };
+
+  expect(list.style).toMatchObject({
+    letterSpacing: 1.4,
+    transform: [{ translateX: 9 }, { translateY: 0 }],
+  });
+  expect(list.style).not.toHaveProperty("borderColor", "#f00");
+  expect(list.contentContainerStyle).toMatchObject({
+    letterSpacing: 2,
+    borderColor: "#f00",
+    transform: [{ translateX: 2 }, { translateY: 0 }],
+  });
+});
+
+test("vars() still wins over the content container's classes", () => {
+  registerCSS(`
+    .one { --size: 1px }
+    .two { --size: 2px; width: var(--size) }
+  `);
+
+  render(
+    <ScrollView
+      contentContainerClassName="two"
+      contentContainerStyle={vars({ "--size": "3px" })}
+    />,
+  );
+
+  const list = screen.UNSAFE_getByType(RNScrollView as ComponentType<object>)
+    .props as { contentContainerStyle: object };
+  expect(list.contentContainerStyle).toStrictEqual({ width: 3 });
+});
