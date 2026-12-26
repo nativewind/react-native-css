@@ -1,9 +1,14 @@
 /* eslint-disable  */
-import { useContext, useEffect, useState, type ComponentType } from "react";
+import {
+  useContext,
+  useLayoutEffect,
+  useState,
+  type ComponentType,
+} from "react";
 import { Appearance, type ViewStyle } from "react-native";
 
 import { VariableContext } from "react-native-css/native-internal";
-import { commaListItems, isDeepEqual } from "react-native-css/utilities";
+import { commaListItems } from "react-native-css/utilities";
 
 import type {
   ColorScheme,
@@ -19,11 +24,11 @@ import { usePassthrough } from "./react/usePassthrough";
 import {
   cleanupEffect,
   colorScheme as colorSchemeObs,
+  observeReads,
+  recordRead,
   toVariableRecord,
   VAR_SYMBOL,
   type Effect,
-  type Getter,
-  type Observable,
 } from "./reactivity";
 import { resolveValue } from "./styles/resolve";
 
@@ -103,33 +108,26 @@ export function useNativeVariable(name: string): any {
 
   const inheritedVariables = useContext(VariableContext);
   const [, forceUpdate] = useState(0);
-  const [effect] = useState(() => {
-    const effect = {
-      observers: new Set<Observable<any, any>>(),
-      run: () => forceUpdate((state) => state + 1),
-    } satisfies Effect;
-
-    const get: Getter = (observable) => observable.get(effect);
-
-    return Object.assign(effect, { get });
-  });
+  const [effect] = useState<Effect>(() => ({
+    run: () => forceUpdate((state) => state + 1),
+  }));
 
   // Render only reads. A render React discards never runs the cleanup below,
   // so a subscription made here would keep this component's state alive.
+  const reads: unknown[] = [];
   const value = commaListItems(
-    resolveValue([{}, "var", [name]], (observable) => observable.get(), {
-      inheritedVariables,
-    }),
+    resolveValue(
+      [{}, "var", [name]],
+      (observable) => recordRead(reads, observable),
+      { inheritedVariables },
+    ),
   );
 
-  useEffect(() => {
-    const subscribed = commaListItems(
-      resolveValue([{}, "var", [name]], effect.get, { inheritedVariables }),
-    );
-    // The variable changed between render and commit.
-    if (!isDeepEqual(subscribed, value)) forceUpdate((state) => state + 1);
+  // Runs on every commit, as a render can read other variables for an equal value
+  useLayoutEffect(() => {
+    if (observeReads(effect, reads) === "moved") effect.run();
     return () => cleanupEffect(effect);
-  }, [effect, name, inheritedVariables, value]);
+  });
 
   return value;
 }
