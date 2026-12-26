@@ -773,16 +773,18 @@ test("keyframes from a later stylesheet read the parent's variables", () => {
   // Declared twice, as the compiler drops a variable with one value that its own stylesheet doesn't read
   registerCSS(`
     .first { --w: 7px; } .second { --w: 9px; }
-    .motion { animation: grow 1s; }
+    .motion { animation: later 1s; }
   `);
-  render(
-    <View className="first">
-      <View testID={testID} className="motion" />
-    </View>,
-  );
+  const child = <View testID={testID} className="motion" />;
+  const { rerender } = render(<View className="first">{child}</View>);
+  // Keyframes stay registered between tests, so no other test can use this name
+  expect(style()?.animationName).toEqual([{}]);
 
   act(() => {
-    registerCSS(`@keyframes grow { from { width: var(--w); } }`);
+    registerCSS(`@keyframes later { from { width: var(--w); } }`);
   });
   expect(style()?.animationName).toMatchObject([{ from: { width: 7 } }]);
+
+  rerender(<View className="second">{child}</View>);
+  expect(style()?.animationName).toMatchObject([{ from: { width: 9 } }]);
 });
