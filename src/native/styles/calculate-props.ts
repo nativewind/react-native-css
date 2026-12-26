@@ -31,10 +31,11 @@ import { resolveValue, type ResolveValueOptions } from "./resolve";
 type Rules = readonly (StyleRule | InlineVariable | VariableContextValue)[];
 type Target = string | readonly string[];
 
-/** The variables of a target other than `style` */
-interface TargetScope {
-  readonly target: Target;
-  variables: InlineVariable;
+interface CalculatedProps {
+  normal: Record<string, any> | undefined;
+  guards: RenderGuard[];
+  important: Record<string, any> | undefined;
+  normalStyleOnly: boolean;
 }
 
 // What the rules set as the direction of a style target
@@ -95,13 +96,15 @@ export function calculateProps(
   guards: RenderGuard[] = [],
   inheritedVariables?: VariableContextValue,
   inlineVariables?: InlineVariable,
-) {
+  // Set while one target is worked out on its own, with what to add its props to
+  outer?: Pick<CalculatedProps, "normal" | "important">,
+): CalculatedProps {
   const baseInlineVariables = inlineVariables;
   inlineVariables ??= {
     [VAR_SYMBOL]: "inline",
   };
-  let normal: Record<string, any> | undefined;
-  let important: Record<string, any> | undefined;
+  let normal = outer?.normal;
+  let important = outer?.important;
   let normalStyleOnly = true;
   // The kinds of edge key written so far, over every target
   let writtenEdges = 0;
@@ -111,32 +114,33 @@ export function calculateProps(
   let selectionVariables: InlineVariable | undefined;
   let placeholderVariables: InlineVariable | undefined;
   let hasPseudoElement = false;
-  // The other targets sit inside the element `style` sets, so what they declare stays in them. Allocated only when one declares variables
-  let targetScopes: TargetScope[] | undefined;
-  let pseudoElementTarget: StyleRule["target"];
+  // The targets that declare variables, other than `style`
+  let innerTargets: Target[] | undefined;
 
   // css-variables-1 §3: a var() substitutes the element's computed custom property, so every rule's variables are assigned before any declaration resolves
   for (const rule of rules) {
     if (VAR_SYMBOL in rule) {
       if (typeof rule[VAR_SYMBOL] === "string") {
         Object.assign(inlineVariables, rule);
-        // vars() still outranks the classes of every target
-        if (targetScopes) overrideDeclared(targetScopes, rule);
       } else {
         Object.assign((inheritedVariables ??= { [VAR_SYMBOL]: true }), rule);
       }
     } else if (rule.v) {
+      if (rule.target && !outer) {
+        if (!hasPath(innerTargets, rule.target)) {
+          (innerTargets ??= []).push(rule.target);
+        }
+        continue;
+      }
+
       let declared = inlineVariables;
       if (rule.pe) {
         hasPseudoElement = true;
         if (rule.v.length === 0) continue;
-        pseudoElementTarget = rule.target;
         declared =
           rule.pe === "selection"
             ? (selectionVariables ??= { [VAR_SYMBOL]: "inline" })
             : (placeholderVariables ??= { [VAR_SYMBOL]: "inline" });
-      } else if (rule.target && rule.v.length !== 0) {
-        declared = declareScope((targetScopes ??= []), rule.target);
       }
 
       for (const variable of rule.v) {
@@ -145,42 +149,23 @@ export function calculateProps(
     }
   }
 
-  // Merged before anything resolves, as a resolved value is cached in the scope that read it
-  if (targetScopes) {
-    for (const scope of targetScopes) {
-      scope.variables = { ...inlineVariables, ...scope.variables };
-    }
-  }
-
   // A pseudo-element's own variables shadow the element's, which it otherwise inherits
   if (selectionVariables) {
-    selectionVariables = {
-      ...scopeOf(targetScopes, pseudoElementTarget, inlineVariables),
-      ...selectionVariables,
-    };
+    selectionVariables = { ...inlineVariables, ...selectionVariables };
   }
   if (placeholderVariables) {
-    placeholderVariables = {
-      ...scopeOf(targetScopes, pseudoElementTarget, inlineVariables),
-      ...placeholderVariables,
-    };
+    placeholderVariables = { ...inlineVariables, ...placeholderVariables };
   }
 
   for (const rule of rules) {
     if (VAR_SYMBOL in rule || !rule.d) {
       continue;
     }
+    if (innerTargets && rule.target && hasPath(innerTargets, rule.target)) {
+      continue;
+    }
 
     const specificity = rule.s;
-    const declared =
-      (hasPseudoElement &&
-        rule.pe &&
-        (rule.pe === "selection"
-          ? selectionVariables
-          : placeholderVariables)) ||
-      (targetScopes
-        ? scopeOf(targetScopes, rule.target, inlineVariables)
-        : inlineVariables);
     const isImportant = Boolean(specificity?.[S.Important]);
     let topLevelTarget = isImportant ? (important ??= {}) : (normal ??= {});
     let target = topLevelTarget;
@@ -214,7 +199,7 @@ export function calculateProps(
             rules,
             ruleTarget,
             {
-              inlineVariables: declared,
+              inlineVariables,
               inheritedVariables,
               renderGuards: guards,
               calculateProps,
@@ -237,7 +222,12 @@ export function calculateProps(
       applyDeclarations(
         get,
         rule.d,
-        declared,
+        (hasPseudoElement &&
+          rule.pe &&
+          (rule.pe === "selection"
+            ? selectionVariables
+            : placeholderVariables)) ||
+          inlineVariables,
         inheritedVariables,
         transforms,
         guards,
@@ -255,11 +245,9 @@ export function calculateProps(
   }
 
   if (transforms.length > 0) {
-    composeTransforms(transforms, (value, path) =>
+    composeTransforms(transforms, (value) =>
       resolveValue(value, get, {
-        inlineVariables: targetScopes
-          ? scopeOf(targetScopes, path, inlineVariables)
-          : inlineVariables,
+        inlineVariables,
         inheritedVariables,
         renderGuards: guards,
         calculateProps,
@@ -271,12 +259,59 @@ export function calculateProps(
     preferSelectionBackground(normal, important);
   }
 
+  if (innerTargets) {
+    for (const target of innerTargets) {
+      const inner = calculateProps(
+        get,
+        rulesInside(rules, target),
+        guards,
+        undefined,
+        undefined,
+        { normal, important },
+      );
+      normal = inner.normal;
+      important = inner.important;
+      normalStyleOnly &&= inner.normalStyleOnly;
+    }
+  }
+
   return {
     normal,
     guards,
     important,
     normalStyleOnly,
   };
+}
+
+// A component's other targets sit inside the one `style` sets. They inherit its variables, and nothing outside them sees theirs
+function rulesInside(rules: Rules, target: Target) {
+  const own = new Set<string>();
+  for (const rule of rules) {
+    if (VAR_SYMBOL in rule || !rule.v || rule.pe) continue;
+    if (rule.target && samePath(rule.target, target)) {
+      for (const variable of rule.v) own.add(variable[0]);
+    }
+  }
+
+  const inside: (StyleRule | InlineVariable | VariableContextValue)[] = [];
+  for (const rule of rules) {
+    if (VAR_SYMBOL in rule) {
+      inside.push(rule);
+    } else if (rule.target) {
+      if (samePath(rule.target, target)) inside.push(rule);
+    } else if (rule.v && !rule.pe) {
+      // The target's own value wins, whatever the specificity, as in inheritance. leftMeansEnd tells the two directions apart itself
+      inside.push({
+        s: rule.s,
+        v: rule.v.filter(([name]) => name === DIRECTION || !own.has(name)),
+      });
+    }
+  }
+  return inside;
+}
+
+function hasPath(paths: readonly Target[] | undefined, path: Target): boolean {
+  return paths !== undefined && paths.some((other) => samePath(other, path));
 }
 
 // `::selection { background-color }` is the highlight React Native draws, so it replaces what `color` set. They are
@@ -318,39 +353,7 @@ function propertySlot(prop: string | number): number {
   }
 }
 
-// The scope a target declares its variables in
-function declareScope(scopes: TargetScope[], target: Target): InlineVariable {
-  for (const scope of scopes) {
-    if (samePath(scope.target, target)) return scope.variables;
-  }
-  const variables: InlineVariable = { [VAR_SYMBOL]: "inline" };
-  scopes.push({ target, variables });
-  return variables;
-}
-
-// The variables a target's declarations resolve against. One that declares none shares the outer scope
-function scopeOf(
-  scopes: TargetScope[] | undefined,
-  target: Target | false | undefined,
-  outer: InlineVariable,
-): InlineVariable {
-  if (scopes && target) {
-    for (const scope of scopes) {
-      if (samePath(scope.target, target)) return scope.variables;
-    }
-  }
-  return outer;
-}
-
-function overrideDeclared(scopes: TargetScope[], inline: InlineVariable) {
-  for (const { variables } of scopes) {
-    for (const name in variables) {
-      if (name in inline) variables[name] = inline[name]!;
-    }
-  }
-}
-
-// Rebuilds a target's uncached inline variable map so the animation shorthand sees raw <time> descriptors even after an earlier declaration cached them as bare numbers
+// Rebuilds the element's uncached inline variable map so the animation shorthand sees raw <time> descriptors even after an earlier declaration cached them as bare numbers
 function collectInlineVariables(
   rules: readonly (StyleRule | InlineVariable | VariableContextValue)[],
   path: Target,
@@ -358,19 +361,6 @@ function collectInlineVariables(
 ): InlineVariable {
   const vars: InlineVariable = base ? { ...base } : { [VAR_SYMBOL]: "inline" };
 
-  assignVariables(vars, rules);
-  // Then what the target declares itself, over what it inherits from `style`
-  if (path !== "style") assignVariables(vars, rules, path);
-
-  return vars;
-}
-
-// Assigns vars() and the variables of one target's rules, `style` if none is given
-function assignVariables(
-  vars: InlineVariable,
-  rules: readonly (StyleRule | InlineVariable | VariableContextValue)[],
-  target?: Target,
-) {
   for (const rule of rules) {
     if (VAR_SYMBOL in rule) {
       if (typeof rule[VAR_SYMBOL] === "string") {
@@ -379,15 +369,15 @@ function assignVariables(
     } else if (
       rule.v &&
       !rule.pe &&
-      (rule.target
-        ? target !== undefined && samePath(rule.target, target)
-        : target === undefined)
+      (!rule.target || samePath(rule.target, path))
     ) {
       for (const variable of rule.v) {
         vars[variable[0]] = variable[1];
       }
     }
   }
+
+  return vars;
 }
 
 /** A transform property's declaration, kept until every rule has been walked */
@@ -427,12 +417,12 @@ function samePath(
  */
 function composeTransforms(
   records: readonly TransformRecord[],
-  resolve: (value: StyleDescriptor, path: Target) => unknown,
+  resolve: (value: StyleDescriptor) => unknown,
 ) {
   // One declaration, the usual case, has nothing to compose with
   if (records.length === 1) {
     const record = records[0]!;
-    const resolved = resolve(record.value, record.path);
+    const resolved = resolve(record.value);
 
     if (resolved !== undefined && resolved !== null) {
       const composed: unknown[] = [];
@@ -495,7 +485,7 @@ function composeTransforms(
         continue;
       }
 
-      const resolved = resolve(value, group.path);
+      const resolved = resolve(value);
 
       // A property that resolves to no value is `none` (css-variables-1 §3.1)
       if (resolved !== undefined && resolved !== null) {
