@@ -234,8 +234,39 @@ export function calculateProps(
     );
   }
 
-  if (hasPseudoElement) {
-    preferSelectionBackground(normal, important);
+  const background = hasPseudoElement ? selectionBackground(rules) : undefined;
+  if (background !== undefined) {
+    const variables = collectInlineVariables(rules, baseInlineVariables);
+    let color: unknown;
+    for (const rule of rules) {
+      if (VAR_SYMBOL in rule || rule.pe !== "selection" || !rule.v) continue;
+      for (const variable of rule.v) variables[variable[0]] = variable[1];
+      // A ::selection rule only declares selectionColor. The last one wins, even if its color resolves to nothing
+      if (rule.d) {
+        color = (rule.s[S.Important] ? important : normal)?.selectionColor;
+      }
+    }
+    // currentcolor is the ::selection's own color here, even through a variable. Without one, it is the element's
+    if (color !== undefined) variables["__rn-css-color"] = color;
+
+    const value = resolveValue(background.value, get, {
+      inlineVariables: variables,
+      inheritedVariables,
+      renderGuards: guards,
+      calculateProps,
+    });
+
+    // The highlight React Native draws is the background, so it replaces `color`. They are different properties, so
+    // !important on `color` doesn't change that. `unset` resolves to null, which leaves `color` in place
+    if (value !== undefined && value !== null) {
+      if (background.important) {
+        (important ??= {}).selectionColor = value;
+      } else {
+        delete important?.selectionColor;
+        (normal ??= {}).selectionColor = value;
+        normalStyleOnly = false;
+      }
+    }
   }
 
   return {
@@ -246,22 +277,19 @@ export function calculateProps(
   };
 }
 
-// `::selection { background-color }` is the highlight React Native draws, so it replaces what `color` set. They are
-// different properties, so neither the order of the rules nor !important on `color` changes that
-function preferSelectionBackground(
-  normal: Record<string, any> | undefined,
-  important: Record<string, any> | undefined,
-) {
-  const winner =
-    important?.[SELECTION_BACKGROUND] !== undefined ? important : normal;
-
-  if (winner?.[SELECTION_BACKGROUND] !== undefined) {
-    winner.selectionColor = winner[SELECTION_BACKGROUND];
-    if (winner === normal) delete important?.selectionColor;
+// The background that wins the cascade between the ::selection rules
+function selectionBackground(rules: Rules) {
+  for (let i = rules.length - 1; i >= 0; i--) {
+    const rule = rules[i]!;
+    if (VAR_SYMBOL in rule || rule.pe !== "selection" || !rule.v) continue;
+    for (let j = rule.v.length - 1; j >= 0; j--) {
+      const [name, value] = rule.v[j]!;
+      if (name === SELECTION_BACKGROUND) {
+        return { value, important: Boolean(rule.s[S.Important]) };
+      }
+    }
   }
-
-  delete normal?.[SELECTION_BACKGROUND];
-  delete important?.[SELECTION_BACKGROUND];
+  return undefined;
 }
 
 // css-transforms-2 §6: an element's transform is its `translate`, then its `rotate`, then its `scale`, then its `transform` list

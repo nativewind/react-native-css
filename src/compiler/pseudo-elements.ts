@@ -23,9 +23,6 @@ const pseudoElementProps: Record<PseudoElement, Record<string, string>> = {
   placeholder: { color: "placeholderTextColor" },
 };
 
-/** The color a ::selection declares, which is the currentcolor of its background */
-const SELECTION_TEXT_COLOR = "__rn-css-selection-color";
-
 /**
  * What scoping does with each StyleRule field: a `carried` field is kept as it is, a `rebuilt`
  * field is recomputed for the pseudo-element, and a `dropped` field never reaches the host.
@@ -67,8 +64,14 @@ export function scopeRuleToPseudoElement(
   const declarations: StyleDeclaration[] = [];
   const dropped: string[] = [];
 
+  // The compiler mirrors color and font-size into variables of its own, which would be the element's. In the extra rule
+  // light-dark() adds, that also drops the light background, which would otherwise win over the dark one
+  const variables = (rule.v ?? []).filter(
+    ([name]) => !name.startsWith("__rn-css-"),
+  );
+
   for (const declaration of rule.d ?? []) {
-    scopeDeclaration(declaration, props, declarations, dropped);
+    scopeDeclaration(declaration, props, declarations, variables, dropped);
   }
 
   // container-name, container-type and the container shorthand all record only the name
@@ -76,21 +79,9 @@ export function scopeRuleToPseudoElement(
     dropped.push("container");
   }
 
-  // The compiler mirrors color and font-size into variables of its own, which would be the element's.
-  // Only a ::selection keeps its color, for currentcolor in its background
-  const variables = rule.v?.flatMap(([name, value]): VariableDescriptor[] => {
-    if (name === "__rn-css-color" && pseudoElement === "selection") {
-      return [[SELECTION_TEXT_COLOR, value]];
-    }
-
-    return name.startsWith("__rn-css-") && name !== SELECTION_TEXT_COLOR
-      ? []
-      : [[name, value]];
-  });
-
   // A rule with only dropped declarations stays if it declared a variable, the compiler's included,
   // so that the element remains a variable provider
-  if (!declarations.length && !variables?.length && !(rule.d && rule.v)) {
+  if (!declarations.length && !variables.length && !(rule.d && rule.v)) {
     return { rule: undefined, dropped };
   }
 
@@ -99,7 +90,7 @@ export function scopeRuleToPseudoElement(
   const scoped: StyleRule = {
     s: rule.s,
     pe: pseudoElement,
-    v: variables ?? [],
+    v: variables,
   };
 
   if (declarations.length) scoped.d = declarations;
@@ -119,51 +110,24 @@ function scopeDeclaration(
   declaration: StyleDeclaration,
   props: Record<string, string>,
   declarations: StyleDeclaration[],
+  variables: VariableDescriptor[],
   dropped: string[],
 ): void {
-  if (Array.isArray(declaration)) {
-    const property = toPropertyName(declaration[1]);
+  const entries: [string, StyleDescriptor, 1?][] = Array.isArray(declaration)
+    ? [[toPropertyName(declaration[1]), declaration[0], declaration[2]]]
+    : Object.entries(declaration);
+
+  for (const [property, value, delayed] of entries) {
     const to = props[property];
 
     if (!to) {
       dropped.push(property);
-      return;
-    }
-
-    const value =
-      to === SELECTION_BACKGROUND
-        ? readSelectionColor(declaration[0])
-        : declaration[0];
-
-    declarations.push(
-      declaration.length === 3 ? [value, [to], declaration[2]] : [value, [to]],
-    );
-
-    return;
-  }
-
-  for (const [property, value] of Object.entries(declaration)) {
-    const to = props[property];
-
-    if (to) {
-      declarations.push([value, [to]]);
+    } else if (to === SELECTION_BACKGROUND) {
+      variables.push([to, value]);
     } else {
-      dropped.push(property);
+      declarations.push(delayed ? [value, [to], delayed] : [value, [to]]);
     }
   }
-}
-
-/** currentcolor in a ::selection background is the ::selection's own color, or else the element's */
-function readSelectionColor(value: StyleDescriptor): StyleDescriptor {
-  if (!Array.isArray(value)) {
-    return value;
-  }
-
-  if (value[1] === "var" && value[2] === "__rn-css-color") {
-    return [{}, "var", [SELECTION_TEXT_COLOR, value], 1];
-  }
-
-  return (value as StyleDescriptor[]).map(readSelectionColor);
 }
 
 /**
