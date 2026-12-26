@@ -32,43 +32,99 @@ test.each([
 });
 
 test.each([
-  ["directly", "var(--x, var(--x, 1px))"],
-  ["through another variable", "var(--x, var(--y, var(--x, 1px)))"],
-])(
-  "a fallback that reads the same variable %s is not a cycle",
-  (_name, value) => {
-    registerCSS(`.sample { width: ${value}; height: var(--x, 2px); }`);
-    render(<View testID="sample" className="sample" />);
-    expect(screen.getByTestId("sample").props.style).toStrictEqual({
-      width: 1,
-      height: 2,
-    });
-  },
-);
-
-// A value that inherits takes a non-inheriting property's value where it is declared
-test("a fallback that reads the same non-inheriting property is not a cycle", () => {
-  registerCSS(
+  ["directly", ".sample { width: var(--x, var(--x, 1px)); }"],
+  [
+    "through another variable",
+    ".sample { --size: var(--x, 1px); width: var(--x, var(--size)); }",
+  ],
+  [
+    "that is `initial`",
+    ".sample { --x: initial; width: var(--x, var(--x, 1px)); }",
+  ],
+  [
+    "that inherits no value",
+    ".parent { --x: var(--missing); } .sample { width: var(--x, var(--x, 1px)); }",
+  ],
+  // A value that inherits takes a non-inheriting property's value where it is declared
+  [
+    "that doesn't inherit",
     `@property --n { syntax: "*"; inherits: false; }
-     .parent { --a: var(--n, var(--n, 1px)); }
-     .child { width: var(--a, 9px); }`,
+     .parent { --a: var(--n, var(--n, 1px)); } .sample { width: var(--a, 9px); }`,
+  ],
+])("a fallback that reads the same variable is not a cycle: %s", (_, css) => {
+  registerCSS(`${css} .sample { height: var(--x, 2px); }`, {
+    inlineVariables: false,
+  });
+  render(
+    <View className="parent">
+      <View testID="sample" className="sample" />
+    </View>,
+  );
+  expect(screen.getByTestId("sample").props.style).toStrictEqual({
+    width: 1,
+    height: 2,
+  });
+});
+
+// A fallback that is used counts towards a cycle. --b is never set, so --a uses its own
+test.each([
+  [
+    "on the element",
+    ".sample { --a: var(--b, var(--a, 1px)); width: var(--a, var(--a, 3px)); }",
+  ],
+  [
+    "in non-inheriting properties",
+    `@property --a { syntax: "*"; inherits: false; }
+     @property --b { syntax: "*"; inherits: false; }
+     .parent { --a: var(--b, var(--a, 1px)); --c: var(--a, var(--a, 3px)); }
+     .sample { width: var(--c, 9px); }`,
+  ],
+  [
+    "in non-inheriting properties on :root",
+    `@property --a { syntax: "*"; inherits: false; }
+     @property --b { syntax: "*"; inherits: false; }
+     :root { --a: var(--b, var(--a, 1px)); --c: var(--a, var(--a, 3px)); }
+     .sample { width: var(--c, 9px); }`,
+  ],
+])("a variable that reads itself in a fallback is a cycle: %s", (_, css) => {
+  registerCSS(css, { inlineVariables: false });
+  render(
+    <View className="parent">
+      <View testID="sample" className="sample" />
+    </View>,
+  );
+  expect(screen.getByTestId("sample").props.style).toStrictEqual({ width: 3 });
+});
+
+// --a is in a cycle by itself and in another with --b, so neither has a value
+test.each([
+  ["--a first", "color: var(--a, blue); background-color: var(--b, green)"],
+  ["--b first", "background-color: var(--b, green); color: var(--a, blue)"],
+])("two cycles through one variable are both found: %s", (_, declarations) => {
+  registerCSS(
+    `.sample { --a: var(--a) var(--b); --b: var(--a, red); ${declarations}; }`,
+    { inlineVariables: false },
+  );
+  render(<View testID="sample" className="sample" />);
+  expect(screen.getByTestId("sample").props.style).toStrictEqual({
+    color: "blue",
+    backgroundColor: "green",
+  });
+});
+
+test("two cycles through one non-inheriting property are both found", () => {
+  registerCSS(
+    `@property --a { syntax: "*"; inherits: false; }
+     @property --b { syntax: "*"; inherits: false; }
+     .parent { --a: var(--a) var(--b); --b: var(--a, 1px); --c: var(--a, var(--b, 3px)); }
+     .sample { width: var(--c, 9px); }`,
     { inlineVariables: false },
   );
   render(
     <View className="parent">
-      <View testID="sample" className="child" />
+      <View testID="sample" className="sample" />
     </View>,
   );
-  expect(screen.getByTestId("sample").props.style).toStrictEqual({ width: 1 });
-});
-
-// css-variables-1 §2.3: a reference in a fallback counts towards a cycle
-test("a variable that reads itself in a fallback is a cycle", () => {
-  registerCSS(
-    `.sample { --a: var(--b, var(--a, 1px)); width: var(--a, var(--a, 3px)); }`,
-    { inlineVariables: false },
-  );
-  render(<View testID="sample" className="sample" />);
   expect(screen.getByTestId("sample").props.style).toStrictEqual({ width: 3 });
 });
 

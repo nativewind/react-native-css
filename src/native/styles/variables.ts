@@ -39,13 +39,14 @@ export function varResolver(
     return;
   }
 
+  // Share the active resolution path with recursive calls. A variable already in a cycle can still close another one
+  if (variableHistory.has(name)) {
+    markCycle(variableHistory, name, variableCycles);
+    return;
+  }
+
   let value: unknown;
   if (!variableCycles.has(name)) {
-    // Share the active resolution path with recursive calls.
-    if (variableHistory.has(name)) {
-      markCycle(variableHistory, name, variableCycles);
-      return;
-    }
     value = readVariable(
       name,
       resolve,
@@ -232,13 +233,13 @@ function substituteOwnValues(
       : withArguments(value, [name, substitutedFallback]);
   }
 
-  if (cycles.has(name)) {
-    return substitute(fallback);
-  }
-
   if (history.has(name)) {
     markCycle(history, name, cycles);
     return;
+  }
+
+  if (cycles.has(name)) {
+    return substitute(fallback);
   }
 
   history.add(name);
