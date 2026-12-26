@@ -1,6 +1,7 @@
 import { Profiler, useEffect } from "react";
 
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { Pressable } from "react-native-css/components/Pressable";
 import { Text } from "react-native-css/components/Text";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
@@ -104,7 +105,6 @@ test("will-change-pressable", () => {
   expect(parent.props.style).toStrictEqual({ width: 1 });
   fireEvent(parent, "pressOut");
 
-  // Hover still works, though the class itself only asks for press handlers
   fireEvent(parent, "hoverIn");
   expect(parent.props.style).toStrictEqual({ width: 2 });
 
@@ -132,7 +132,7 @@ test("adding an active style", () => {
   ]);
 });
 
-test("will-change-pressable rerenders nothing on press by itself", () => {
+test("will-change-pressable rerenders nothing on press or hover by itself", () => {
   // Registers the will-change classes
   registerCSS("");
 
@@ -154,8 +154,31 @@ test("will-change-pressable rerenders nothing on press by itself", () => {
   onRender.mockClear();
   fireEvent(parent, "pressIn");
   fireEvent(parent, "pressOut");
+  fireEvent(parent, "hoverIn");
+  fireEvent(parent, "hoverOut");
   expect(onRender).not.toHaveBeenCalled();
 });
+
+test.each([
+  ["hover", "hoverIn"],
+  ["active", "pressIn"],
+])(
+  "will-change-pressable applies %s: when it's added in the middle of one",
+  (state, event) => {
+    registerCSS(`.my-class:${state} { width: 1px; }`);
+
+    render(<Pressable testID={parentID} className="will-change-pressable" />);
+    fireEvent(screen.getByTestId(parentID), event);
+    screen.rerender(
+      <Pressable
+        testID={parentID}
+        className="will-change-pressable my-class"
+      />,
+    );
+
+    expect(screen.getByTestId(parentID)).toHaveStyle({ width: 1 });
+  },
+);
 
 test("removing a class whose media query never matched warns about nothing", () => {
   registerCSS(`@media (min-width: 9999px) { .wide { height: 5px } }`);
