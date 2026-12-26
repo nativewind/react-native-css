@@ -167,6 +167,28 @@ function renderStyle(css: string): unknown {
 const decoy = `.decoy { --sx: 9; --sy: 9; --t: 9px; --offset: 1px; --s: 1; --x: 9px; --y: 9px; --r: 9deg; }`;
 
 // React Native requires exactly one property per transform object, and its validator throws otherwise
+test.each([
+  ["translateX", "5px", 5],
+  ["translateY", "50%", "50%"],
+  ["scaleX", "2", 2],
+  ["rotateX", "5deg", "5deg"],
+  ["skewY", "5deg", "5deg"],
+])("%s() takes a var() whose fallback is a var()", (name, declared, value) => {
+  // .other stops the compiler inlining --a
+  registerCSS(`
+    .my-class { --a: ${declared}; transform: ${name}(var(--none, var(--a))); }
+    .other { --a: 0; }
+  `);
+
+  const component = render(
+    <View testID={testID} className="my-class" />,
+  ).getByTestId(testID);
+
+  expect(component.props.style).toStrictEqual({
+    transform: [{ [name]: value }],
+  });
+});
+
 describe("one property per entry", () => {
   // Chromium 153, Firefox 155 and WebKit 26.6 scale each axis by its own operand
   test.each([
