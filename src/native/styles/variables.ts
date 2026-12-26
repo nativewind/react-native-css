@@ -30,9 +30,6 @@ export function varResolver(
   options: ResolveValueOptions,
 ) {
   const {
-    renderGuards,
-    inheritedVariables: variables,
-    inlineVariables,
     variableHistory = (options.variableHistory ??= new Set()),
     variableCycles = (options.variableCycles ??= new Set()),
   } = options;
@@ -42,23 +39,48 @@ export function varResolver(
     return;
   }
 
-  // Fallbacks are substituted only when needed, after reading the variable.
-  const fallback = variableFallback(fn[2]);
-
-  if (variableCycles.has(name)) return resolve(fallback);
-
-  // Share the active resolution path with recursive calls.
-  if (variableHistory.has(name)) {
-    markCycle(variableHistory, name, variableCycles);
-    return;
+  let value: unknown;
+  if (!variableCycles.has(name)) {
+    // Share the active resolution path with recursive calls.
+    if (variableHistory.has(name)) {
+      markCycle(variableHistory, name, variableCycles);
+      return;
+    }
+    value = readVariable(
+      name,
+      resolve,
+      get,
+      options,
+      variableHistory,
+      variableCycles,
+    );
   }
+
+  // A fallback is no part of the variable's value, so it can read the variable again. It is substituted only when needed
+  return value === undefined ? resolve(variableFallback(fn[2])) : value;
+}
+
+/** The variable's value, or nothing if it has none or is part of a cycle */
+function readVariable(
+  name: string,
+  resolve: SimpleResolveValue,
+  get: Getter,
+  options: ResolveValueOptions,
+  variableHistory: Set<string>,
+  variableCycles: Set<string>,
+): unknown {
+  const {
+    renderGuards,
+    inheritedVariables: variables,
+    inlineVariables,
+  } = options;
 
   variableHistory.add(name);
   const readsBefore = dimensionReads;
 
   try {
     let value = resolve(inlineVariables?.[name] as StyleDescriptor);
-    if (variableCycles.has(name)) return resolve(fallback);
+    if (variableCycles.has(name)) return;
     if (value !== undefined) {
       cache(options, name, value, inlineVariables?.[name], readsBefore);
 
@@ -77,7 +99,7 @@ export function varResolver(
 
       // `initial` also hides the ancestor's value, leaving the registered initial value or the fallback
       if (keyword === "initial") {
-        return resolve(get(registeredInitialValues(name))) ?? resolve(fallback);
+        return resolve(get(registeredInitialValues(name))) ?? undefined;
       }
 
       inheritsExplicitly = keyword === "inherit";
@@ -88,7 +110,7 @@ export function varResolver(
     if (!inheritsExplicitly) {
       const universalValue = get(universalVariables(name));
       value = resolve(universalValue);
-      if (variableCycles.has(name)) return resolve(fallback);
+      if (variableCycles.has(name)) return;
       if (value !== undefined) {
         cache(options, name, value, universalValue, readsBefore);
         return value;
@@ -113,9 +135,7 @@ export function varResolver(
               : variables[name],
           );
           // An ancestor's guaranteed-invalid value inherits as such, so the reader takes its own fallback
-          return value === undefined || variableCycles.has(name)
-            ? resolve(fallback)
-            : value;
+          return variableCycles.has(name) ? undefined : value;
         }
 
         renderGuards?.push(["n", name, variables[name]]);
@@ -138,7 +158,7 @@ export function varResolver(
             )
           : rootValue;
         value = resolve(substituted);
-        if (variableCycles.has(name)) return resolve(fallback);
+        if (variableCycles.has(name)) return;
         if (value !== undefined) {
           cache(options, name, value, substituted, readsBefore);
           return value;
@@ -149,13 +169,11 @@ export function varResolver(
     // A registered initial value applies only where no declaration reaches the element
     const initialValue = get(registeredInitialValues(name));
     value = resolve(initialValue);
-    if (variableCycles.has(name)) return resolve(fallback);
+    if (variableCycles.has(name)) return;
     if (value !== undefined) {
       cache(options, name, value, initialValue, readsBefore);
-      return value;
     }
-
-    return resolve(fallback);
+    return value;
   } finally {
     variableHistory.delete(name);
   }
@@ -224,16 +242,18 @@ function substituteOwnValues(
   }
 
   history.add(name);
+  let own: StyleDescriptor;
   try {
-    const own = substitute(
+    own = substitute(
       ownValue(name) ??
         get(universalVariables(name)) ??
         get(registeredInitialValues(name)),
     );
-    return own === undefined || cycles.has(name) ? substitute(fallback) : own;
   } finally {
     history.delete(name);
   }
+  // As in varResolver, the fallback can read the variable again
+  return own === undefined || cycles.has(name) ? substitute(fallback) : own;
 }
 
 // Returns whether a value the element publishes differs from the one it published last

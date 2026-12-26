@@ -31,6 +31,47 @@ test.each([
   });
 });
 
+test.each([
+  ["directly", "var(--x, var(--x, 1px))"],
+  ["through another variable", "var(--x, var(--y, var(--x, 1px)))"],
+])(
+  "a fallback that reads the same variable %s is not a cycle",
+  (_name, value) => {
+    registerCSS(`.sample { width: ${value}; height: var(--x, 2px); }`);
+    render(<View testID="sample" className="sample" />);
+    expect(screen.getByTestId("sample").props.style).toStrictEqual({
+      width: 1,
+      height: 2,
+    });
+  },
+);
+
+// A value that inherits takes a non-inheriting property's value where it is declared
+test("a fallback that reads the same non-inheriting property is not a cycle", () => {
+  registerCSS(
+    `@property --n { syntax: "*"; inherits: false; }
+     .parent { --a: var(--n, var(--n, 1px)); }
+     .child { width: var(--a, 9px); }`,
+    { inlineVariables: false },
+  );
+  render(
+    <View className="parent">
+      <View testID="sample" className="child" />
+    </View>,
+  );
+  expect(screen.getByTestId("sample").props.style).toStrictEqual({ width: 1 });
+});
+
+// css-variables-1 §2.3: a reference in a fallback counts towards a cycle
+test("a variable that reads itself in a fallback is a cycle", () => {
+  registerCSS(
+    `.sample { --a: var(--b, var(--a, 1px)); width: var(--a, var(--a, 3px)); }`,
+    { inlineVariables: false },
+  );
+  render(<View testID="sample" className="sample" />);
+  expect(screen.getByTestId("sample").props.style).toStrictEqual({ width: 3 });
+});
+
 test("a cycle through :root resolves to the reader's fallback, not an internal one", () => {
   registerCSS(
     `:root { --a: var(--b, 12px); --b: var(--a); } .sample { width: var(--a, 37px); }`,
