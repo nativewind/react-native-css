@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import { StyleSheet } from "react-native";
 
-import { render, screen } from "@testing-library/react-native";
+import { act, render, screen } from "@testing-library/react-native";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 
@@ -733,4 +733,58 @@ describe("animation shorthand via CSS variables (#525, #530)", () => {
     expect(style()?.animationName).toBeUndefined();
     expect(style()?.animationDuration).toBeUndefined();
   });
+});
+
+test.each([
+  ["var()", "width", "var(--w)", "--w: 7px", "--w: 9px", 7, 9],
+  ["a fallback", "width", "var(--w, 3px)", "--w: 7px", "--w: 9px", 7, 9],
+  ["em", "width", "2em", "font-size: 20px", "font-size: 30px", 40, 60],
+  [
+    "currentcolor",
+    "color",
+    "currentcolor",
+    "color: red",
+    "color: blue",
+    "#f00",
+    "#00f",
+  ],
+])(
+  "keyframes read what the parent provides: %s",
+  (_label, property, value, first, second, before, after) => {
+    registerCSS(
+      `.first { ${first}; } .second { ${second}; }
+      .motion { animation: grow 1s; }
+      @keyframes grow { from { ${property}: ${value}; } to { opacity: 0.5; } }`,
+    );
+    const child = <View testID={testID} className="motion" />;
+    const { rerender } = render(<View className="first">{child}</View>);
+    expect(style()?.animationName).toMatchObject([
+      { from: { [property]: before } },
+    ]);
+
+    rerender(<View className="second">{child}</View>);
+    expect(style()?.animationName).toMatchObject([
+      { from: { [property]: after } },
+    ]);
+  },
+);
+
+test("keyframes from a later stylesheet read the parent's variables", () => {
+  // Declared twice, as the compiler drops a variable with one value that its own stylesheet doesn't read
+  registerCSS(`
+    .first { --w: 7px; } .second { --w: 9px; }
+    .motion { animation: later 1s; }
+  `);
+  const child = <View testID={testID} className="motion" />;
+  const { rerender } = render(<View className="first">{child}</View>);
+  // Keyframes stay registered between tests, so no other test can use this name
+  expect(style()?.animationName).toEqual([{}]);
+
+  act(() => {
+    registerCSS(`@keyframes later { from { width: var(--w); } }`);
+  });
+  expect(style()?.animationName).toMatchObject([{ from: { width: 7 } }]);
+
+  rerender(<View className="second">{child}</View>);
+  expect(style()?.animationName).toMatchObject([{ from: { width: 9 } }]);
 });
