@@ -143,6 +143,25 @@ test("group selector matches whole class names", () => {
   expect(screen.getByTestId(childID).props.style).toStrictEqual(undefined);
 });
 
+test.each([
+  [".w-1\\.5 .my-class", "w-1.5"],
+  [".w-1\\.5.my-a .my-class", "w-1.5 my-a"],
+  [".my-a.w-1\\.5 .my-class", "w-1.5 my-a"],
+  [".my-class:is(:where(.group):is(.w-1\\.5) *)", "group w-1.5"],
+])("%s matches an ancestor class with a dot in it", (selector, className) => {
+  registerCSS(`${selector} { color: red; }`);
+
+  render(
+    <View className={className}>
+      <View testID={childID} className="my-class" />
+    </View>,
+  );
+
+  expect(screen.getByTestId(childID).props.style).toStrictEqual({
+    color: "#f00",
+  });
+});
+
 const RED = { color: "#f00" };
 const CHAIN_CSS = `.outer .inner .subject { color: red; }`;
 
