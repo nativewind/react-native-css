@@ -216,6 +216,25 @@ describe("a var() fallback that is a function gives what it would on its own", (
   });
 });
 
+// React Native throws on a list where it takes one value
+test.each([
+  "translateX(5px var(--missing))",
+  "translateY(var(--list))",
+  "translateX(var(--missing, 5px, 6px))",
+  "scaleX(2 var(--missing))",
+  "rotateX(5deg var(--missing))",
+])("a transform function takes no list: %s", (value) => {
+  registerCSS(`
+    .my-class { --list: 1px 2px; transform: ${value}; }
+    .other { --list: 0; }
+  `);
+  render(<View testID={testID} className="my-class" />);
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    transform: [],
+  });
+});
+
 // React Native requires exactly one property per transform object, and its validator throws otherwise
 describe("one property per entry", () => {
   // Chromium 153, Firefox 155 and WebKit 26.6 scale each axis by its own operand
