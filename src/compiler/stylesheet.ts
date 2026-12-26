@@ -433,7 +433,12 @@ export class StylesheetBuilder {
 
       const [delayed, usesVariables] = postProcessStyleFunction(value);
 
-      if (usesVariables) {
+      // An animation's @keyframes can read variables too, and can come later or from another stylesheet
+      if (
+        usesVariables ||
+        property === "animation" ||
+        property === "animation-name"
+      ) {
         rule.dv = 1;
       }
 

@@ -734,3 +734,44 @@ describe("animation shorthand via CSS variables (#525, #530)", () => {
     expect(style()?.animationDuration).toBeUndefined();
   });
 });
+
+test.each([
+  ["var()", "var(--w)", "--w: 7px", "--w: 9px", 7, 9],
+  ["var() with a fallback", "var(--w, 3px)", "--w: 7px", "--w: 9px", 7, 9],
+  ["em", "2em", "font-size: 20px", "font-size: 30px", 40, 60],
+])(
+  "keyframes read what the parent provides: %s",
+  (_label, value, first, second, before, after) => {
+    registerCSS(
+      `.first { ${first}; } .second { ${second}; }
+      .motion { animation: grow 1s; }
+      @keyframes grow { from { width: ${value}; } to { width: 4px; } }`,
+    );
+    const child = <View testID={testID} className="motion" />;
+    const { rerender } = render(<View className="first">{child}</View>);
+    expect(style()?.animationName).toMatchObject([{ from: { width: before } }]);
+
+    rerender(<View className="second">{child}</View>);
+    expect(style()?.animationName).toMatchObject([{ from: { width: after } }]);
+  },
+);
+
+test.each([
+  ["animation-name", "animation-name: grow"],
+  ["a shorthand parsed at runtime", "animation: grow 1s linear(0, 1)"],
+])("keyframes read the parent's variable: %s", (_label, declaration) => {
+  registerCSS(
+    `.first { --w: 7px; } .second { --w: 9px; }
+    .motion { ${declaration}; }
+    @keyframes grow { from { width: var(--w); } to { width: 4px; } }`,
+  );
+  render(
+    <View className="first">
+      <View testID={testID} className="motion" />
+    </View>,
+  );
+  // The runtime parser gives one name without a list
+  expect([style()?.animationName].flat()).toMatchObject([
+    { from: { width: 7 } },
+  ]);
+});

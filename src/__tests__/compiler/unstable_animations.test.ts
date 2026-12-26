@@ -61,6 +61,7 @@ test("test compiler", () => {
                 animationTimingFunction: "ease",
               },
             ],
+            dv: 1,
             s: [1, 1],
           },
         ],
