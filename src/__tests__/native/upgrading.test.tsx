@@ -1,4 +1,6 @@
-import { render, screen } from "@testing-library/react-native";
+import { useEffect } from "react";
+
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Text } from "react-native-css/components/Text";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
@@ -70,6 +72,50 @@ test("will-change-container", () => {
   );
 
   // There shouldn't be any error, as we continued to have a container
+  expect(log.mock.calls).toEqual([]);
+});
+
+test("will-change-pressable", () => {
+  registerCSS(
+    `.my-class:active { width: 1px; }
+    .my-class:hover { width: 2px; }`,
+  );
+
+  const mounted = jest.fn();
+  function Child() {
+    useEffect(mounted, []);
+    return null;
+  }
+
+  render(
+    <View testID={parentID} className="will-change-pressable">
+      <Child />
+    </View>,
+  );
+
+  screen.rerender(
+    <View testID={parentID} className="will-change-pressable my-class">
+      <Child />
+    </View>,
+  );
+
+  const parent = screen.getByTestId(parentID);
+  fireEvent(parent, "pressIn");
+  expect(parent.props.style).toStrictEqual({ width: 1 });
+  fireEvent(parent, "pressOut");
+
+  // Hover still works, though the class itself only asks for press handlers
+  fireEvent(parent, "hoverIn");
+  expect(parent.props.style).toStrictEqual({ width: 2 });
+
+  screen.rerender(
+    <View testID={parentID} className="will-change-pressable">
+      <Child />
+    </View>,
+  );
+
+  // The View was a Pressable from the start, so the child never remounted
+  expect(mounted).toHaveBeenCalledTimes(1);
   expect(log.mock.calls).toEqual([]);
 });
 
