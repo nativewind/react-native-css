@@ -440,6 +440,16 @@ describe.each(stylesheetRoutes)("::selection, %s", (_route, register) => {
           "#111",
         ],
         [
+          "an unset background over an earlier one",
+          `.a::selection { color: #111111; background-color: #222222 } .a::selection { background-color: unset }`,
+          "#111",
+        ],
+        [
+          "an !important unset background over an earlier one",
+          `.a::selection { color: #111111; background-color: #222222 } .a::selection { background-color: unset !important }`,
+          "#111",
+        ],
+        [
           "a variable holding unset",
           `.a::selection { --x: unset; color: #111111; background-color: var(--x) } .b::selection { --x: #222222 }`,
           "#111",
@@ -511,6 +521,16 @@ describe.each(stylesheetRoutes)("::selection, %s", (_route, register) => {
           "#111",
         ],
         [
+          "currentcolor when its own !important color is undefined",
+          `.a { color: #444444 } .a::selection { color: #111111; background-color: currentcolor } .a::selection { color: var(--undefined) !important }`,
+          "#444",
+        ],
+        [
+          "currentcolor when its own !important color is unset",
+          `.a { color: #444444 } .a::selection { color: #111111; background-color: currentcolor } .a::selection { color: unset !important }`,
+          "#444",
+        ],
+        [
           "currentcolor when its own color is undefined",
           `.a { color: #444444 } .a::selection { color: var(--undefined); background-color: currentcolor }`,
           "#444",
@@ -535,6 +555,19 @@ describe.each(stylesheetRoutes)("::selection, %s", (_route, register) => {
         )) {
           expect(props.selectionColor).toBe("#222");
         }
+      });
+
+      test("an !important background wins over an explicit selectionColor prop", () => {
+        register(
+          `.a::selection { background-color: #222222 !important }`,
+          options,
+        );
+
+        render(
+          <TextInput testID={testID} className="a" selectionColor="red" />,
+        );
+
+        expect(screen.getByTestId(testID).props.selectionColor).toBe("#222");
       });
 
       test("an explicit selectionColor prop wins, as it does over color", () => {
@@ -596,6 +629,23 @@ test.each([
     colorScheme.set("dark");
   });
   expect(screen.getByTestId(testID).props.selectionColor).toBe("#222");
+});
+
+test("a ::selection background's currentcolor in an ancestor's variable is the ::selection's color", () => {
+  registerCSS(`
+    .parent { color: #999999; --x: currentcolor }
+    .other { --x: #222222 }
+    .a { color: #444444 }
+    .a::selection { color: #111111; background-color: var(--x) }
+  `);
+
+  render(
+    <View className="parent">
+      <TextInput testID={testID} className="a" />
+    </View>,
+  );
+
+  expect(screen.getByTestId(testID).props.selectionColor).toBe("#111");
 });
 
 test("a ::selection background's currentcolor follows an inherited color", () => {

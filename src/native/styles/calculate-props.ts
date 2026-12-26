@@ -237,12 +237,16 @@ export function calculateProps(
   const background = hasPseudoElement ? selectionBackground(rules) : undefined;
   if (background !== undefined) {
     const variables = collectInlineVariables(rules, baseInlineVariables);
+    let color: unknown;
     for (const rule of rules) {
       if (VAR_SYMBOL in rule || rule.pe !== "selection" || !rule.v) continue;
       for (const variable of rule.v) variables[variable[0]] = variable[1];
+      // A ::selection rule only declares selectionColor. The last one wins, even if its color resolves to nothing
+      if (rule.d) {
+        color = (rule.s[S.Important] ? important : normal)?.selectionColor;
+      }
     }
     // currentcolor is the ::selection's own color here, even through a variable. Without one, it is the element's
-    const color = important?.selectionColor ?? normal?.selectionColor;
     if (color !== undefined) variables["__rn-css-color"] = color;
 
     const value = resolveValue(background.value, get, {
