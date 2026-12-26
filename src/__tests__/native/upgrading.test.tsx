@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { Profiler, useEffect } from "react";
 
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Text } from "react-native-css/components/Text";
@@ -117,6 +117,44 @@ test("will-change-pressable", () => {
   // The View was a Pressable from the start, so the child never remounted
   expect(mounted).toHaveBeenCalledTimes(1);
   expect(log.mock.calls).toEqual([]);
+});
+
+test("adding an active style", () => {
+  registerCSS(`.my-class:active { width: 1px; }`);
+
+  render(<View testID={parentID} />);
+  screen.rerender(<View testID={parentID} className="my-class" />);
+
+  expect(log.mock.calls).toEqual([
+    [
+      "ReactNativeCss: className 'my-class' added or removed a pressable state after the initial render. This causes the components state to be reset and all children be re-mounted. This will cause unexpected behavior. Use the className 'will-change-pressable' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.",
+    ],
+  ]);
+});
+
+test("will-change-pressable rerenders nothing on press by itself", () => {
+  // Registers the will-change classes
+  registerCSS("");
+
+  const onRender = jest.fn();
+  render(
+    <Profiler id={parentID} onRender={onRender}>
+      <View
+        testID={parentID}
+        className="will-change-pressable will-change-variable"
+      >
+        <Text />
+      </View>
+    </Profiler>,
+  );
+
+  const parent = screen.getByTestId(parentID);
+  expect(parent.props.onResponderGrant).toBeDefined();
+
+  onRender.mockClear();
+  fireEvent(parent, "pressIn");
+  fireEvent(parent, "pressOut");
+  expect(onRender).not.toHaveBeenCalled();
 });
 
 test("removing a class whose media query never matched warns about nothing", () => {

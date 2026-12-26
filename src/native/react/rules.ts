@@ -350,6 +350,11 @@ export function updateRules(
 
       if (rule.p) {
         checkedInteractions = true;
+        // will-change-pressable sets nothing, so don't observe presses for it
+        if (rule.p.a && !rule.d && !rule.v && !rule.c) {
+          activeFamily(weakKey);
+          continue;
+        }
       }
 
       if (
