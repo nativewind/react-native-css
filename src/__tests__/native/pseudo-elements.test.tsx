@@ -435,6 +435,16 @@ describe.each(stylesheetRoutes)("::selection, %s", (_route, register) => {
           "#111",
         ],
         [
+          "an unset background",
+          `.a::selection { color: #111111; background-color: unset }`,
+          "#111",
+        ],
+        [
+          "a variable holding unset",
+          `.a::selection { --x: unset; color: #111111; background-color: var(--x) } .b::selection { --x: #222222 }`,
+          "#111",
+        ],
+        [
           "transparent",
           `.a::selection { color: #111111; background-color: transparent }`,
           "#0000",

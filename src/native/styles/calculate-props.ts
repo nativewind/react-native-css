@@ -253,8 +253,8 @@ export function calculateProps(
     });
 
     // The highlight React Native draws is the background, so it replaces `color`. They are different properties, so
-    // !important on `color` doesn't change that
-    if (value !== undefined) {
+    // !important on `color` doesn't change that. `unset` resolves to null, which leaves `color` in place
+    if (value !== undefined && value !== null) {
       if (background.important) {
         (important ??= {}).selectionColor = value;
       } else {
