@@ -58,9 +58,6 @@ const readsCustomProperty = (value: unknown, name: string): boolean =>
     (value[2] === name || (Array.isArray(value[2]) && value[2][0] === name))) ||
     value.some((entry) => readsCustomProperty(entry, name)));
 
-/** The color a ::selection rule keeps as a variable, for currentcolor in its background */
-const textColor = (color: string) => [["__rn-css-selection-color", color]];
-
 const pseudoElements = [
   {
     selector: "::selection",
@@ -116,10 +113,7 @@ describe.each(pseudoElements)(
         inlineVariablesOff,
       ).rules;
 
-      expect(scoped?.v).toStrictEqual([
-        ...(pseudoElement === "selection" ? textColor("#f00") : []),
-        ["brand", "#123456"],
-      ]);
+      expect(scoped?.v).toStrictEqual([["brand", "#123456"]]);
     });
   },
 );
@@ -131,7 +125,7 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
-          v: textColor("#f00"),
+          v: [],
         },
       ],
       warnings: {},
@@ -155,8 +149,7 @@ describe("::selection", () => {
       rules: [
         {
           pe: "selection",
-          v: [],
-          d: [["#f00", ["__rn-css-selection-background"]]],
+          v: [["__rn-css-selection-background", "#f00"]],
         },
       ],
       warnings: {},
@@ -196,7 +189,7 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
-          v: textColor("#f00"),
+          v: [],
         },
       ],
       warnings: { values: { "::selection": ["width"] } },
@@ -221,7 +214,7 @@ describe("::selection", () => {
       {
         pe: "selection",
         d: [["#f00", ["selectionColor"]]],
-        v: textColor("#f00"),
+        v: [],
       },
     ]);
     expect(warnings.values?.["::selection"]).toContain("transitionProperty");
@@ -239,7 +232,7 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
-          v: textColor("#f00"),
+          v: [],
         },
       ],
       warnings: { values: { "::selection": ["container"] } },
@@ -255,7 +248,7 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
-          v: textColor("#f00"),
+          v: [],
         },
       ],
       warnings: {},
@@ -272,7 +265,7 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
-          v: textColor("#f00"),
+          v: [],
         },
       ],
       warnings: { values: { "::selection": ["transform"] } },
@@ -312,7 +305,7 @@ describe("::selection", () => {
     const dark = {
       pe: "selection",
       d: [["#654321", ["selectionColor"]]],
-      v: textColor("#123456"),
+      v: [],
       m: [["=", "prefers-color-scheme", "dark"]],
     };
 
@@ -323,7 +316,7 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#123456", ["selectionColor"]]],
-          v: textColor("#123456"),
+          v: [],
         },
         // An element's color: light-dark() emits its dark rule twice as well
         dark,
@@ -343,7 +336,7 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
-          v: textColor("#f00"),
+          v: [],
           m: [[">=", "width", 100]],
           p: { h: 1 },
           aq: [["d", "x"]],
@@ -363,7 +356,7 @@ describe("::selection", () => {
         {
           pe: "selection",
           d: [["#f00", ["selectionColor"]]],
-          v: textColor("#f00"),
+          v: [],
           cq: [{ m: [">=", "width", 100] }],
         },
       ],
@@ -451,7 +444,7 @@ describe("a pseudo-element's custom properties", () => {
       {
         pe: "selection",
         d: [["#123456", ["selectionColor"]]],
-        v: textColor("#123456"),
+        v: [],
       },
     ]);
   });
@@ -514,7 +507,7 @@ describe("rules without a pseudo-element", () => {
       {
         pe: "selection",
         d: [["#f00", ["selectionColor"]]],
-        v: [...textColor("#f00"), ["x", "#123456"]],
+        v: [["x", "#123456"]],
       },
     ]);
     expect(compileFor(css, "b", inlineVariablesOff).rules).toStrictEqual([
