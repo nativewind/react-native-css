@@ -102,7 +102,7 @@ test.each([
 
   const { props } = screen.getByTestId(testID);
   expect(props.selectionColor).toBe(expected);
-  expect(props.style).not.toHaveProperty("backgroundColor");
+  expect(props).not.toHaveProperty("style.backgroundColor");
 });
 
 test("selection: only a background whose conditions match replaces the text color", async () => {
