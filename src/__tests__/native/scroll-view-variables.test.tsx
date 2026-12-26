@@ -5,6 +5,8 @@ import {
   type ReactElement,
 } from "react";
 import {
+  FlatList as RNFlatList,
+  ImageBackground as RNImageBackground,
   ScrollView as RNScrollView,
   SectionList as RNSectionList,
   View as RNView,
@@ -12,6 +14,7 @@ import {
 
 import { render, screen } from "@testing-library/react-native";
 import { FlatList } from "react-native-css/components/FlatList";
+import { ImageBackground } from "react-native-css/components/ImageBackground";
 import { ScrollView } from "react-native-css/components/ScrollView";
 import { Text } from "react-native-css/components/Text";
 import { View } from "react-native-css/components/View";
@@ -212,12 +215,13 @@ test("a component with a single className prop keeps its children too", () => {
 
 // `contentContainerStyle` is a view inside the one `style` sets, so it inherits variables and doesn't hand them up
 test.each([
-  ["only the content container sets it", "read", "two", 9, 2],
-  ["the content container inherits it", "one", "read", 1, 1],
+  ["only the content container sets it", "read", "two read", 9, 2],
+  ["the content container inherits it", "one read", "read", 1, 1],
   ["each sets its own", "one read", "two read", 1, 2],
 ])("a variable where %s", (_, className, contentClassName, outer, inner) => {
+  // .one is more specific, but the content container's own value still wins inside it
   registerCSS(`
-    .one { --size: 1px }
+    .one.one { --size: 1px }
     .two { --size: 2px }
     .read { width: var(--size, 9px) }
   `);
@@ -235,17 +239,10 @@ test.each([
   const list = screen.UNSAFE_getByType(RNScrollView as ComponentType<object>)
     .props as { style?: object; contentContainerStyle?: object };
 
-  // With no class of its own that reads it, a style has no width
-  expect(list.style).toStrictEqual(
-    className === "one" ? undefined : { width: outer },
-  );
-  expect(list.contentContainerStyle).toStrictEqual(
-    contentClassName === "two" ? undefined : { width: inner },
-  );
+  expect(list.style).toStrictEqual({ width: outer });
+  expect(list.contentContainerStyle).toStrictEqual({ width: inner });
   // Children are inside both, so the content container's value reaches them
-  expect(screen.getByTestId("child")).toHaveStyle({
-    width: contentClassName === "read" ? 1 : 2,
-  });
+  expect(screen.getByTestId("child")).toHaveStyle({ width: inner });
 });
 
 test("the content container's font size, colour and transform variables stay in it", () => {
@@ -278,19 +275,106 @@ test("the content container's font size, colour and transform variables stay in 
 });
 
 test("vars() still wins over the content container's classes", () => {
+  // Declared twice, as the compiler inlines a variable with one value
   registerCSS(`
     .one { --size: 1px }
     .two { --size: 2px; width: var(--size) }
   `);
 
   render(
-    <ScrollView
-      contentContainerClassName="two"
-      contentContainerStyle={vars({ "--size": "3px" })}
+    <>
+      <ScrollView
+        contentContainerClassName="two"
+        contentContainerStyle={vars({ "--size": "3px" })}
+      />
+      <ScrollView
+        style={vars({ "--size": "3px" })}
+        contentContainerClassName="two"
+      />
+    </>,
+  );
+
+  for (const list of screen.UNSAFE_getAllByType(
+    RNScrollView as ComponentType<object>,
+  )) {
+    expect(list.props).toHaveProperty("contentContainerStyle", { width: 3 });
+  }
+});
+
+test("two targets inside style don't see each other's variables", () => {
+  registerCSS(`
+    .one { --size: 1px }
+    .two { --size: 2px }
+    .read { width: var(--size) }
+  `);
+
+  render(
+    <FlatList
+      data={[]}
+      renderItem={null}
+      className="one"
+      contentContainerClassName="two read"
+      ListHeaderComponentClassName="read"
     />,
   );
 
-  const list = screen.UNSAFE_getByType(RNScrollView as ComponentType<object>)
-    .props as { contentContainerStyle: object };
-  expect(list.contentContainerStyle).toStrictEqual({ width: 3 });
+  expect(
+    screen.UNSAFE_getByType(RNFlatList as ComponentType<object>).props,
+  ).toMatchObject({
+    contentContainerStyle: { width: 2 },
+    ListHeaderComponentStyle: { width: 1 },
+  });
+});
+
+test("an animation shorthand reads its own target's variables", () => {
+  registerCSS(`
+    .one { --time: 1s }
+    .two { --time: 2s }
+    .fade { animation: fade var(--time) }
+    @keyframes fade { to { opacity: 1 } }
+  `);
+
+  render(
+    <ScrollView className="one fade" contentContainerClassName="two fade" />,
+  );
+
+  const { props } = screen.UNSAFE_getByType(
+    RNScrollView as ComponentType<object>,
+  );
+  expect(props).toHaveProperty("jestInlineStyle.animationDuration", 1000);
+  expect(props).toHaveProperty("contentContainerStyle.animationDuration", 2000);
+});
+
+// These set a prop of the component itself, so every target's rules compete for it
+test("a target that declares variables doesn't win a shared prop out of order", () => {
+  registerCSS(`
+    .cover.cover { object-fit: cover }
+    .contain { object-fit: contain; font-size: 20px }
+  `);
+
+  render(
+    <ImageBackground
+      source={{}}
+      className="cover"
+      imageClassName="contain"
+      testID="image"
+    />,
+  );
+
+  expect(
+    screen.UNSAFE_getByType(RNImageBackground as ComponentType<object>).props,
+  ).toHaveProperty("contentFit", "cover");
+});
+
+test("a ::selection background wins over a color from another target", () => {
+  registerCSS(`
+    .highlight::selection { background-color: red }
+    .text::selection { color: blue }
+  `);
+
+  render(<ScrollView className="highlight" contentContainerClassName="text" />);
+
+  expect(
+    screen.UNSAFE_getByType(RNScrollView as ComponentType<object>).props,
+  ).toHaveProperty("selectionColor", "#f00");
 });
