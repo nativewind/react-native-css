@@ -83,7 +83,7 @@ export function postProcessStyleFunction(value: StyleDescriptor): [
 }
 
 /**
- * Where `::selection { background-color }` is written until calculateProps gives it to selectionColor, over whatever
- * `::selection { color }` set
+ * The variable that holds `::selection { background-color }`, as written, until calculateProps knows the ::selection's
+ * own color. That is what currentcolor means in it, even through other variables
  */
 export const SELECTION_BACKGROUND = "__rn-css-selection-background";
