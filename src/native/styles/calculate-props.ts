@@ -108,7 +108,6 @@ export function calculateProps(
   let writtenEdges = 0;
 
   const transforms: TransformRecord[] = [];
-  let hasPseudoElement = false;
 
   for (const rule of rules) {
     if (VAR_SYMBOL in rule && typeof rule[VAR_SYMBOL] !== "string") {
@@ -123,8 +122,6 @@ export function calculateProps(
     if (VAR_SYMBOL in rule || !rule.d) {
       continue;
     }
-
-    if (rule.pe) hasPseudoElement = true;
 
     const variables = scopes
       ? variablesOf(scopes, rule.target, rule.pe, inlineVariables)
@@ -216,27 +213,34 @@ export function calculateProps(
     );
   }
 
-  const background = hasPseudoElement ? selectionBackground(rules) : undefined;
+  // The background is a variable, so it always has a scope
+  const background = scopes ? selectionBackground(rules) : undefined;
   if (background !== undefined) {
-    const variables = collectInlineVariables(rules, baseInlineVariables);
-    let color: unknown;
-    for (const rule of rules) {
-      if (VAR_SYMBOL in rule || rule.pe !== "selection" || !rule.v) continue;
-      for (const variable of rule.v) variables[variable[0]] = variable[1];
-      // A ::selection rule only declares selectionColor. The last one wins, even if its color resolves to nothing
-      if (rule.d) {
-        color = (rule.s[S.Important] ? important : normal)?.selectionColor;
-      }
-    }
-    // currentcolor is the ::selection's own color here, even through a variable. Without one, it is the element's
-    if (color !== undefined) variables["__rn-css-color"] = color;
-
-    const value = resolveValue(background.value, get, {
-      inlineVariables: variables,
+    const options: ResolveValueOptions = {
+      inlineVariables: collectInlineVariables(
+        rules,
+        background.target,
+        baseInlineVariables,
+        "selection",
+      ),
       inheritedVariables,
       renderGuards: guards,
       calculateProps,
-    });
+    };
+    // currentcolor is the ::selection's own color here, even through a variable. Without one, it is the element's
+    if (background.color !== undefined) {
+      const color = resolveValue(background.color, get, {
+        ...options,
+        // A copy, as a resolved value is cached in it, and the background can read the same variable with another currentcolor
+        inlineVariables: { ...options.inlineVariables! },
+      });
+      // null is `unset`
+      if (color !== undefined && color !== null) {
+        options.inlineVariables!["__rn-css-color"] = color as StyleDescriptor;
+      }
+    }
+
+    const value = resolveValue(background.value, get, options);
 
     // The highlight React Native draws is the background, so it replaces `color`. They are different properties, so
     // !important on `color` doesn't change that. `unset` resolves to null, which leaves `color` in place
@@ -259,7 +263,7 @@ export function calculateProps(
   };
 }
 
-// The background that wins the cascade between the ::selection rules
+// The background that wins the cascade between the ::selection rules, and the color its own target's ::selection has
 function selectionBackground(rules: Rules) {
   for (let i = rules.length - 1; i >= 0; i--) {
     const rule = rules[i]!;
@@ -267,9 +271,27 @@ function selectionBackground(rules: Rules) {
     for (let j = rule.v.length - 1; j >= 0; j--) {
       const [name, value] = rule.v[j]!;
       if (name === SELECTION_BACKGROUND) {
-        return { value, important: Boolean(rule.s[S.Important]) };
+        const target = rule.target || "style";
+        return {
+          value,
+          target,
+          color: selectionColor(rules, target),
+          important: Boolean(rule.s[S.Important]),
+        };
       }
     }
+  }
+  return undefined;
+}
+
+// A ::selection rule only declares selectionColor. The last one wins, even if its color resolves to nothing
+function selectionColor(rules: Rules, target: Target): StyleDescriptor {
+  for (let i = rules.length - 1; i >= 0; i--) {
+    const rule = rules[i]!;
+    if (VAR_SYMBOL in rule || rule.pe !== "selection" || !rule.d) continue;
+    if (!samePath(rule.target || "style", target)) continue;
+    const declaration = rule.d[rule.d.length - 1];
+    if (Array.isArray(declaration)) return declaration[0];
   }
   return undefined;
 }
@@ -393,12 +415,13 @@ function collectInlineVariables(
   rules: Rules,
   path: Target,
   base?: InlineVariable,
+  pe?: StyleRule["pe"],
 ): InlineVariable {
   const inline: InlineVariable = base
     ? { ...base }
     : { [VAR_SYMBOL]: "inline" };
   const scopes = assignVariables(rules, inline);
-  return scopes ? variablesOf(scopes, path, undefined, inline) : inline;
+  return scopes ? variablesOf(scopes, path, pe, inline) : inline;
 }
 
 /** A transform property's declaration, kept until every rule has been walked */

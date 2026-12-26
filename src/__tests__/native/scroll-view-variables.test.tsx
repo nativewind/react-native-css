@@ -410,3 +410,25 @@ test("a target's ::selection doesn't read another's ::selection variables", () =
     screen.UNSAFE_getByType(RNScrollView as ComponentType<object>).props,
   ).toHaveProperty("selectionColor", "green");
 });
+
+test.each([
+  ["its ::selection variables", ".other::selection { --highlight: blue }"],
+  ["its own variables", ".other { --highlight: blue }"],
+  ["its ::selection color", ".other::selection { color: blue }"],
+  ["its color", ".other { color: blue }"],
+])("a ::selection background doesn't read another target's: %s", (_, css) => {
+  registerCSS(`
+    .tint::selection { --highlight: currentcolor }
+    .highlight { color: red }
+    .highlight::selection { background-color: var(--highlight, currentcolor) }
+    ${css}
+  `);
+
+  render(
+    <ScrollView className="highlight" contentContainerClassName="other" />,
+  );
+
+  expect(
+    screen.UNSAFE_getByType(RNScrollView as ComponentType<object>).props,
+  ).toHaveProperty("selectionColor", "#f00");
+});
