@@ -216,17 +216,18 @@ describe("a var() fallback that is a function gives what it would on its own", (
   });
 });
 
-// React Native throws on a list where it takes one value
+// React Native throws on a list or a boolean where it takes one value
 test.each([
   "translateX(5px var(--missing))",
   "translateY(var(--list))",
   "translateX(var(--missing, 5px, 6px))",
+  "translateX(var(--flag))",
   "scaleX(2 var(--missing))",
   "rotateX(5deg var(--missing))",
-])("a transform function takes no list: %s", (value) => {
+])("a transform function takes one value: %s", (value) => {
   registerCSS(`
-    .my-class { --list: 1px 2px; transform: ${value}; }
-    .other { --list: 0; }
+    .my-class { --list: 1px 2px; --flag: true; transform: ${value}; }
+    .other { --list: 0; --flag: 0; }
   `);
   render(<View testID={testID} className="my-class" />);
 

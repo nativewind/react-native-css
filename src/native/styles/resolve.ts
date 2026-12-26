@@ -343,15 +343,15 @@ export function resolveValue(
               angleKeys.has(name) &&
                 (typeof resolved !== "object" || Array.isArray(resolved))
               ? angleComponent(resolved)
-              : (typeof resolved === "string" &&
-                    !(name === "translateX" || name === "translateY"
-                      ? isTranslateComponent(resolved)
-                      : isTransformComponent(resolved))) ||
-                  // A list is no length either
-                  (Array.isArray(resolved) &&
-                    (name === "translateX" || name === "translateY"))
-                ? null
-                : resolved;
+              : (name === "translateX" || name === "translateY") &&
+                  (typeof resolved !== "object" || Array.isArray(resolved))
+                ? isTranslateComponent(resolved)
+                  ? resolved
+                  : null
+                : typeof resolved === "string" &&
+                    !isTransformComponent(resolved)
+                  ? null
+                  : resolved;
 
         return component === undefined || component === null
           ? null
