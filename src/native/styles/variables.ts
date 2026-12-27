@@ -188,12 +188,12 @@ function isInitial(value: unknown) {
   return Array.isArray(value) && value.length === 2 && value[1] === "initial";
 }
 
-function inherits(name: string, get: Getter) {
+export function inherits(name: string, get: Getter) {
   return get(registeredInheritance(name));
 }
 
 // A value that inherits is computed where it is declared, so its references to non-inheriting properties take that scope's own values
-function substituteOwnValues(
+export function substituteOwnValues(
   value: StyleDescriptor,
   ownValue: (name: string) => StyleDescriptor,
   get: Getter,
@@ -249,10 +249,12 @@ function substituteOwnValues(
   history.add(name);
   let own: StyleDescriptor;
   try {
+    const declared = ownValue(name) ?? get(universalVariables(name));
+    // Substituted as it is, `initial` would apply to the variable that reads this one
     own = substitute(
-      ownValue(name) ??
-        get(universalVariables(name)) ??
-        get(registeredInitialValues(name)),
+      declared === undefined || isInitial(declared)
+        ? get(registeredInitialValues(name))
+        : declared,
     );
   } finally {
     history.delete(name);
