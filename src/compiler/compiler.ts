@@ -621,7 +621,7 @@ function registerProperties(
   registrations: ReadonlyMap<string, PropertyRule>,
   builder: StylesheetBuilder,
 ): void {
-  for (const [name, { inherits, initialValue, syntax }] of registrations) {
+  for (const [name, { inherits, initialValue }] of registrations) {
     const value =
       initialValue == null
         ? undefined
@@ -632,12 +632,7 @@ function registerProperties(
       continue;
     }
 
-    builder.registerProperty(
-      name.slice(2),
-      inherits,
-      value,
-      syntax.type !== "universal",
-    );
+    builder.registerProperty(name.slice(2), inherits, value);
   }
 }
 

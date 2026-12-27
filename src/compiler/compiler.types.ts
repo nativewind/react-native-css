@@ -52,8 +52,6 @@ export interface ReactNativeCssStyleSheet {
   vu?: RootVariables;
   /** Registered Properties */
   vp?: PropertyRegistration[];
-  /** Registered properties whose syntax is other than "*" */
-  vt?: string[];
 }
 
 /********************************    Styles    ********************************/

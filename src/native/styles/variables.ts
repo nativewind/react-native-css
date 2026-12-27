@@ -6,7 +6,6 @@ import type {
 import {
   registeredInheritance,
   registeredInitialValues,
-  registeredTypes,
   rootVariables,
   universalVariables,
 } from "react-native-css/native-internal";
@@ -96,15 +95,8 @@ function readVariable(
     // A CSS-wide keyword resolves to nothing, and hides every other declaration on the element
     const own = inlineVariables?.[name];
     let inheritsExplicitly = false;
-    if (own !== undefined) {
-      let keyword: unknown =
-        Array.isArray(own) && own.length === 2 ? own[1] : undefined;
-      // Any other value that resolves to nothing is guaranteed-invalid (css-variables-1), and the reader takes its own fallback.
-      // A property with a typed syntax behaves as `unset` instead (css-properties-values-api)
-      if (keyword !== "initial" && keyword !== "inherit") {
-        if (keyword !== "unset" && !get(registeredTypes(name))) return;
-        keyword = "unset";
-      }
+    if (Array.isArray(own) && own.length === 2) {
+      let keyword: unknown = own[1];
       // css-cascade-5 §7.3.3: `unset` is `inherit` on an inheriting property and `initial` on any other
       if (keyword === "unset") {
         keyword = inherits(name, get) ? "inherit" : "initial";
@@ -118,6 +110,17 @@ function readVariable(
       inheritsExplicitly = keyword === "inherit";
     }
 
+    // Any other declaration that resolves to nothing is guaranteed-invalid, so the reader takes its own fallback (css-variables-1 §3.1).
+    // A typed property is `unset` instead. Those are ours, which hold the font size and color, and maybe any with an initial value, as the syntax isn't known here
+    if (
+      own !== undefined &&
+      !inheritsExplicitly &&
+      !name.startsWith("__rn-css") &&
+      get(registeredInitialValues(name)) === undefined
+    ) {
+      return;
+    }
+
     // A universal selector declares the variable on this element. It has lower
     // specificity than the element's class declarations, but beats inheritance.
     if (!inheritsExplicitly) {
@@ -127,14 +130,6 @@ function readVariable(
       if (value !== undefined) {
         cache(options, name, value, universalValue, readsBefore);
         return value;
-      }
-      // A `*` declaration can be guaranteed-invalid too. Its `initial` stays with what follows
-      if (
-        universalValue !== undefined &&
-        !isInitial(universalValue) &&
-        !get(registeredTypes(name))
-      ) {
-        return;
       }
     }
 

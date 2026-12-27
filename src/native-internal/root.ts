@@ -47,11 +47,6 @@ const registeredInheritanceFamily = () => {
   return family<string, Observable<boolean>>(() => observable(true));
 };
 
-// Whether a registration's syntax is other than "*"
-const registeredTypeFamily = () => {
-  return family<string, Observable<boolean>>(() => observable(false));
-};
-
 interface RootVariableRegistries {
   root: ReturnType<typeof rootVariableFamily>;
   universal: ReturnType<typeof rootVariableFamily>;
@@ -66,9 +61,6 @@ declare global {
     | undefined;
   var __react_native_css_registered_inheritance:
     | ReturnType<typeof registeredInheritanceFamily>
-    | undefined;
-  var __react_native_css_registered_types:
-    | ReturnType<typeof registeredTypeFamily>
     | undefined;
 }
 
@@ -108,7 +100,6 @@ globalThis.__react_native_css_registered_initial_values ??=
   registeredInitialValueFamily();
 globalThis.__react_native_css_registered_inheritance ??=
   registeredInheritanceFamily();
-globalThis.__react_native_css_registered_types ??= registeredTypeFamily();
 
 export const registeredInitialValues =
   globalThis.__react_native_css_registered_initial_values;
@@ -116,15 +107,12 @@ export const registeredInitialValues =
 export const registeredInheritance =
   globalThis.__react_native_css_registered_inheritance;
 
-export const registeredTypes = globalThis.__react_native_css_registered_types;
-
 // Clearing suffices between tests, where nothing stays mounted to strand
 export function resetVariableRegistries() {
   rootVariables.clear();
   universalVariables.clear();
   registeredInitialValues.clear();
   registeredInheritance.clear();
-  registeredTypes.clear();
 
   seedRootRegistry(rootVariables);
 }

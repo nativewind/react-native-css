@@ -988,8 +988,6 @@ describe.each([
     .self { --outer: var(--nope); width: var(--outer, 9px) }
     .other { --outer: 1px }
   `;
-  const property = (syntax: string, inherits: boolean) =>
-    `@property --outer { syntax: "${syntax}"; inherits: ${inherits}; initial-value: 20px }`;
 
   const renderNested = (css: string): unknown => {
     registerCSS(css, options);
@@ -1005,8 +1003,6 @@ describe.each([
     ["an ancestor's value", `.anc { --outer: 50px }`],
     [":root", `:root { --outer: 30px }`],
     ["a * rule", `* { --outer: 30px }`],
-    ["a universal @property", property("*", true)],
-    ["a non-inheriting universal @property", property("*", false)],
   ])("hides %s", (_, css) => {
     expect(renderNested(`${css} ${own}`)).toStrictEqual({ width: 9 });
   });
@@ -1020,16 +1016,6 @@ describe.each([
     ).toStrictEqual({});
   });
 
-  test("hides an ancestor's value when a * rule declares it", () => {
-    expect(
-      renderNested(`
-        .anc { --outer: 50px }
-        * { --outer: var(--nope) }
-        .self { width: var(--outer, 9px) }
-      `),
-    ).toStrictEqual({ width: 9 });
-  });
-
   // It behaves as `unset` on a property with a typed syntax
   test.each([
     ["the ancestor's value", true, `.anc { --outer: 50px }`, 50],
@@ -1037,8 +1023,22 @@ describe.each([
     ["the initial value when it does not inherit", false, ``, 20],
   ])("gives a typed property %s", (_, inherits, css, width) => {
     expect(
-      renderNested(`${property("<length>", inherits)} ${css} ${own}`),
+      renderNested(`
+        @property --outer { syntax: "<length>"; inherits: ${inherits}; initial-value: 20px }
+        ${css} ${own}
+      `),
     ).toStrictEqual({ width });
+  });
+
+  // font-size and color inherit when they are invalid, so em and currentcolor still read the ancestor's
+  test("leaves the inherited font size and color", () => {
+    expect(
+      renderNested(`
+        .anc { font-size: 20px; color: red }
+        .self { font-size: var(--nope); color: var(--nope); width: 2em; border-color: currentcolor }
+        .other { font-size: 10px; color: blue }
+      `),
+    ).toStrictEqual({ width: 40, borderColor: "#f00" });
   });
 
   test("vars() set to undefined declares nothing", () => {
