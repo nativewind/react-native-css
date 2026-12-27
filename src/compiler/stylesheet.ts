@@ -83,6 +83,7 @@ export class StylesheetBuilder {
       rootVariables?: VariableRecord;
       universalVariables?: VariableRecord;
       propertyRegistrations?: Record<string, PropertyRegistration>;
+      typedProperties?: Set<string>;
       animations?: AnimationRecord;
       rem: number;
       ruleOrder: number;
@@ -211,6 +212,10 @@ export class StylesheetBuilder {
 
     if (this.shared.propertyRegistrations) {
       stylesheetOptions.vp = Object.values(this.shared.propertyRegistrations);
+    }
+
+    if (this.shared.typedProperties) {
+      stylesheetOptions.vt = [...this.shared.typedProperties];
     }
 
     if (this.shared.animations) {
@@ -794,12 +799,14 @@ export class StylesheetBuilder {
     name: string,
     inherits: boolean,
     initialValue: StyleDescriptor,
+    typed: boolean,
   ) {
     this.shared.propertyRegistrations ??= {};
     this.shared.propertyRegistrations[name] =
       initialValue === undefined
         ? [name, inherits]
         : [name, inherits, initialValue];
+    if (typed) (this.shared.typedProperties ??= new Set()).add(name);
   }
 
   newAnimationFrames(name: string) {

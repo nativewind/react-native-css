@@ -19,6 +19,7 @@ import {
   INITIAL_COLOR,
   registeredInheritance,
   registeredInitialValues,
+  registeredTypes,
   rootVariables,
   universalVariables,
 } from "./root";
@@ -26,6 +27,7 @@ import {
 export {
   registeredInheritance,
   registeredInitialValues,
+  registeredTypes,
   rootVariables,
   universalVariables,
 };
@@ -149,6 +151,7 @@ function createStyleCollection(): StyleCollectionType {
         for (const [name, inherits, initialValue] of options.vp ?? []) {
           registeredInheritance(name).set(inherits);
           registeredInitialValues(name).set(initialValue);
+          registeredTypes(name).set(options.vt?.includes(name) === true);
         }
       });
     },

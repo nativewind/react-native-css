@@ -977,3 +977,107 @@ test("an ancestor's changed variable doesn't warn that a publishing element adde
   expect(log).not.toHaveBeenCalled();
   log.mockRestore();
 });
+
+// An element's own declaration that has no value hides what it would otherwise read
+describe.each([
+  ["inlined", {}],
+  ["kept", { inlineVariables: false }],
+] as const)("an own var() without a value, variables %s", (_, options) => {
+  // Declared twice, so the variable is not folded into the declaration that reads it
+  const own = `
+    .self { --outer: var(--nope); width: var(--outer, 9px) }
+    .other { --outer: 1px }
+  `;
+  const property = (syntax: string, inherits: boolean) =>
+    `@property --outer { syntax: "${syntax}"; inherits: ${inherits}; initial-value: 20px }`;
+
+  const renderNested = (css: string): unknown => {
+    registerCSS(css, options);
+    render(
+      <View className="anc">
+        <View testID={testID} className="self" />
+      </View>,
+    );
+    return screen.getByTestId(testID).props.style;
+  };
+
+  test.each([
+    ["an ancestor's value", `.anc { --outer: 50px }`],
+    [":root", `:root { --outer: 30px }`],
+    ["a * rule", `* { --outer: 30px }`],
+    ["a universal @property", property("*", true)],
+    ["a non-inheriting universal @property", property("*", false)],
+  ])("hides %s", (_, css) => {
+    expect(renderNested(`${css} ${own}`)).toStrictEqual({ width: 9 });
+  });
+
+  test("leaves no value without a fallback", () => {
+    expect(
+      renderNested(`
+        .anc { --outer: 50px }
+        .self { --outer: var(--nope); width: var(--outer) }
+      `),
+    ).toStrictEqual({});
+  });
+
+  test("hides an ancestor's value when a * rule declares it", () => {
+    expect(
+      renderNested(`
+        .anc { --outer: 50px }
+        * { --outer: var(--nope) }
+        .self { width: var(--outer, 9px) }
+      `),
+    ).toStrictEqual({ width: 9 });
+  });
+
+  // It behaves as `unset` on a property with a typed syntax
+  test.each([
+    ["the ancestor's value", true, `.anc { --outer: 50px }`, 50],
+    ["the initial value", true, ``, 20],
+    ["the initial value when it does not inherit", false, ``, 20],
+  ])("gives a typed property %s", (_, inherits, css, width) => {
+    expect(
+      renderNested(`${property("<length>", inherits)} ${css} ${own}`),
+    ).toStrictEqual({ width });
+  });
+
+  test("vars() set to undefined declares nothing", () => {
+    registerCSS(
+      `.anc { --outer: 50px } .self { width: var(--outer, 9px) }`,
+      options,
+    );
+    render(
+      <View className="anc">
+        <View
+          testID={testID}
+          className="self"
+          style={vars({ "--outer": undefined })}
+        />
+      </View>,
+    );
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({ width: 50 });
+  });
+
+  test("follows an ancestor that later provides what the own value reads", () => {
+    registerCSS(
+      `.anc { --outer: 50px } .provides { --nope: 70px } ${own}`,
+      options,
+    );
+    const app = (className: string) => (
+      <View className={className}>
+        <View testID={testID} className="self" />
+      </View>
+    );
+    const style = (): unknown => screen.getByTestId(testID).props.style;
+
+    const { rerender } = render(app("anc"));
+    expect(style()).toStrictEqual({ width: 9 });
+
+    rerender(app("anc provides"));
+    expect(style()).toStrictEqual({ width: 70 });
+
+    rerender(app("anc"));
+    expect(style()).toStrictEqual({ width: 9 });
+  });
+});
