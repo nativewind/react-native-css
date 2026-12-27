@@ -90,7 +90,7 @@ const cases: [string, Kind, ComponentName[]][] = [
   ["container", "container", Object.keys(components) as ComponentName[]],
   ["animation", "animation", Object.keys(components) as ComponentName[]],
   ["transition", "animation", Object.keys(components) as ComponentName[]],
-  // Only a View is swapped for a Pressable. A styled() View is one
+  // Only a View is swapped for a Pressable. A styled() View is one, and Text is tested below
   ["press", "pressable", ["View", "styled"]],
 ];
 
@@ -100,6 +100,7 @@ describe.each(Object.keys(components) as ComponentName[])("%s", (name) => {
   test.each(cases)(
     "warns about '%s' only when it re-mounts",
     (className, kind, remounting) => {
+      if (name === "Text" && className === "press") return;
       const remounts = remounting.includes(name) ? 1 : 0;
       const [added, repeated, removed] = renderChanges(
         element({ className: "plain" }),
@@ -237,6 +238,25 @@ test("removing the only class names the prop that had it", () => {
       remounts: 1,
     },
   ]);
+});
+
+// The real Text renders another component once it has a press handler, but Jest's mock doesn't, so only the warning shows here
+test.each([
+  ["without press handlers", {}, 1],
+  ["with its own onPress", { onPress }, 0],
+  ["with its own onLongPress", { onLongPress: onPress }, 0],
+  ["that is disabled", { disabled: true }, 0],
+])("a Text %s taking an :active rule", (_label, props, warnings) => {
+  const [added, repeated] = renderChanges(
+    components.Text({ className: "plain", ...props }),
+    components.Text({ className: "press", ...props }),
+    components.Text({ className: "press", ...props }),
+  );
+
+  expect(added?.logs).toEqual(
+    Array(warnings).fill(remountWarning.pressable("className 'press'")),
+  );
+  expect(repeated?.logs).toEqual([]);
 });
 
 test("a View with its own onPress already is a Pressable", () => {

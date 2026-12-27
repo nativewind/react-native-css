@@ -1,5 +1,5 @@
 /* eslint-disable */
-import { View } from "react-native";
+import { Text, View } from "react-native";
 
 import type {
   InlineVariable,
@@ -114,17 +114,29 @@ function warnOnRemount(
       `ReactNativeCss: ${classNames()} added or removed an animation after the initial render. This causes the components state to be reset and all children be re-mounted. This will cause unexpected behavior. Use the className 'will-change-animation' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
     );
   } else if (
-    // Only a View is swapped for a Pressable, and one with its own onPress already is one
-    component === View &&
     pressable &&
     !previous.pressable &&
-    !previous.currentProps?.onPress &&
-    !currentProps?.onPress
+    !takesPresses(component, previous.currentProps) &&
+    !takesPresses(component, currentProps)
   ) {
     console.log(
       `ReactNativeCss: ${classNames()} added or removed a pressable state after the initial render. This causes the components state to be reset and all children be re-mounted. This will cause unexpected behavior. Use the className 'will-change-pressable' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
     );
   }
+}
+
+// A View is swapped for a Pressable, and React Native's Text swaps its own component, once either has a press handler. The others never change
+function takesPresses(
+  component: ComponentState["component"],
+  props: ComponentState["currentProps"],
+) {
+  return component === View
+    ? props?.onPress
+    : component !== Text ||
+        props?.onPress ||
+        props?.onLongPress ||
+        props?.onStartShouldSetResponder ||
+        props?.disabled;
 }
 
 function describeClassNames(
