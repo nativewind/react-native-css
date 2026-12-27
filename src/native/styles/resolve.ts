@@ -35,6 +35,7 @@ import {
   readTime,
   rem,
   restoreDimensionReads,
+  skipMissingToken,
   timeReads,
   TimeSymbol,
   vh,
@@ -340,6 +341,7 @@ export function resolveValue(
         }
       } else if (transformKeys.has(name)) {
         // translate, rotate, scale, etc.
+        const readsBefore = dimensionReads;
         const timesBefore = timeReads;
         const resolved = simpleResolve(value[2], castToArray);
         // No perspective, which adds nothing to the list. The other functions take no keyword
@@ -352,7 +354,11 @@ export function resolveValue(
             : isAnimatedValue(resolved)
               ? resolved
               : angleKeys.has(name)
-                ? angleComponent(resolved)
+                ? name === "rotateZ" &&
+                  resolved === 0 &&
+                  dimensionReads !== readsBefore
+                  ? null // 0ms or 0px, which is no angle
+                  : angleComponent(resolved)
                 : name === "translateX" || name === "translateY"
                   ? isTranslateComponent(resolved)
                     ? resolved
@@ -463,6 +469,7 @@ function resolveList(
         const resolved: unknown = resolveValue(tokens[0], get, options);
         if (!Array.isArray(resolved)) {
           if (resolved !== undefined) items!.push([resolved]);
+          else skipMissingToken();
           continue;
         }
         item = appendList(resolved, item, (items ??= []));
@@ -475,6 +482,7 @@ function resolveList(
           );
           if (!Array.isArray(resolved)) {
             if (resolved !== undefined) item.push(resolved);
+            else skipMissingToken();
           } else {
             item = appendList(resolved, item, (items ??= []));
           }
@@ -490,6 +498,7 @@ function resolveList(
       );
       if (!Array.isArray(resolved)) {
         if (resolved !== undefined) item.push(resolved);
+        else skipMissingToken();
       } else {
         item = appendList(resolved, item, (items ??= []));
       }

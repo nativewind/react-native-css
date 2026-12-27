@@ -11,6 +11,7 @@ import {
   isAnimatedValue,
   isTranslateComponent,
 } from "../transform-component";
+import { dimensionReads, missingTokens } from "../units";
 
 // A component left without a valid value makes the declaration invalid at computed-value time (css-variables-1 §3.1), which null carries
 export const scale: StyleFunctionResolver = (resolveValue, descriptor) => {
@@ -28,8 +29,11 @@ export const rotate: StyleFunctionResolver = (resolveValue, descriptor) => {
 
 // `skew(x)` is `skew(x, 0)` (css-transforms-1 §9)
 export const skew: StyleFunctionResolver = (resolveValue, descriptor) => {
+  const readsBefore = dimensionReads;
   const operands = commaOperands(resolveValue, descriptor[2]);
   if (operands === null || operands.length > 2) return null;
+  // 0ms and 0px are a plain 0 by now, but no angle
+  if (dimensionReads !== readsBefore && operands.includes(0)) return null;
 
   const x = skewComponent(operands[0]);
   const y = operands.length > 1 ? skewComponent(operands[1]) : "0deg";
@@ -42,10 +46,13 @@ function commaOperands(
   resolveValue: SimpleResolveValue,
   args: StyleDescriptor,
 ): unknown[] | null {
+  const missingBefore = missingTokens;
   // A lone var() can supply the whole list
   const list: unknown = isStyleDescriptorArray(args)
     ? args
     : resolveValue(args);
+  // The arguments after a missing one would take its place
+  if (missingTokens !== missingBefore) return null;
   if (!isStyleDescriptorArray(list)) return [list];
 
   const operands: unknown[] = [];

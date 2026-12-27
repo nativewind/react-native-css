@@ -17,6 +17,13 @@ export function readTime(value: number): number {
   return readDimension(value);
 }
 
+/** How many of a list's tokens had no value and were left out, so a function can tell that an argument is missing */
+export let missingTokens = 0;
+
+export function skipMissingToken() {
+  missingTokens++;
+}
+
 /** Forgets the reads since `count`, for a value worked out on the way that isn't part of the result */
 export function restoreDimensionReads(count: number) {
   dimensionReads = count;
