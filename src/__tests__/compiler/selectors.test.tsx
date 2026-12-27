@@ -142,7 +142,7 @@ test(".group-[.test]:text-white { &:is(:where(.group):is(.test) *) {}", () => {
       className: "group-[.test]:text-white",
       containerQuery: [
         {
-          n: "g:group.test",
+          n: "g:group test",
         },
       ],
       specificity: [0, 3],

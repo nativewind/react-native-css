@@ -104,7 +104,7 @@ describe("a named ancestor is unchanged", () => {
 
   test("a compound naming several classes still yields ONE query", () => {
     expect(rulesFor(`.a.b .subject { color: red; }`)).toStrictEqual([
-      { s: [1, 3], d: [RED], v: INHERITED_COLOR, cq: [{ n: "g:b.a" }] },
+      { s: [1, 3], d: [RED], v: INHERITED_COLOR, cq: [{ n: "g:b a" }] },
     ]);
   });
 

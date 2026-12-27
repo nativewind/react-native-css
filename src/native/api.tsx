@@ -1,5 +1,10 @@
 /* eslint-disable  */
-import { useContext, useEffect, useState, type ComponentType } from "react";
+import {
+  useContext,
+  useLayoutEffect,
+  useState,
+  type ComponentType,
+} from "react";
 import { Appearance, type ViewStyle } from "react-native";
 
 import { VariableContext } from "react-native-css/native-internal";
@@ -19,11 +24,11 @@ import { usePassthrough } from "./react/usePassthrough";
 import {
   cleanupEffect,
   colorScheme as colorSchemeObs,
+  observeReads,
+  recordRead,
   toVariableRecord,
   VAR_SYMBOL,
   type Effect,
-  type Getter,
-  type Observable,
 } from "./reactivity";
 import { resolveValue } from "./styles/resolve";
 
@@ -103,26 +108,28 @@ export function useNativeVariable(name: string): any {
 
   const inheritedVariables = useContext(VariableContext);
   const [, forceUpdate] = useState(0);
-  const [effect] = useState(() => {
-    const effect = {
-      observers: new Set<Observable<any, any>>(),
-      run: () => forceUpdate((state) => state + 1),
-    } satisfies Effect;
+  const [effect] = useState<Effect>(() => ({
+    run: () => forceUpdate((state) => state + 1),
+  }));
 
-    const get: Getter = (observable) => observable.get(effect);
+  // Render only reads. A render React discards never runs the cleanup below,
+  // so a subscription made here would keep this component's state alive.
+  const reads: unknown[] = [];
+  const value = commaListItems(
+    resolveValue(
+      [{}, "var", [name]],
+      (observable) => recordRead(reads, observable),
+      { inheritedVariables },
+    ),
+  );
 
-    return Object.assign(effect, { get });
+  // Runs on every commit, as a render can read other variables for an equal value
+  useLayoutEffect(() => {
+    if (observeReads(effect, reads) === "moved") effect.run();
+    return () => cleanupEffect(effect);
   });
 
-  useEffect(() => {
-    // React StrictMode replays setup after cleanup without another render.
-    if (effect.observers.size === 0) forceUpdate((state) => state + 1);
-    return () => cleanupEffect(effect);
-  }, [effect]);
-  cleanupEffect(effect);
-  return commaListItems(
-    resolveValue([{}, "var", [name]], effect.get, { inheritedVariables }),
-  );
+  return value;
 }
 
 /**
