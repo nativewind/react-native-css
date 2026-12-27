@@ -249,10 +249,12 @@ export function substituteOwnValues(
   history.add(name);
   let own: StyleDescriptor;
   try {
+    const declared = ownValue(name) ?? get(universalVariables(name));
+    // Substituted as it is, `initial` would apply to the variable that reads this one
     own = substitute(
-      ownValue(name) ??
-        get(universalVariables(name)) ??
-        get(registeredInitialValues(name)),
+      declared === undefined || isInitial(declared)
+        ? get(registeredInitialValues(name))
+        : declared,
     );
   } finally {
     history.delete(name);

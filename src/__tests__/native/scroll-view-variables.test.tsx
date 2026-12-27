@@ -508,6 +508,27 @@ describe.each([
       expect(listProps().contentContainerStyle).toStrictEqual({ width: 1 });
     });
 
+    test.each([
+      ["its initial value", "var(--start)", 5],
+      ["its initial value, not the fallback", "var(--start, 3px)", 5],
+      ["the fallback without one", "var(--size, 3px)", 3],
+    ])("set to initial gives what reads it %s", (_name, outer, width) => {
+      register(`
+        .one { --start: initial; --size: initial; --outer: ${outer} }
+        .two { --start: 1px; --size: 1px }
+        .read { width: var(--outer, 9px) }
+      `);
+
+      render(
+        <ScrollView className="one" contentContainerClassName="read">
+          <View testID="child" className="read" />
+        </ScrollView>,
+      );
+
+      expect(listProps().contentContainerStyle).toStrictEqual({ width });
+      expect(screen.getByTestId("child")).toHaveStyle({ width });
+    });
+
     test("can be named after an object method", () => {
       register(`
         @property --toString { syntax: "*"; inherits: false; }
@@ -621,26 +642,30 @@ test("vars() still reaches the content container with a variable that doesn't in
   expect(listProps().contentContainerStyle).toStrictEqual({ width: 3 });
 });
 
-test("an !important class that beats vars() keeps its variables on the element", () => {
-  registerSize(`
+// "1px" is also what the class sets
+test.each(["3px", "1px"])(
+  "an !important class that beats vars() keeps its variables on the element, with %s in vars()",
+  (size) => {
+    registerSize(`
     .one { --size: 1px !important; --outer: var(--size) !important }
     .two { --size: 2px }
     .read { width: var(--size, 9px); height: var(--outer) }
   `);
 
-  render(
-    <ScrollView
-      className="one"
-      style={vars({ "--size": "3px", "--outer": "4px" })}
-      contentContainerClassName="read"
-    />,
-  );
+    render(
+      <ScrollView
+        className="one"
+        style={vars({ "--size": size, "--outer": "4px" })}
+        contentContainerClassName="read"
+      />,
+    );
 
-  expect(listProps().contentContainerStyle).toStrictEqual({
-    width: 9,
-    height: 1,
-  });
-});
+    expect(listProps().contentContainerStyle).toStrictEqual({
+      width: 9,
+      height: 1,
+    });
+  },
+);
 
 test("an ancestor's variable that doesn't inherit stays out of every target", () => {
   registerSize(`

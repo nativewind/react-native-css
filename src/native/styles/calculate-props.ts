@@ -429,7 +429,7 @@ function inheritIntoBox(
     // css-properties-values-api §2: only an inheriting property reaches a child
     const reaches = inherits(name, get);
     if (reaches && !Array.isArray(value)) continue;
-    if (setByVars(rules, name, value)) continue;
+    if (setByVars(rules, name)) continue;
 
     if (reaches) {
       // Computed on the element, as for the children
@@ -449,20 +449,18 @@ function inheritIntoBox(
   return variables;
 }
 
-// Compares the value too, as an !important class outranks vars()
-function setByVars(
-  rules: Rules,
-  name: string,
-  value: StyleDescriptor,
-): boolean {
-  for (const rule of rules) {
-    if (
-      VAR_SYMBOL in rule &&
-      typeof rule[VAR_SYMBOL] === "string" &&
-      Object.hasOwn(rule, name) &&
-      (rule as InlineVariable)[name] === value
-    ) {
-      return true;
+// Whether the element's value comes from vars(). Last first, as an !important class comes after it
+function setByVars(rules: Rules, name: string): boolean {
+  for (let i = rules.length - 1; i >= 0; i--) {
+    const rule = rules[i]!;
+    if (VAR_SYMBOL in rule) {
+      if (typeof rule[VAR_SYMBOL] === "string" && Object.hasOwn(rule, name)) {
+        return true;
+      }
+    } else if (rule.v && !rule.target && !rule.pe) {
+      for (const variable of rule.v) {
+        if (variable[0] === name) return false;
+      }
     }
   }
   return false;
