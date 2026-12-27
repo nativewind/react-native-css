@@ -529,6 +529,23 @@ describe.each([
       expect(screen.getByTestId("child")).toHaveStyle({ width });
     });
 
+    test("without a value makes what reads it invalid, rather than the ancestor's", () => {
+      register(`
+        .ancestor { --outer: 50px }
+        .one { --outer: var(--size) }
+        .two { --size: 2px }
+        .read { width: var(--outer, 9px) }
+      `);
+
+      render(
+        <View className="ancestor">
+          <ScrollView className="one" contentContainerClassName="two read" />
+        </View>,
+      );
+
+      expect(listProps().contentContainerStyle).toStrictEqual({ width: 9 });
+    });
+
     test("can be named after an object method", () => {
       register(`
         @property --toString { syntax: "*"; inherits: false; }

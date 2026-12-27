@@ -432,7 +432,7 @@ function inheritIntoBox(
     if (setByVars(rules, name)) continue;
 
     if (reaches) {
-      // Computed on the element, as for the children
+      // Computed on the element, as for the children. One left without a value is invalid here too, and undefined would read as undeclared
       variables[name] = substituteOwnValues(
         value,
         (reference) =>
@@ -440,7 +440,7 @@ function inheritIntoBox(
             ? (inline[reference] as StyleDescriptor)
             : undefined,
         get,
-      );
+      ) ?? [{}, "initial"];
     } else {
       delete variables[name];
     }
