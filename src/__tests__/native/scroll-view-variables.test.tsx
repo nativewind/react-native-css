@@ -435,12 +435,15 @@ test.each([
   ).toHaveProperty("selectionColor", "#f00");
 });
 
-const registerSize = (css: string) => {
-  registerCSS(`
-    @property --size { syntax: "*"; inherits: false; }
-    @property --start { syntax: "*"; inherits: false; initial-value: 5px; }
-    ${css}
-  `);
+const registerSize = (css: string, inlineVariables?: false) => {
+  registerCSS(
+    `
+      @property --size { syntax: "*"; inherits: false; }
+      @property --start { syntax: "*"; inherits: false; initial-value: 5px; }
+      ${css}
+    `,
+    { inlineVariables },
+  );
 };
 
 const listProps = () =>
@@ -456,14 +459,7 @@ describe.each([
   "a variable that doesn't inherit, %s",
   (_, inlineVariables: false | undefined) => {
     const register = (css: string) => {
-      registerCSS(
-        `
-          @property --size { syntax: "*"; inherits: false; }
-          @property --start { syntax: "*"; inherits: false; initial-value: 5px; }
-          ${css}
-        `,
-        { inlineVariables },
-      );
+      registerSize(css, inlineVariables);
     };
 
     test.each([
@@ -512,6 +508,72 @@ describe.each([
       expect(listProps().contentContainerStyle).toStrictEqual({ width: 1 });
     });
 
+    test("can be named after an object method", () => {
+      register(`
+        @property --toString { syntax: "*"; inherits: false; }
+        .one { --outer: var(--toString, 9px) }
+        .read { width: var(--outer, 7px) }
+      `);
+
+      render(<ScrollView className="one" contentContainerClassName="read" />);
+
+      expect(listProps().contentContainerStyle).toStrictEqual({ width: 9 });
+    });
+
+    // left and start are different sides right-to-left, so neither padding replaces the other
+    test.each([
+      ["doesn't inherit", "false", "", "left start"],
+      ["is the content container's own too", "true", "ltr", "left start"],
+      ["doesn't inherit, and a shorthand splits", "false", "", "split"],
+    ])(
+      "sets the element's direction, when it %s",
+      (_name, inheriting, own, contentClassName) => {
+        register(`
+          @property --dir { syntax: "*"; inherits: ${inheriting}; }
+          .rtl { --dir: rtl; direction: var(--dir) }
+          .ltr { --dir: ltr }
+          .one { --sides: 10px 0 }
+          .two { --sides: 0 10px }
+          .left { padding-left: 10px }
+          .start { padding-inline-start: 20px }
+          .split { padding: var(--sides); padding-inline-start: 20px }
+        `);
+
+        render(
+          <ScrollView
+            className="rtl"
+            contentContainerClassName={`two ${own} ${contentClassName}`}
+          />,
+        );
+
+        expect(listProps().contentContainerStyle).toMatchObject({
+          paddingLeft: 10,
+          paddingInlineStart: 20,
+        });
+      },
+    );
+
+    test.each(["", "read"])(
+      "stays out of the content container's ::selection, with class '%s'",
+      (contentClassName) => {
+        register(`
+          .one { --size: red }
+          .two { --size: green }
+          .read { opacity: 1 }
+          .highlight::selection { background-color: var(--size, blue) }
+        `);
+
+        render(
+          <ScrollView
+            className="one"
+            contentContainerClassName={`highlight ${contentClassName}`}
+          />,
+        );
+
+        expect(listProps()).toHaveProperty("selectionColor", "blue");
+      },
+    );
+
     test("follows the class names on a rerender", () => {
       register(`
         .one { --size: 1px }
@@ -557,6 +619,27 @@ test("vars() still reaches the content container with a variable that doesn't in
   );
 
   expect(listProps().contentContainerStyle).toStrictEqual({ width: 3 });
+});
+
+test("an !important class that beats vars() keeps its variables on the element", () => {
+  registerSize(`
+    .one { --size: 1px !important; --outer: var(--size) !important }
+    .two { --size: 2px }
+    .read { width: var(--size, 9px); height: var(--outer) }
+  `);
+
+  render(
+    <ScrollView
+      className="one"
+      style={vars({ "--size": "3px", "--outer": "4px" })}
+      contentContainerClassName="read"
+    />,
+  );
+
+  expect(listProps().contentContainerStyle).toStrictEqual({
+    width: 9,
+    height: 1,
+  });
 });
 
 test("an ancestor's variable that doesn't inherit stays out of every target", () => {

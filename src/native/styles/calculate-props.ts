@@ -61,14 +61,16 @@ function leftMeansEnd(
   target: Target,
   options: ResolveValueOptions,
   guards: RenderGuard[],
+  // The element's own variables, which can differ from the target's
+  elementVariables = options.inlineVariables,
 ): boolean {
   const appIsRTL = I18nManager.isRTL;
   if (appIsRTL && I18nManager.doLeftAndRightSwapInRTL !== false) return false;
   // Not looked up as a var() would be: a direction on :root or * sets the variable, but React Native never gets the style
-  const compute = (value: StyleDescriptor): unknown =>
+  const compute = (value: StyleDescriptor, from = options): unknown =>
     value === undefined || isDirection(value)
       ? value
-      : resolveValue(value, get, options);
+      : resolveValue(value, get, from);
   let direction = compute(
     rules
       ? targetDirection(rules, target)
@@ -76,7 +78,10 @@ function leftMeansEnd(
   );
   // A component's other targets sit inside the one `style` sets, so they inherit from it
   if (rules && !isDirection(direction) && !samePath("style", target)) {
-    direction = compute(targetDirection(rules, "style"));
+    direction = compute(targetDirection(rules, "style"), {
+      ...options,
+      inlineVariables: elementVariables,
+    });
   }
   if (!isDirection(direction) && options.inheritedVariables) {
     direction = options.inheritedVariables[DIRECTION];
@@ -167,6 +172,7 @@ export function calculateProps(
               calculateProps,
             },
             guards,
+            inlineVariables,
           );
         removeOverriddenEdges(target, rule.d, leftIsEnd);
         if (isImportant && normal) {
@@ -194,6 +200,7 @@ export function calculateProps(
         isImportant,
         rules,
         baseInlineVariables,
+        inlineVariables,
       ) &&
       !isImportant
     ) {
@@ -343,10 +350,7 @@ function assignVariables(
           }
         }
       }
-    } else {
-      const declares = rule.v !== undefined && rule.v.length > 0;
-      // An inner box has a scope even if it declares nothing, as it doesn't see everything `style` sets
-      if (!declares && !(rule.target && isInnerBox(rule.target))) continue;
+    } else if (rule.v && rule.v.length > 0) {
       let declared = inline;
       if (rule.target || rule.pe) {
         let scope = scopes && findScope(scopes, rule.target, rule.pe);
@@ -360,11 +364,23 @@ function assignVariables(
         }
         declared = scope.variables;
       }
-      if (declares) {
-        for (const variable of rule.v!) {
-          declared[variable[0]] = variable[1];
-        }
+      for (const variable of rule.v) {
+        declared[variable[0]] = variable[1];
       }
+    }
+  }
+
+  // An inner box doesn't see everything `style` sets, so one that reads variables needs a scope even if it declares none
+  if (Object.keys(inline).length > 0) {
+    for (const rule of rules) {
+      if (VAR_SYMBOL in rule || !(rule.dv || rule.v)) continue;
+      if (!rule.target || !isInnerBox(rule.target)) continue;
+      if (scopes && findScope(scopes, rule.target, undefined)) continue;
+      (scopes ??= []).push({
+        target: rule.target,
+        pe: undefined,
+        variables: { [VAR_SYMBOL]: "inline" },
+      });
     }
   }
 
@@ -412,13 +428,17 @@ function inheritIntoBox(
     const value = inline[name] as StyleDescriptor;
     // css-properties-values-api §2: only an inheriting property reaches a child
     const reaches = inherits(name, get);
-    if ((reaches && !Array.isArray(value)) || setByVars(rules, name)) continue;
+    if (reaches && !Array.isArray(value)) continue;
+    if (setByVars(rules, name, value)) continue;
 
     if (reaches) {
       // Computed on the element, as for the children
       variables[name] = substituteOwnValues(
         value,
-        (reference) => inline[reference] as StyleDescriptor,
+        (reference) =>
+          Object.hasOwn(inline, reference)
+            ? (inline[reference] as StyleDescriptor)
+            : undefined,
         get,
       );
     } else {
@@ -429,12 +449,18 @@ function inheritIntoBox(
   return variables;
 }
 
-function setByVars(rules: Rules, name: string): boolean {
+// Compares the value too, as an !important class outranks vars()
+function setByVars(
+  rules: Rules,
+  name: string,
+  value: StyleDescriptor,
+): boolean {
   for (const rule of rules) {
     if (
       VAR_SYMBOL in rule &&
       typeof rule[VAR_SYMBOL] === "string" &&
-      Object.hasOwn(rule, name)
+      Object.hasOwn(rule, name) &&
+      (rule as InlineVariable)[name] === value
     ) {
       return true;
     }
@@ -627,6 +653,7 @@ function removeOverriddenSplitSides(
   inlineVariables: InlineVariable,
   inheritedVariables: VariableContextValue | undefined,
   guards: RenderGuard[],
+  elementVariables: InlineVariable | undefined,
 ) {
   removeSplitSides(target, declaration, splitSides, () =>
     leftMeansEnd(
@@ -640,6 +667,7 @@ function removeOverriddenSplitSides(
         calculateProps,
       },
       guards,
+      elementVariables,
     ),
   );
 }
@@ -657,6 +685,7 @@ export function applyDeclarations(
   important = false,
   rules?: Rules,
   baseInlineVariables?: InlineVariable,
+  elementVariables?: InlineVariable,
 ) {
   const originalTarget = target;
   let wroteTopLevelProp = false;
@@ -680,6 +709,7 @@ export function applyDeclarations(
         inlineVariables,
         inheritedVariables,
         guards,
+        elementVariables,
       );
     }
 
