@@ -1289,6 +1289,8 @@ export function reduceParseUnparsed(
   builder: StylesheetBuilder,
   property: string,
   allowAuto: boolean,
+  /** Return nothing if an argument is empty or can't be read, as the ones after it would take its place */
+  needsEveryArgument = false,
 ): StyleDescriptor {
   const result = tokenOrValues
     .map((tokenOrValue) =>
@@ -1307,6 +1309,20 @@ export function reduceParseUnparsed(
     result.length < tokenOrValues.filter(isValueToken).length
   ) {
     return undefined;
+  }
+
+  if (needsEveryArgument) {
+    let previous: unknown = CommaSeparator;
+    for (const value of result as unknown[]) {
+      if (value === CommaSeparator && previous === CommaSeparator) return;
+      previous = value;
+    }
+    if (
+      previous === CommaSeparator ||
+      result.length < tokenOrValues.filter(isValueToken).length
+    ) {
+      return;
+    }
   }
 
   let currentGroup: StyleDescriptor = [];
@@ -1476,7 +1492,6 @@ export function parseUnparsed(
         case "hue-rotate":
         case "invert":
         case "opacity":
-        case "perspective":
         case "pixelScale":
         case "platformColor":
         case "rgb":
@@ -1484,7 +1499,6 @@ export function parseUnparsed(
         case "rotate":
         case "rotateX":
         case "rotateY":
-        case "rotateZ":
         case "roundToNearestPixel":
         case "saturate":
         case "scale":
@@ -1492,7 +1506,6 @@ export function parseUnparsed(
         case "scaleY":
         case "sepia":
         case "shadow":
-        case "skew":
         case "skewX":
         case "skewY":
         case "steps":
@@ -1500,6 +1513,21 @@ export function parseUnparsed(
         case "translateX":
         case "translateY":
           return unparsedFunction(tokenOrValue, builder, property, allowAuto);
+        case "perspective":
+        case "rotateZ":
+        case "skew":
+          // Without arguments, the runtime drops the transform
+          return [
+            {},
+            tokenOrValue.value.name,
+            reduceParseUnparsed(
+              tokenOrValue.value.arguments,
+              builder,
+              property,
+              allowAuto,
+              true,
+            ),
+          ];
         case "linear-gradient":
         case "radial-gradient":
           // These are special as React Native requires the '-' in their name

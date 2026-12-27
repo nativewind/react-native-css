@@ -340,6 +340,7 @@ export function resolveValue(
         }
       } else if (transformKeys.has(name)) {
         // translate, rotate, scale, etc.
+        const timesBefore = timeReads;
         const resolved = simpleResolve(value[2], castToArray);
         // No perspective, which adds nothing to the list. The other functions take no keyword
         if (name === "perspective" && resolved === "none") return [];
@@ -357,7 +358,10 @@ export function resolveValue(
                     ? resolved
                     : null
                   : name === "perspective"
-                    ? perspectiveDepth(resolved)
+                    ? // A <time> is a plain number by now too
+                      timeReads === timesBefore
+                      ? perspectiveDepth(resolved)
+                      : null
                     : typeof resolved === "string" &&
                         !isTransformComponent(resolved)
                       ? null
