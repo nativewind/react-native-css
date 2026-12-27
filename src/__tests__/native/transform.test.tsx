@@ -437,10 +437,16 @@ test.each(
       ["", "skew(5deg, var(--missing))"],
       ["", "skew(var(--missing), 5deg)"],
       ["--x: 5px; ", "skew(var(--x))"],
+      ["--x: 5px; ", "skew(5deg, var(--x))"],
       ["--r: 1deg, 2deg, 3deg; ", "skew(var(--r))"],
+      ["--r: 1deg 2deg; ", "skew(var(--r))"],
+      ["--r: 2deg; ", "skew(1deg var(--r))"],
+      ["", "skew(1deg 2deg)"],
+      ["", "skew(1deg, 2deg var(--missing))"],
       ["", "perspective(var(--missing))"],
       ["--x: 50%; ", "perspective(var(--x))"],
       ["--x: 5deg; ", "perspective(var(--x))"],
+      ["--x: foopx; ", "perspective(var(--x))"],
     ] as const
   ).flatMap(([customProperties, transform]) => [
     `${customProperties}transform: ${transform};`,
@@ -487,6 +493,12 @@ describe.each([
     // css-transforms-2: a depth under 1px is drawn as 1px, and React Native throws on 0
     ["--p: 0px; transform: perspective(var(--p));", [{ perspective: 1 }]],
     ["transform: perspective(0);", [{ perspective: 1 }]],
+    ["--p: 0.5px; transform: perspective(var(--p));", [{ perspective: 1 }]],
+    ["transform: translateX(5px) perspective(none);", [{ translateX: 5 }]],
+    [
+      "--p: none; transform: translateX(5px) perspective(var(--p));",
+      [{ translateX: 5 }],
+    ],
   ])("%s", (declarations, transform) => {
     registerCSS(`.my-class { ${declarations} }`, { inlineVariables });
     render(<View testID={testID} className="my-class" />);

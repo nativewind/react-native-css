@@ -824,11 +824,8 @@ function parseTransform(
 ) {
   const functions = value.flatMap((t): TransformFunction[] => {
     switch (t.type) {
-      case "perspective": {
-        const depth = parseLength(t.value, builder);
-        // css-transforms-2 draws a depth under 1px as 1px, and React Native throws on 0
-        return [[{}, "perspective", depth === 0 ? 1 : depth]];
-      }
+      case "perspective":
+        return [[{}, "perspective", parseLength(t.value, builder)]];
       case "translate":
         return [
           [{}, "translateX", parseLength(t.value[0], builder)],

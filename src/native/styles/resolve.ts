@@ -25,6 +25,7 @@ import {
   isAnimatedValue,
   isTransformComponent,
   isTranslateComponent,
+  perspectiveDepth,
 } from "./transform-component";
 import {
   dimensionReads,
@@ -340,6 +341,8 @@ export function resolveValue(
       } else if (transformKeys.has(name)) {
         // translate, rotate, scale, etc.
         const resolved = simpleResolve(value[2], castToArray);
+        // No perspective, which adds nothing to the list. The other functions take no keyword
+        if (name === "perspective" && resolved === "none") return [];
         // CSS scale percentages describe a factor, unlike translation percentages.
         // A keyword from a var() is no transform component, and React Native throws on it
         const component =
@@ -354,10 +357,7 @@ export function resolveValue(
                     ? resolved
                     : null
                   : name === "perspective"
-                    ? // A length, which is a number by now. React Native throws on 0, which CSS draws as 1px
-                      typeof resolved === "number"
-                      ? resolved || 1
-                      : null
+                    ? perspectiveDepth(resolved)
                     : typeof resolved === "string" &&
                         !isTransformComponent(resolved)
                       ? null

@@ -28,14 +28,33 @@ export const rotate: StyleFunctionResolver = (resolveValue, descriptor) => {
 
 // `skew(x)` is `skew(x, 0)` (css-transforms-1 §9)
 export const skew: StyleFunctionResolver = (resolveValue, descriptor) => {
-  const operands = resolveOperands(resolveValue, descriptor[2]);
+  const operands = commaOperands(resolveValue, descriptor[2]);
+  if (operands === null || operands.length > 2) return null;
+
   const x = skewComponent(operands[0]);
   const y = operands.length > 1 ? skewComponent(operands[1]) : "0deg";
 
-  return operands.length > 2 || x === null || y === null
-    ? null
-    : [{ skewX: x }, { skewY: y }];
+  return x === null || y === null ? null : [{ skewX: x }, { skewY: y }];
 };
+
+// Null if a space separates two of the arguments, as only a comma can. translate() and scale() accept either
+function commaOperands(
+  resolveValue: SimpleResolveValue,
+  args: StyleDescriptor,
+): unknown[] | null {
+  // A lone var() can supply the whole list
+  const list: unknown = isStyleDescriptorArray(args)
+    ? args
+    : resolveValue(args);
+  if (!isStyleDescriptorArray(list)) return [list];
+
+  const operands: unknown[] = [];
+  for (const item of list) {
+    if (!isStyleDescriptorArray(item) || item.length > 1) return null;
+    operands.push(resolveValue(item[0]));
+  }
+  return operands;
+}
 
 // Animated values pass through, as they do in skewX() and skewY()
 function skewComponent(value: unknown) {
