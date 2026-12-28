@@ -143,6 +143,10 @@ interface VariableScope {
   readonly vars: Map<string, UniqueVarInfo>;
   readonly declaringBlocks: Map<string, DeclarationBlock>;
   readonly universalNames: Set<string>;
+  /** Declared for the whole document, so a var() of one has a value */
+  readonly rootNames: ReadonlySet<string>;
+  /** Left to the runtime, as they can turn out to be invalid */
+  readonly invalidNames: Set<string>;
 }
 
 // Every matching element holds the property when its declaration is universal and unconditional, or when the reference shares its block
@@ -541,6 +545,14 @@ function flattenVar(
     return foldPart(part, scope.vars, isFoldable);
   });
 
+  // Folded, the value would lose what makes it invalid, and the reader its fallback
+  if (varInfoValue && mayBeInvalid(varInfo.value ?? [], varInfoValue, scope)) {
+    scope.invalidNames.add(name);
+    scope.vars.delete(name);
+    scope.universalNames.delete(name);
+    return;
+  }
+
   // If the variable is shorthand for "initial", substitute it for undefined
   if (
     varInfoValue?.length === 2 &&
@@ -584,6 +596,78 @@ const VALUE_SEPARATOR: TokenOrValue = {
   type: "token",
   value: { type: "white-space", value: " " },
 };
+
+/**
+ * Whether a var() the build can't give a value could make this value invalid. A lone var() without a fallback is left
+ * to fold unless its target is invalid, as theme aliases are written that way
+ */
+function mayBeInvalid(
+  written: TokenOrValue[],
+  folded: TokenOrValue[],
+  scope: VariableScope,
+) {
+  // Folding drops a var() of an `initial` variable, so beside other tokens that variable is left to the runtime too
+  let readsInitial = false;
+  if (written.filter(isMeaningful).length > 1) {
+    for (const part of written) {
+      if (part.type !== "var" || part.value.fallback) continue;
+      const name = part.value.name.ident;
+      if (scope.vars.has(name) && scope.vars.get(name)?.value === undefined) {
+        scope.vars.delete(name);
+        scope.universalNames.delete(name);
+        readsInitial = true;
+      }
+    }
+  }
+
+  const parts = folded.filter(isMeaningful);
+  const [first] = parts;
+
+  if (parts.length === 1 && first?.type === "var" && !first.value.fallback) {
+    return scope.invalidNames.has(first.value.name.ident);
+  }
+
+  return readsInitial || parts.some((part) => partMayBeInvalid(part, scope));
+}
+
+function partMayBeInvalid(part: TokenOrValue, scope: VariableScope): boolean {
+  const someMayBe = (parts: TokenOrValue[]) =>
+    parts.some((child) => partMayBeInvalid(child, scope));
+
+  switch (part.type) {
+    case "var": {
+      const name = part.value.name.ident;
+      if (!scope.invalidNames.has(name) && scope.rootNames.has(name)) {
+        return false;
+      }
+      return part.value.fallback ? someMayBe(part.value.fallback) : true;
+    }
+    case "function":
+      return someMayBe(part.value.arguments);
+    case "unresolved-color":
+      return part.value.type === "light-dark"
+        ? someMayBe(part.value.light) || someMayBe(part.value.dark)
+        : someMayBe(part.value.alpha);
+    default:
+      return false;
+  }
+}
+
+function isMeaningful(part: TokenOrValue) {
+  return (
+    part.type !== "token" ||
+    (part.value.type !== "white-space" && part.value.type !== "comment")
+  );
+}
+
+function isInitialKeyword(value: TokenOrValue[]) {
+  return value.some(
+    (part) =>
+      part.type === "token" &&
+      part.value.type === "ident" &&
+      part.value.value === "initial",
+  );
+}
 
 function collectVariableScope(
   stylesheet: StyleSheet,
@@ -657,10 +741,24 @@ function collectVariableScope(
 
   for (const rule of stylesheet.rules) annotateRule(rule, DOCUMENT_SCOPE);
 
+  const rootNames = new Set<string>();
+  for (const [name, declarations] of declared) {
+    if (
+      declarations.some(
+        ({ reach, value }) =>
+          reach !== "matched-elements" && !isInitialKeyword(value),
+      )
+    ) {
+      rootNames.add(name);
+    }
+  }
+
   const scope: VariableScope = {
     vars: new Map(),
     declaringBlocks: new Map(),
     universalNames: new Set(),
+    rootNames,
+    invalidNames: new Set(),
   };
 
   for (const [name, declarations] of declared) {

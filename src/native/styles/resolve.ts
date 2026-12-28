@@ -202,8 +202,8 @@ export type ResolveValueOptions = {
   renderGuards?: RenderGuard[];
   variableHistory?: Set<string>;
   variableCycles?: Set<string>;
-  /** The variables found to have no value. A copy that resolves times or lengths differently starts its own */
-  unsetVariables?: Set<string>;
+  /** The variables found to have no value, and whether that is invalid. A copy that resolves times or lengths differently starts its own */
+  unsetVariables?: Map<string, boolean>;
   /** Pass down to perform recursive calculations and avoid circular dependencies */
   calculateProps?: typeof calculateProps;
 };

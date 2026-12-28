@@ -1255,10 +1255,16 @@ export function parseCustomDeclaration(
     property.startsWith("--") ||
     property.startsWith("-rn-")
   ) {
-    builder.addDescriptor(
-      property,
-      parseUnparsed(declaration.value.value, builder, property),
-    );
+    let value = parseUnparsed(declaration.value.value, builder, property);
+    // `--a: ;` is a value, unlike no declaration at all
+    if (
+      value === undefined &&
+      property.startsWith("--") &&
+      !declaration.value.value.some(isValueToken)
+    ) {
+      value = [{}, "empty"];
+    }
+    builder.addDescriptor(property, value);
   } else {
     builder.addWarning("property", declaration.value.name);
   }
@@ -1455,8 +1461,9 @@ export function parseUnparsed(
         property,
         allowAuto,
       );
-      if (fallback !== undefined) {
-        args = [args, fallback];
+      // `var(--a,)` has a value where `var(--a)` has none, so an empty fallback is kept
+      if (tokenOrValue.value.fallback) {
+        args = [args, fallback ?? []];
       }
 
       return [{}, "var", args, 1];

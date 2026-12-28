@@ -23,6 +23,9 @@ import {
 import type { ResolveValueOptions, SimpleResolveValue } from "./resolve";
 import { dimensionReads } from "./units";
 
+/** How many var() had no value and no fallback, which makes any variable holding one invalid */
+let invalidReferences = 0;
+
 export function varResolver(
   resolve: SimpleResolveValue,
   fn: StyleFunction,
@@ -46,26 +49,52 @@ export function varResolver(
   }
 
   let value: unknown;
-  if (!variableCycles.has(name) && !options.unsetVariables?.has(name)) {
-    value = readVariable(
-      name,
-      resolve,
-      get,
-      options,
-      variableHistory,
-      variableCycles,
-    );
-    // Without this, a chain of `--a: var(--b, var(--b))` doubles the work at each level
-    if (value === undefined) {
-      (options.unsetVariables ??= new Set()).add(name);
+  let isInvalid = variableCycles.has(name);
+  if (!isInvalid) {
+    const unset = options.unsetVariables?.get(name);
+    if (unset !== undefined) {
+      isInvalid = unset;
+    } else {
+      const invalidBefore = invalidReferences;
+      value = readVariable(
+        name,
+        resolve,
+        get,
+        options,
+        variableHistory,
+        variableCycles,
+      );
+      isInvalid =
+        invalidReferences !== invalidBefore || variableCycles.has(name);
+      invalidReferences = invalidBefore;
+      // Without this, a chain of `--a: var(--b, var(--b))` doubles the work at each level
+      if (value === undefined) {
+        (options.unsetVariables ??= new Map()).set(name, isInvalid);
+      }
     }
   }
 
+  if (value !== undefined) return value;
+
   // A fallback is no part of the variable's value, so it can read the variable again. It is substituted only when needed
-  return value === undefined ? resolve(variableFallback(fn[2])) : value;
+  const fallback = variableFallback(fn[2]);
+  if (fallback !== undefined) {
+    // `var(--a,)` is replaced by nothing
+    return isEmptyList(fallback) ? undefined : resolve(fallback);
+  }
+
+  // Ours, such as currentcolor and env(), are never invalid
+  if (
+    !name.startsWith("__rn-css") &&
+    !name.startsWith("react-native-css-") &&
+    (isInvalid || !isDeclared(name, get, options))
+  ) {
+    invalidReferences++;
+  }
+  return;
 }
 
-/** The variable's value, or nothing if it has none or is part of a cycle */
+/** The variable's value, or nothing if it has none or is part of a cycle. Counts an invalid reference if it is invalid */
 function readVariable(
   name: string,
   resolve: SimpleResolveValue,
@@ -82,10 +111,16 @@ function readVariable(
 
   variableHistory.add(name);
   const readsBefore = dimensionReads;
+  const invalidBefore = invalidReferences;
 
   try {
-    let value = resolve(inlineVariables?.[name] as StyleDescriptor);
-    if (variableCycles.has(name)) return;
+    let value = validValue(
+      resolve(inlineVariables?.[name] as StyleDescriptor),
+      name,
+      get,
+      invalidBefore,
+    );
+    if (variableCycles.has(name) || invalidReferences !== invalidBefore) return;
     if (value !== undefined) {
       cache(options, name, value, inlineVariables?.[name], readsBefore);
 
@@ -104,7 +139,9 @@ function readVariable(
 
       // `initial` also hides the ancestor's value, leaving the registered initial value or the fallback
       if (keyword === "initial") {
-        return resolve(get(registeredInitialValues(name))) ?? undefined;
+        const initialValue = get(registeredInitialValues(name));
+        if (initialValue === undefined) invalidReferences++;
+        return resolve(initialValue) ?? undefined;
       }
 
       inheritsExplicitly = keyword === "inherit";
@@ -114,8 +151,10 @@ function readVariable(
     // specificity than the element's class declarations, but beats inheritance.
     if (!inheritsExplicitly) {
       const universalValue = get(universalVariables(name));
-      value = resolve(universalValue);
-      if (variableCycles.has(name)) return;
+      value = validValue(resolve(universalValue), name, get, invalidBefore);
+      if (variableCycles.has(name) || invalidReferences !== invalidBefore) {
+        return;
+      }
       if (value !== undefined) {
         cache(options, name, value, universalValue, readsBefore);
         return value;
@@ -134,13 +173,18 @@ function readVariable(
         if (isInheriting) {
           renderGuards?.push(["v", name, variables[name]]);
           // An ancestor's `initial` computes to the registered initial value, which inherits
-          value = resolve(
-            isInitial(variables[name])
-              ? get(registeredInitialValues(name))
-              : variables[name],
-          );
+          const inherited = isInitial(variables[name])
+            ? get(registeredInitialValues(name))
+            : variables[name];
+          if (inherited === undefined) invalidReferences++;
+          const resolved: unknown = resolve(inherited);
+          value = validValue(resolved, name, get, invalidBefore);
           // An ancestor's guaranteed-invalid value inherits as such, so the reader takes its own fallback
-          return variableCycles.has(name) ? undefined : value;
+          if (variableCycles.has(name)) return;
+          // A typed property computed to its initial value there instead
+          return value === resolved || invalidReferences !== invalidBefore
+            ? value
+            : resolve(get(registeredInitialValues(name)));
         }
 
         renderGuards?.push(["n", name, variables[name]]);
@@ -162,8 +206,10 @@ function readVariable(
               get,
             )
           : rootValue;
-        value = resolve(substituted);
-        if (variableCycles.has(name)) return;
+        value = validValue(resolve(substituted), name, get, invalidBefore);
+        if (variableCycles.has(name) || invalidReferences !== invalidBefore) {
+          return;
+        }
         if (value !== undefined) {
           cache(options, name, value, substituted, readsBefore);
           return value;
@@ -182,6 +228,45 @@ function readVariable(
   } finally {
     variableHistory.delete(name);
   }
+}
+
+/**
+ * What a declaration that resolved to `value` gives. If it is invalid, nothing, and the reference stays counted. A typed
+ * property is `unset` instead, so the next declaration applies. Our font size and color are left as they resolved
+ */
+function validValue(
+  value: unknown,
+  name: string,
+  get: Getter,
+  invalidBefore: number,
+): unknown {
+  if (invalidReferences === invalidBefore) return value;
+
+  const isOurs = name.startsWith("__rn-css");
+  // Only an initial value shows that a property is typed
+  if (!isOurs && get(registeredInitialValues(name)) === undefined) return;
+
+  invalidReferences = invalidBefore;
+  return isOurs ? value : undefined;
+}
+
+/** A declared value that resolves to nothing can still be valid, as `--a: ;` and `var(--b,)` are */
+function isDeclared(name: string, get: Getter, options: ResolveValueOptions) {
+  return (
+    isValue(options.inlineVariables?.[name]) ||
+    isValue(get(universalVariables(name))) ||
+    (inherits(name, get) &&
+      (isValue(options.inheritedVariables?.[name]) ||
+        isValue(get(rootVariables(name)))))
+  );
+}
+
+function isValue(value: unknown) {
+  return value !== undefined && !isInitial(value);
+}
+
+function isEmptyList(value: StyleDescriptor) {
+  return Array.isArray(value) && value.length === 0;
 }
 
 function isInitial(value: unknown) {
@@ -228,7 +313,7 @@ export function substituteOwnValues(
       : withArguments(value, substitutedArguments);
   }
 
-  const fallback = variableFallback(value[2]);
+  let fallback = variableFallback(value[2]);
 
   if (inherits(name, get)) {
     const substitutedFallback = substitute(fallback);
@@ -236,6 +321,9 @@ export function substituteOwnValues(
       ? value
       : withArguments(value, [name, substitutedFallback]);
   }
+
+  // What replaces the var() here is a value, so an empty fallback leaves none
+  if (isEmptyList(fallback)) fallback = undefined;
 
   if (history.has(name)) {
     markCycle(history, name, cycles);
