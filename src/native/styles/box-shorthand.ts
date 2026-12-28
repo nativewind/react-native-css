@@ -1,9 +1,8 @@
 import type { StyleDescriptor } from "react-native-css/compiler";
-import { isStyleFunction } from "react-native-css/utilities";
 
 import type { Getter } from "../reactivity";
 import { resolveValue, type ResolveValueOptions } from "./resolve";
-import { isEmptyValue } from "./variables";
+import { missingTokens, restoreMissingTokens } from "./units";
 
 /**
  * Whether a token of the list resolved to nothing, such as a variable that isn't set. CSS then ignores the whole
@@ -15,17 +14,13 @@ export function hasMissingToken(
   get: Getter,
   options: ResolveValueOptions,
 ): boolean {
-  // One value on its own isn't a list, so the others are missing
-  if (resolved.length < 2) return true;
-  if (!Array.isArray(list) || isStyleFunction(list)) return false;
-  // These were all resolved once already, so what they depend on is known
-  const unguarded = { ...options, renderGuards: undefined };
-  return list.some((token) => {
-    if (!isStyleFunction(token)) return false;
-    const value: unknown = resolveValue(token, get, unguarded);
-    if (value === undefined) return !isEmptyValue(token, unguarded);
-    return Array.isArray(value) && value.length < 2;
-  });
+  if (resolved.length === 0) return true;
+  const missingBefore = missingTokens;
+  // This was all resolved once already, so what it depends on is known
+  resolveValue(list, get, { ...options, renderGuards: undefined });
+  const isMissing = missingTokens !== missingBefore;
+  restoreMissingTokens(missingBefore);
+  return isMissing;
 }
 
 /** A length, keyword or colour, which may be an object such as PlatformColor. The `/` of an elliptical radius, or a ratio such as `2 / 3`, is none of these, but a colour can have one before its alpha */

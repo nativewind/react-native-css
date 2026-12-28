@@ -1491,9 +1491,15 @@ export function parseUnparsed(
         allowAuto,
         "mark",
       );
-      // `var(--a,)` has a value where `var(--a)` has none, so an empty fallback is kept
+      // `var(--a,)` has a value where `var(--a)` has none, so an empty fallback is kept. One we can't read isn't empty
       if (tokenOrValue.value.fallback) {
-        args = [args, fallback ?? []];
+        args = [
+          args,
+          fallback ??
+            (tokenOrValue.value.fallback.some(isValueToken)
+              ? [{}, "unreadable"]
+              : []),
+        ];
       }
 
       return [{}, "var", args, 1];

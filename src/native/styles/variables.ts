@@ -30,9 +30,11 @@ let invalidReferences = 0;
 /** What a declaration can give in place of a value: an empty one, as `--a: ;` does, or whatever `unset` would */
 const EMPTY = Symbol("empty");
 const UNSET = Symbol("unset");
+/** Declared, but with a value we can't read, so whatever is behind it in the cascade applies */
+const UNREADABLE = Symbol("unreadable");
 
 /** Why a variable gives its reader nothing. Only an empty value keeps the reader from its fallback */
-export type Absence = "empty" | "invalid" | "unset";
+export type Absence = "empty" | "invalid" | "unreadable" | "unset";
 
 export function varResolver(
   resolve: SimpleResolveValue,
@@ -74,9 +76,16 @@ export function varResolver(
     const isInvalid =
       invalidReferences !== invalidBefore || variableCycles.has(name);
     invalidReferences = invalidBefore;
-    if (value !== undefined && value !== EMPTY) return value;
+    if (hasValue(value) && value !== EMPTY) return value;
 
-    absence = value === EMPTY ? "empty" : isInvalid ? "invalid" : "unset";
+    absence =
+      value === EMPTY
+        ? "empty"
+        : isInvalid
+          ? "invalid"
+          : value === UNREADABLE
+            ? "unreadable"
+            : "unset";
     // Without this, a chain of `--a: var(--b, var(--b))` doubles the work at each level
     (options.unsetVariables ??= new Map()).set(name, absence);
     restoreMissingTokens(missingBefore);
@@ -95,7 +104,7 @@ export function varResolver(
   if (
     !name.startsWith("__rn-css") &&
     !name.startsWith("react-native-css-") &&
-    (absence === "invalid" || !isDeclared(name, get, options))
+    absence !== "unreadable"
   ) {
     invalidReferences++;
   }
@@ -133,7 +142,8 @@ function readVariable(
       invalidBefore,
     );
     if (variableCycles.has(name) || invalidReferences !== invalidBefore) return;
-    if (value !== undefined && value !== UNSET) {
+    let isUnreadable = value === UNREADABLE;
+    if (hasValue(value)) {
       cache(options, name, value, own, readsBefore, missingBefore);
       return value;
     }
@@ -177,7 +187,8 @@ function readVariable(
       if (variableCycles.has(name) || invalidReferences !== invalidBefore) {
         return;
       }
-      if (value !== undefined && value !== UNSET) {
+      isUnreadable ||= value === UNREADABLE;
+      if (hasValue(value)) {
         cache(options, name, value, universalValue, readsBefore, missingBefore);
         return value;
       }
@@ -209,13 +220,11 @@ function readVariable(
           );
           // An ancestor's guaranteed-invalid value inherits as such, so the reader takes its own fallback
           if (variableCycles.has(name)) return;
-          // A typed property computed to its initial value there instead
-          return value === UNSET
-            ? resolve(get(registeredInitialValues(name)))
-            : value;
+          // A typed property was `unset` there instead
+          if (value !== UNSET) return value;
+        } else {
+          renderGuards?.push(["n", name, variables[name]]);
         }
-
-        renderGuards?.push(["n", name, variables[name]]);
       } else {
         // Guard the absence too, so an ancestor that later provides the variable
         // replaces the :root / fallback value. Use "n" for non-inheriting
@@ -245,7 +254,8 @@ function readVariable(
         if (variableCycles.has(name) || invalidReferences !== invalidBefore) {
           return;
         }
-        if (value !== undefined && value !== UNSET) {
+        isUnreadable ||= value === UNREADABLE;
+        if (hasValue(value)) {
           cache(options, name, value, substituted, readsBefore, missingBefore);
           return value;
         }
@@ -258,8 +268,9 @@ function readVariable(
     if (variableCycles.has(name)) return;
     if (value !== undefined) {
       cache(options, name, value, initialValue, readsBefore, missingBefore);
+      return value;
     }
-    return value;
+    return isUnreadable ? UNREADABLE : undefined;
   } finally {
     variableHistory.delete(name);
   }
@@ -279,11 +290,12 @@ function declaredValue(
 ): unknown {
   const isInvalid = invalidReferences !== invalidBefore;
   if (!isInvalid) {
-    // A list of empty values resolves to an empty list
+    // A list whose tokens all resolve to nothing is an empty list
     if (value !== undefined && !(Array.isArray(value) && value.length === 0)) {
       return value;
     }
-    if (!isEmptyValue(declared, options)) return value;
+    if (declared === undefined || isKeyword(declared)) return undefined;
+    if (!isEmptyValue(declared, options)) return UNREADABLE;
   }
 
   const isOurs = name.startsWith("__rn-css");
@@ -316,31 +328,22 @@ export function isEmptyValue(
   const name = variableName(declared[2]);
   const absence =
     name === undefined ? undefined : options.unsetVariables?.get(name);
-  if (absence === undefined || absence === "empty") return absence === "empty";
+  if (absence === "empty") return true;
+  if (absence === undefined || absence === "unreadable") return false;
 
   const fallback = variableFallback(declared[2]);
   return fallback !== undefined && isEmptyValue(fallback, options);
 }
 
-/** A value we can't read resolves to nothing, but is still declared */
-function isDeclared(name: string, get: Getter, options: ResolveValueOptions) {
-  return (
-    isValue(options.inlineVariables?.[name]) ||
-    isValue(get(universalVariables(name))) ||
-    (inherits(name, get) &&
-      (isValue(options.inheritedVariables?.[name]) ||
-        isValue(get(rootVariables(name)))))
-  );
+function hasValue(value: unknown) {
+  return value !== undefined && value !== UNSET && value !== UNREADABLE;
 }
 
-function isValue(value: unknown) {
+function isKeyword(value: StyleDescriptor) {
   return (
-    value !== undefined &&
-    !(
-      Array.isArray(value) &&
-      value.length === 2 &&
-      (value[1] === "initial" || value[1] === "inherit" || value[1] === "unset")
-    )
+    Array.isArray(value) &&
+    value.length === 2 &&
+    (value[1] === "initial" || value[1] === "inherit" || value[1] === "unset")
   );
 }
 

@@ -290,6 +290,48 @@ describe.each([
        .parent { --a: 5px var(--b, var(--local,)) 6px; } .test { padding: var(--a, 10px); }`,
       { paddingTop: 5, paddingRight: 6, paddingBottom: 5, paddingLeft: 6 },
     ],
+    [
+      "a typed value invalid on the ancestor inherits :root's there",
+      `@property --a { syntax: "<length>"; inherits: true; initial-value: 7px; }
+       :root { --a: 20px; } .parent { --a: 5px var(--missing); } .test { width: var(--a, 10px); }`,
+      { width: 20 },
+    ],
+    [
+      "a typed value that is wholly missing is its initial value",
+      `@property --a { syntax: "<length>"; inherits: true; initial-value: 7px; }
+       .test { --a: var(--missing); width: var(--a, 10px); }`,
+      { width: 7 },
+    ],
+    [
+      "a shorthand drops a fallback it can't read",
+      `.test { margin: 1px var(--x, 1ch) 2px; }`,
+      {},
+    ],
+    [
+      "a shorthand drops an `initial` variable",
+      `.test { --x: initial; margin: 1px var(--x) 2px; }`,
+      {},
+    ],
+    [
+      "a shorthand reads a variable ending in an empty value",
+      `.test { --a: 2px var(--x,); margin: 1px var(--a) 3px; }`,
+      { marginTop: 1, marginRight: 2, marginBottom: 3, marginLeft: 2 },
+    ],
+    [
+      "a shorthand reads a lone length beside an empty value",
+      `.test { --a: 5px var(--x,); margin: var(--a); }`,
+      { margin: 5 },
+    ],
+    [
+      "a variable passes the reader's fallback on through an alias",
+      `:root { --brand: var(--custom); --button: var(--brand, 42px); } .test { width: var(--button); }`,
+      { width: 42 },
+    ],
+    [
+      "a list passes it on too",
+      `.test { --a: var(--missing); --b: var(--a); --c: 1px var(--b, 5px); padding: var(--c, 10px); }`,
+      { paddingTop: 1, paddingRight: 5, paddingBottom: 1, paddingLeft: 5 },
+    ],
   ])("%s", (_, css, expected) => {
     registerCSS(css, { inlineVariables });
     render(
@@ -333,6 +375,9 @@ describe.each([
     // Read before it is declared
     ".test { --a: var(--missing, var(--b)); } :root { --b: 1px var(--x); --x: 2px var(--missing); }",
     ".test { --a: rgb(0 0 0 / var(--x)); } :root { --x: 0.5 var(--missing); }",
+    ".test { --b: var(--c, 1px) var(--a, 1px); --c: var(--b, 1px); --a: var(--c, 2px); }",
+    ".test { --a: env(unknown, var(--missing)); }",
+    ".test { --a: /* comment */ initial; }",
   ])("%s gives no value", (css) => {
     expect(
       styleOf(`${css} .test { width: var(--a, 10px); }`, inlineVariables),
