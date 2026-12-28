@@ -24,6 +24,11 @@ export function skipMissingToken() {
   missingTokens++;
 }
 
+/** Forgets the missing tokens since `count`, for a value that gave way to a fallback */
+export function restoreMissingTokens(count: number) {
+  missingTokens = count;
+}
+
 /** Forgets the reads since `count`, for a value worked out on the way that isn't part of the result */
 export function restoreDimensionReads(count: number) {
   dimensionReads = count;

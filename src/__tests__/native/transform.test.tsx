@@ -453,6 +453,20 @@ test.each(
       ["--x: 1deg, 0ms; ", "skew(var(--x))"],
       ["--x: 1deg, var(--missing); ", "skew(var(--x))"],
       ["--x: var(--missing), 1deg; ", "skew(var(--x))"],
+      // An argument that is empty or can't be read, in a variable or a fallback
+      ["--x: 1deg,; ", "skew(var(--x))"],
+      ["--x: ,1deg; ", "skew(var(--x))"],
+      ["--x: 1deg,,2deg; ", "skew(var(--x))"],
+      ["--x: 1deg, 1ch; ", "skew(var(--x))"],
+      ["--y: 1deg,; --x: var(--y); ", "skew(var(--x))"],
+      ["", "skew(var(--missing, 1deg,))"],
+      ["--x: 1deg,; ", "rotateZ(var(--x))"],
+      ["--x: 5px,; ", "perspective(var(--x))"],
+      // 0 is an angle, 0px isn't
+      ["--x: 0px; ", "skew(var(--x))"],
+      ["--x: 1deg, 0px; ", "skew(var(--x))"],
+      ["--x: 1deg; ", "skew(var(--x), 0px)"],
+      ["", "rotateZ(var(--missing, 0px))"],
       ["", "perspective(5px, )"],
       ["", "perspective(var(--missing))"],
       ["--x: 50%; ", "perspective(var(--x))"],
@@ -469,6 +483,49 @@ test.each(
       `${decoy} .earlier { transform: rotate(10deg); } .my-class { ${declarations} }`,
     ),
   ).toStrictEqual({ transform: [] });
+});
+
+// The variable is cached once read, and its missing argument has to be found again
+test.each(["1deg, var(--missing)", "1deg,"])(
+  "skew() finds the argument missing from `%s` when another property read it first",
+  (value) => {
+    registerCSS(
+      `.my-class { --x: ${value}; font-family: var(--x); transform: skew(var(--x)); }`,
+      { inlineVariables: false },
+    );
+    render(<View testID={testID} className="my-class" />);
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({
+      fontFamily: "1deg",
+      transform: [],
+    });
+  },
+);
+
+test("skew() takes the fallback of a variable whose calc() misses a value", () => {
+  registerCSS(
+    `.my-class { --a: calc(1deg * var(--missing)); transform: skew(var(--a, 10deg)); }`,
+    { inlineVariables: false },
+  );
+  render(<View testID={testID} className="my-class" />);
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    transform: [{ skewX: "10deg" }, { skewY: "0deg" }],
+  });
+});
+
+test.each([
+  ["width", "5px", 5],
+  ["line-height", "5px", 5],
+  ["color", "red", "red"],
+])("%s reads `%s,` without the stray comma", (property, value, expected) => {
+  registerCSS(`.my-class { --x: ${value},; ${property}: var(--x); }`, {
+    inlineVariables: false,
+  });
+  render(<View testID={testID} className="my-class" />);
+
+  const style = screen.getByTestId(testID).props.style as object;
+  expect(Object.values(style)).toStrictEqual([expected]);
 });
 
 describe.each([
