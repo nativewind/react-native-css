@@ -1255,16 +1255,22 @@ export function parseCustomDeclaration(
     property.startsWith("--") ||
     property.startsWith("-rn-")
   ) {
-    builder.addDescriptor(
+    let value = parseUnparsed(
+      declaration.value.value,
+      builder,
       property,
-      parseUnparsed(
-        declaration.value.value,
-        builder,
-        property,
-        undefined,
-        property.startsWith("--") ? "mark" : undefined,
-      ),
+      undefined,
+      property.startsWith("--") ? "mark" : undefined,
     );
+    // `--a: ;` is a value, unlike no declaration at all
+    if (
+      value === undefined &&
+      property.startsWith("--") &&
+      !declaration.value.value.some(isValueToken)
+    ) {
+      value = [{}, "empty"];
+    }
+    builder.addDescriptor(property, value);
   } else {
     builder.addWarning("property", declaration.value.name);
   }
@@ -1485,8 +1491,15 @@ export function parseUnparsed(
         allowAuto,
         "mark",
       );
-      if (fallback !== undefined) {
-        args = [args, fallback];
+      // `var(--a,)` has a value where `var(--a)` has none, so an empty fallback is kept. One we can't read isn't empty
+      if (tokenOrValue.value.fallback) {
+        args = [
+          args,
+          fallback ??
+            (tokenOrValue.value.fallback.some(isValueToken)
+              ? [{}, "unreadable"]
+              : []),
+        ];
       }
 
       return [{}, "var", args, 1];

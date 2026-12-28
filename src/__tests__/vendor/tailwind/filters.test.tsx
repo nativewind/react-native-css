@@ -12,6 +12,19 @@ describe("Filters - Blur", () => {
   });
 });
 
+// `blur-none` is `--tw-blur: ;`, an empty value that replaces the other blur
+describe("Filters - Blur none", () => {
+  test("blur-sm blur-none", async () => {
+    expect(await renderCurrentTest()).toStrictEqual({
+      props: {
+        style: {
+          filter: [],
+        },
+      },
+    });
+  });
+});
+
 describe("Filters - Brightness", () => {
   test("brightness-0", async () => {
     expect(await renderCurrentTest()).toStrictEqual({

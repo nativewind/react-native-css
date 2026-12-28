@@ -23,8 +23,10 @@ export function planVariableInlining(
   stylesheet: StyleSheet,
   exclude: readonly string[],
   nonInheriting: ReadonlySet<string>,
+  /** Registered with an initial value, which they take where they are invalid */
+  typed: ReadonlySet<string>,
 ): VariableInliningPlan {
-  const scope = collectVariableScope(stylesheet, exclude, nonInheriting);
+  const scope = collectVariableScope(stylesheet, exclude, nonInheriting, typed);
 
   for (const name of [...scope.vars.keys()]) {
     flattenVar(name, scope);
@@ -372,7 +374,27 @@ function foldPart(
         );
       }
 
-      return [];
+      // Dropped, it would leave a valid value where there is none
+      return part;
+    }
+
+    // `--a: var(--b)` has no value where --b has none, so var(--b) takes over the fallback
+    const [alias, ...others] = varInfo.value.filter(isMeaningful);
+    if (
+      part.value.fallback &&
+      others.length === 0 &&
+      alias?.type === "var" &&
+      !alias.value.fallback
+    ) {
+      return {
+        type: "var",
+        value: {
+          ...alias.value,
+          fallback:
+            foldTokenList(part.value.fallback, vars, isFoldable) ??
+            part.value.fallback,
+        },
+      };
     }
 
     return varInfo.value;
@@ -527,29 +549,13 @@ function flattenVar(
 
   let varInfoValue = varInfo.value?.flatMap((part) => {
     if (part.type === "var") {
-      const nestedName = part.value.name.ident;
-
-      flattenVar(nestedName, scope, seen);
-
-      if (isFoldable(nestedName)) {
-        const nestedVarInfo = scope.vars.get(nestedName);
-        if (nestedVarInfo?.value) {
-          return nestedVarInfo.value;
-        }
-      }
+      flattenVar(part.value.name.ident, scope, seen);
     }
     return foldPart(part, scope.vars, isFoldable);
   });
 
   // If the variable is shorthand for "initial", substitute it for undefined
-  if (
-    varInfoValue?.length === 2 &&
-    varInfoValue[0]?.type === "token" &&
-    varInfoValue[0].value.type === "ident" &&
-    varInfoValue[0].value.value === "initial" &&
-    varInfoValue[1]?.type === "token" &&
-    varInfoValue[1].value.type === "white-space"
-  ) {
+  if (varInfoValue && isInitialKeyword(varInfoValue)) {
     varInfoValue = undefined;
   }
 
@@ -585,10 +591,149 @@ const VALUE_SEPARATOR: TokenOrValue = {
   value: { type: "white-space", value: " " },
 };
 
+const CSS_WIDE_KEYWORD = /^(initial|inherit|unset|revert|revert-layer)$/i;
+
+/**
+ * The variables to leave to the runtime because they could turn out to be invalid. Folded, such a value would lose what
+ * makes it invalid, and the reader its fallback. `initial` and a lone var() still fold, as theme aliases are written that
+ * way
+ */
+function findUncertainNames(
+  declared: ReadonlyMap<string, readonly CustomDeclaration[]>,
+  nonInheriting: ReadonlySet<string>,
+  typed: ReadonlySet<string>,
+): Set<string> {
+  const certain = new Map<string, boolean>();
+  const path = new Set<string>();
+  // The variables in a cycle, and any that read one
+  const cyclic = new Set<string>();
+
+  // Whether every declaration of the variable is certain to give it a value
+  const isCertain = (name: string): boolean => {
+    const known = certain.get(name);
+    if (known !== undefined) return known;
+
+    if (path.has(name)) {
+      cyclic.add(name);
+      return false;
+    }
+
+    path.add(name);
+    const declarations = declared.get(name) ?? [];
+    // A cycle can also run through a fallback that isn't used
+    for (const { value } of declarations) {
+      forEachReadName(value, (read) => {
+        isCertain(read);
+        if (cyclic.has(read)) cyclic.add(name);
+      });
+    }
+    path.delete(name);
+
+    const result =
+      declarations.length > 0 &&
+      !cyclic.has(name) &&
+      declarations.every(
+        ({ block, value }) =>
+          !isCssWideKeyword(value) && !hasUncertainVar(value, block),
+      );
+    certain.set(name, result);
+    return result;
+  };
+
+  const hasUncertainVar = (
+    parts: readonly TokenOrValue[],
+    block: DeclarationBlock,
+  ): boolean =>
+    parts.some((part) => {
+      switch (part.type) {
+        case "var": {
+          const { name, fallback } = part.value;
+          const reachesBlock = declared
+            .get(name.ident)
+            ?.some(
+              (declaration) =>
+                declaration.block === block ||
+                declaration.reach === "every-element" ||
+                (declaration.reach === "inherited-from-root" &&
+                  !nonInheriting.has(name.ident)),
+            );
+          if (reachesBlock && isCertain(name.ident)) return false;
+          return fallback ? hasUncertainVar(fallback, block) : true;
+        }
+        case "env":
+          return hasUncertainVar(part.value.fallback ?? [], block);
+        case "function":
+          return hasUncertainVar(part.value.arguments, block);
+        case "unresolved-color":
+          return part.value.type === "light-dark"
+            ? hasUncertainVar(part.value.light, block) ||
+                hasUncertainVar(part.value.dark, block)
+            : hasUncertainVar(part.value.alpha, block);
+        default:
+          return false;
+      }
+    });
+
+  const foldable = new Map<string, boolean>();
+  const canStillFold = (name: string): boolean => {
+    let result = foldable.get(name);
+    if (result === undefined) {
+      result =
+        isCertain(name) ||
+        (!cyclic.has(name) &&
+          !typed.has(name) &&
+          (declared.get(name) ?? []).every(({ value }) => isAlias(value)));
+      foldable.set(name, result);
+    }
+    return result;
+  };
+
+  // `initial`, or a lone var() of a variable that isn't `initial`
+  const isAlias = (value: readonly TokenOrValue[]): boolean => {
+    const [part, ...others] = value.filter(isMeaningful);
+    if (others.length > 0) return false;
+    if (part?.type !== "var") return isInitialKeyword(value);
+    if (part.value.fallback) return false;
+
+    const target = part.value.name.ident;
+    return (
+      canStillFold(target) &&
+      !declared.get(target)?.some((other) => isInitialKeyword(other.value))
+    );
+  };
+
+  return new Set([...declared.keys()].filter((name) => !canStillFold(name)));
+}
+
+function isMeaningful(part: TokenOrValue) {
+  return (
+    part.type !== "token" ||
+    (part.value.type !== "white-space" && part.value.type !== "comment")
+  );
+}
+
+function loneIdent(value: readonly TokenOrValue[]): string | undefined {
+  const [part, ...others] = value.filter(isMeaningful);
+  return others.length === 0 &&
+    part?.type === "token" &&
+    part.value.type === "ident"
+    ? part.value.value
+    : undefined;
+}
+
+function isCssWideKeyword(value: readonly TokenOrValue[]) {
+  return CSS_WIDE_KEYWORD.test(loneIdent(value) ?? "");
+}
+
+function isInitialKeyword(value: readonly TokenOrValue[]) {
+  return loneIdent(value) === "initial";
+}
+
 function collectVariableScope(
   stylesheet: StyleSheet,
   exclude: readonly string[],
   nonInheriting: ReadonlySet<string>,
+  typed: ReadonlySet<string>,
 ): VariableScope {
   const declared = new Map<string, CustomDeclaration[]>();
 
@@ -690,9 +835,12 @@ function collectVariableScope(
     }),
   );
 
-  // Left to the runtime, since a value that refers to one is computed where it is declared
+  const uncertainNames = findUncertainNames(declared, nonInheriting, typed);
+
+  // Left to the runtime, since a value that refers to a runtime variable is computed where it is declared
   for (const [name, info] of [...scope.vars]) {
     if (
+      uncertainNames.has(name) ||
       runtimeVariables.has(name) ||
       refersToAny(info.value, runtimeVariables)
     ) {

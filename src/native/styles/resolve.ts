@@ -42,7 +42,7 @@ import {
   vh,
   vw,
 } from "./units";
-import { varResolver } from "./variables";
+import { isEmptyValue, varResolver, type Absence } from "./variables";
 
 export type SimpleResolveValue = (
   value: StyleDescriptor,
@@ -205,8 +205,8 @@ export type ResolveValueOptions = {
   renderGuards?: RenderGuard[];
   variableHistory?: Set<string>;
   variableCycles?: Set<string>;
-  /** The variables found to have no value. A copy that resolves times or lengths differently starts its own */
-  unsetVariables?: Set<string>;
+  /** The variables found to have no value, and why. A copy that resolves times or lengths differently starts its own */
+  unsetVariables?: Map<string, Absence>;
   /** Pass down to perform recursive calculations and avoid circular dependencies */
   calculateProps?: typeof calculateProps;
 };
@@ -453,11 +453,10 @@ function resolveList(
       options,
       firstIsFunction,
     );
-    return Array.isArray(resolved)
-      ? resolved
-      : resolved === undefined
-        ? []
-        : [resolved];
+    if (Array.isArray(resolved)) return resolved;
+    if (resolved !== undefined) return [resolved];
+    skipToken(first, options);
+    return [];
   }
 
   // Allocated only once the list turns out to be comma-separated
@@ -479,7 +478,7 @@ function resolveList(
         const resolved: unknown = resolveValue(tokens[0], get, options);
         if (!Array.isArray(resolved)) {
           if (resolved !== undefined) items!.push([resolved]);
-          else skipMissingToken();
+          else skipToken(tokens[0], options);
           continue;
         }
         item = appendList(resolved, item, (items ??= []));
@@ -495,7 +494,7 @@ function resolveList(
           );
           if (!Array.isArray(resolved)) {
             if (resolved !== undefined) item.push(resolved);
-            else skipMissingToken();
+            else skipToken(tokens[tokenIndex], options);
           } else {
             item = appendList(resolved, item, (items ??= []));
           }
@@ -511,7 +510,7 @@ function resolveList(
       );
       if (!Array.isArray(resolved)) {
         if (resolved !== undefined) item.push(resolved);
-        else skipMissingToken();
+        else skipToken(entry, options);
       } else {
         item = appendList(resolved, item, (items ??= []));
       }
@@ -533,6 +532,11 @@ function resolveList(
     return items[0]!.length === 1 ? items[0]![0] : items[0];
   }
   return items;
+}
+
+/** An empty value is no token, so nothing is missing where one was */
+function skipToken(token: StyleDescriptor, options: ResolveValueOptions) {
+  if (!isEmptyValue(token, options)) skipMissingToken();
 }
 
 /**
