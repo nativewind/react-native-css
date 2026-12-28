@@ -10,6 +10,7 @@ import {
   universalVariables,
 } from "react-native-css/native-internal";
 import {
+  isCommaList,
   isDeepEqual,
   isStyleDescriptorArray,
   isStyleFunction,
@@ -21,7 +22,7 @@ import {
   type VariableContextValue,
 } from "../reactivity";
 import type { ResolveValueOptions, SimpleResolveValue } from "./resolve";
-import { dimensionReads } from "./units";
+import { dimensionReads, missingTokens, restoreMissingTokens } from "./units";
 
 export function varResolver(
   resolve: SimpleResolveValue,
@@ -46,6 +47,7 @@ export function varResolver(
   }
 
   let value: unknown;
+  const missingBefore = missingTokens;
   if (!variableCycles.has(name) && !options.unsetVariables?.has(name)) {
     value = readVariable(
       name,
@@ -58,6 +60,7 @@ export function varResolver(
     // Without this, a chain of `--a: var(--b, var(--b))` doubles the work at each level
     if (value === undefined) {
       (options.unsetVariables ??= new Set()).add(name);
+      restoreMissingTokens(missingBefore);
     }
   }
 
@@ -82,12 +85,20 @@ function readVariable(
 
   variableHistory.add(name);
   const readsBefore = dimensionReads;
+  const missingBefore = missingTokens;
 
   try {
     let value = resolve(inlineVariables?.[name] as StyleDescriptor);
     if (variableCycles.has(name)) return;
     if (value !== undefined) {
-      cache(options, name, value, inlineVariables?.[name], readsBefore);
+      cache(
+        options,
+        name,
+        value,
+        inlineVariables?.[name],
+        readsBefore,
+        missingBefore,
+      );
 
       return value;
     }
@@ -117,7 +128,7 @@ function readVariable(
       value = resolve(universalValue);
       if (variableCycles.has(name)) return;
       if (value !== undefined) {
-        cache(options, name, value, universalValue, readsBefore);
+        cache(options, name, value, universalValue, readsBefore, missingBefore);
         return value;
       }
     }
@@ -165,7 +176,7 @@ function readVariable(
         value = resolve(substituted);
         if (variableCycles.has(name)) return;
         if (value !== undefined) {
-          cache(options, name, value, substituted, readsBefore);
+          cache(options, name, value, substituted, readsBefore, missingBefore);
           return value;
         }
       }
@@ -176,7 +187,7 @@ function readVariable(
     value = resolve(initialValue);
     if (variableCycles.has(name)) return;
     if (value !== undefined) {
-      cache(options, name, value, initialValue, readsBefore);
+      cache(options, name, value, initialValue, readsBefore, missingBefore);
     }
     return value;
   } finally {
@@ -361,10 +372,21 @@ function cache(
   value: unknown,
   written: unknown,
   readsBefore: number,
+  missingBefore: number,
 ) {
   options.inlineVariables ??= { [VAR_SYMBOL]: "inline" };
   options.inlineVariables[name] =
     typeof value === "number" && dimensionReads !== readsBefore
       ? written
-      : value;
+      : missingTokens !== missingBefore
+        ? markMissing(value, written)
+        : value;
+}
+
+/** A cached value with a token missing ends with an empty item, as the compiler writes `5deg,`, so the next reader can tell too */
+function markMissing(value: unknown, written: unknown): unknown {
+  if (!Array.isArray(value)) return [[value], []];
+  // The marker would turn a list of one into its item
+  if (value.length < 2) return written;
+  return isCommaList(value) ? [...value, []] : [value, []];
 }

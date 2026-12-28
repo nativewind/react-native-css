@@ -48,6 +48,9 @@ describe.each([
     ["rotate-x-45", [{ rotateX: "45deg" }]],
     ["-rotate-x-45 rotate-y-45", [{ rotateX: "-45deg" }, { rotateY: "45deg" }]],
     ["-rotate-x-45 -skew-y-6", [{ rotateX: "-45deg" }, { skewY: "-6deg" }]],
+    ["rotate-z-45", [{ rotateZ: "45deg" }]],
+    ["-rotate-z-45", [{ rotateZ: "-45deg" }]],
+    ["rotate-z-45 skew-x-6", [{ rotateZ: "45deg" }, { skewX: "6deg" }]],
     [
       "-skew-x-6 translate-x-4",
       [{ translateX: 14 }, { translateY: 0 }, { skewX: "-6deg" }],

@@ -1257,7 +1257,13 @@ export function parseCustomDeclaration(
   ) {
     builder.addDescriptor(
       property,
-      parseUnparsed(declaration.value.value, builder, property),
+      parseUnparsed(
+        declaration.value.value,
+        builder,
+        property,
+        undefined,
+        property.startsWith("--") ? "mark" : undefined,
+      ),
     );
   } else {
     builder.addWarning("property", declaration.value.name);
@@ -1289,6 +1295,11 @@ export function reduceParseUnparsed(
   builder: StylesheetBuilder,
   property: string,
   allowAuto: boolean,
+  /**
+   * What to do if an item is empty or can't be read, as the ones after it would take its place. "drop" returns nothing.
+   * "mark" adds an empty item for the runtime, as only the function that reads a variable knows if it needs every item.
+   */
+  missingItem?: "drop" | "mark",
 ): StyleDescriptor {
   const result = tokenOrValues
     .map((tokenOrValue) =>
@@ -1307,6 +1318,19 @@ export function reduceParseUnparsed(
     result.length < tokenOrValues.filter(isValueToken).length
   ) {
     return undefined;
+  }
+
+  let isMissingItem = false;
+  if (missingItem) {
+    let previous: unknown = CommaSeparator;
+    for (const value of result as unknown[]) {
+      isMissingItem ||= value === CommaSeparator && previous === CommaSeparator;
+      previous = value;
+    }
+    isMissingItem ||=
+      previous === CommaSeparator ||
+      result.length < tokenOrValues.filter(isValueToken).length;
+    if (isMissingItem && missingItem === "drop") return;
   }
 
   let currentGroup: StyleDescriptor = [];
@@ -1355,6 +1379,8 @@ export function reduceParseUnparsed(
     }
   });
 
+  if (isMissingItem && groups.length > 0) groups.push([]);
+
   if (groups.length !== 1) {
     return groups;
   }
@@ -1392,6 +1418,7 @@ export function parseUnparsed(
   builder: StylesheetBuilder,
   property: string,
   allowAuto = allowAutoProperties.has(property) || property.startsWith("--"),
+  missingItem?: "mark",
 ): StyleDescriptor {
   if (tokenOrValue === undefined || tokenOrValue === null) {
     return;
@@ -1419,6 +1446,7 @@ export function parseUnparsed(
       builder,
       property,
       allowAuto,
+      missingItem,
     );
     // `0` and `false` are values, not absences
     if (args === undefined) return;
@@ -1427,7 +1455,8 @@ export function parseUnparsed(
       property.startsWith("--") &&
       Array.isArray(args) &&
       args.length > 1 &&
-      !isStyleFunction(args)
+      !isStyleFunction(args) &&
+      !isMarkedLoneItem(args)
     ) {
       return args.map(dropLengthUnit);
     }
@@ -1454,6 +1483,7 @@ export function parseUnparsed(
         builder,
         property,
         allowAuto,
+        "mark",
       );
       if (fallback !== undefined) {
         args = [args, fallback];
@@ -1497,6 +1527,21 @@ export function parseUnparsed(
         case "translateX":
         case "translateY":
           return unparsedFunction(tokenOrValue, builder, property, allowAuto);
+        case "perspective":
+        case "rotateZ":
+        case "skew":
+          // Without arguments, the runtime drops the transform
+          return [
+            {},
+            tokenOrValue.value.name,
+            reduceParseUnparsed(
+              tokenOrValue.value.arguments,
+              builder,
+              property,
+              allowAuto,
+              "drop",
+            ),
+          ];
         case "linear-gradient":
         case "radial-gradient":
           // These are special as React Native requires the '-' in their name
@@ -1670,7 +1715,7 @@ export function absoluteLengthToPx(length: {
   return undefined;
 }
 
-// A number in a line height multiplies the font size, so where a length can still reach one at runtime it keeps its unit: in line-height itself, and in custom and registered properties. A zero does too, since calc() only adds a length to a length
+// A number in a line height multiplies the font size, so where a length can still reach one at runtime it keeps its unit: in line-height itself, and in custom and registered properties. A zero does too, since calc() only adds a length to a length. In a transform only a zero needs it, as 0 is an angle and 0px isn't
 export function keepLengthUnit(
   value: StyleDescriptor,
   property: string,
@@ -1678,16 +1723,32 @@ export function keepLengthUnit(
   return typeof value === "number" &&
     (property === "line-height" ||
       property === "@property" ||
-      property.startsWith("--"))
+      property.startsWith("--") ||
+      (property === "transform" && value === 0))
     ? `${value}px`
     : value;
+}
+
+/** `5px,`, which every reader but a function that needs all its arguments takes for 5px */
+function isMarkedLoneItem(list: StyleDescriptor[]) {
+  const [first, second] = list;
+  return (
+    list.length === 2 &&
+    Array.isArray(first) &&
+    first.length === 1 &&
+    Array.isArray(second) &&
+    second.length === 0
+  );
 }
 
 function dropLengthUnit(value: StyleDescriptor): StyleDescriptor {
   if (typeof value === "string" && /^-?[\d.]+px$/.test(value)) {
     return parseFloat(value);
   }
-  return Array.isArray(value) && !isStyleFunction(value)
+  // A whole item of 0px could be an argument that takes an angle, which 0 is and 0px isn't
+  return Array.isArray(value) &&
+    !isStyleFunction(value) &&
+    !(value.length === 1 && value[0] === "0px")
     ? value.map(dropLengthUnit)
     : value;
 }
