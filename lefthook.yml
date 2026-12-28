@@ -5,7 +5,7 @@ pre-commit:
       glob: "*.{js,ts,jsx,tsx}"
       run: yarn eslint {staged_files}
     types:
-      glob: "*.{js,ts, jsx, tsx}"
+      glob: "*.{js,ts,jsx,tsx}"
       run: yarn tsc
 commit-msg:
   parallel: true
