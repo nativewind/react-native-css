@@ -6,7 +6,12 @@ import {
 
 import type { SimpleResolveValue, StyleFunctionResolver } from "../resolve";
 import { scaleFactor } from "../scale-factor";
-import { angleComponent, isTranslateComponent } from "../transform-component";
+import {
+  angleComponent,
+  isAnimatedValue,
+  isTranslateComponent,
+} from "../transform-component";
+import { dimensionReads, missingTokens } from "../units";
 
 // A component left without a valid value makes the declaration invalid at computed-value time (css-variables-1 §3.1), which null carries
 export const scale: StyleFunctionResolver = (resolveValue, descriptor) => {
@@ -21,6 +26,47 @@ export const rotate: StyleFunctionResolver = (resolveValue, descriptor) => {
 
   return angle === null ? null : { rotate: angle };
 };
+
+// `skew(x)` is `skew(x, 0)` (css-transforms-1 §9)
+export const skew: StyleFunctionResolver = (resolveValue, descriptor) => {
+  const readsBefore = dimensionReads;
+  const operands = commaOperands(resolveValue, descriptor[2]);
+  if (operands === null || operands.length > 2) return null;
+  // 0ms and 0px are a plain 0 by now, but no angle
+  if (dimensionReads !== readsBefore && operands.includes(0)) return null;
+
+  const x = skewComponent(operands[0]);
+  const y = operands.length > 1 ? skewComponent(operands[1]) : "0deg";
+
+  return x === null || y === null ? null : [{ skewX: x }, { skewY: y }];
+};
+
+// Null if a space separates two of the arguments, as only a comma can. translate() and scale() accept either
+function commaOperands(
+  resolveValue: SimpleResolveValue,
+  args: StyleDescriptor,
+): unknown[] | null {
+  const missingBefore = missingTokens;
+  // A lone var() can supply the whole list
+  const list: unknown = isStyleDescriptorArray(args)
+    ? args
+    : resolveValue(args);
+  // The arguments after a missing one would take its place
+  if (missingTokens !== missingBefore) return null;
+  if (!isStyleDescriptorArray(list)) return [list];
+
+  const operands: unknown[] = [];
+  for (const item of list) {
+    if (!isStyleDescriptorArray(item) || item.length > 1) return null;
+    operands.push(resolveValue(item[0]));
+  }
+  return operands;
+}
+
+// Animated values pass through, as they do in skewX() and skewY()
+function skewComponent(value: unknown) {
+  return isAnimatedValue(value) ? value : angleComponent(value);
+}
 
 export const translate: StyleFunctionResolver = (resolveValue, descriptor) => {
   const operands = resolveOperands(resolveValue, descriptor[2]);
