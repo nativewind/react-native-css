@@ -222,4 +222,120 @@ describe.each([
       ),
     ).toStrictEqual({ width: [5, 1] });
   });
+
+  // [what, sheet, style of .test inside .parent]
+  test.each([
+    [
+      "an empty value hides the ancestor's",
+      `.parent { --x: 20px; } .test { --x: ; width: var(--x, 10px); }`,
+      {},
+    ],
+    [
+      "an empty fallback hides the ancestor's value",
+      `.parent { --x: 20px; } .test { --x: var(--missing,); width: var(--x); }`,
+      {},
+    ],
+    [
+      "an empty value hides :root's",
+      `:root { --x: 20px; } .test { --x: ; width: var(--x); }`,
+      {},
+    ],
+    [
+      "an empty value hides *'s",
+      `* { --x: 20px; } .test { --x: ; width: var(--x); }`,
+      {},
+    ],
+    [
+      "an empty value on * hides :root's",
+      `* { --x: ; } :root { --x: 20px; } .test { width: var(--x); }`,
+      {},
+    ],
+    [
+      "an empty value in a list hides the ancestor's",
+      `.parent { --x: 20px; } .test { --x: ; --a: 5px var(--x) 6px; padding: var(--a); }`,
+      { paddingTop: 5, paddingRight: 6, paddingBottom: 5, paddingLeft: 6 },
+    ],
+    [
+      "a list of empty values is empty",
+      `.test { --x: ; --a: var(--x) var(--x); width: var(--a, 10px); }`,
+      {},
+    ],
+    [
+      "a shorthand skips an empty value",
+      `.test { --x: ; margin: 1px var(--x) 2px; }`,
+      { marginTop: 1, marginRight: 2, marginBottom: 1, marginLeft: 2 },
+    ],
+    [
+      "a typed ancestor's wholly missing value is its initial value",
+      `@property --a { syntax: "<length>"; inherits: true; initial-value: 7px; }
+       .parent { --a: var(--missing); } .test { width: var(--a, 10px); }`,
+      { width: 7 },
+    ],
+    [
+      "an invalid typed value doesn't fall back to *",
+      `@property --a { syntax: "<length>"; inherits: true; initial-value: 7px; }
+       * { --a: 20px; } .parent { --a: 3px; }
+       .test { --a: 5px var(--missing); width: var(--a, 10px); }`,
+      { width: 3 },
+    ],
+    [
+      "nor does one that doesn't inherit",
+      `@property --a { syntax: "<length>"; inherits: false; initial-value: 7px; }
+       * { --a: 20px; } .test { --a: 5px var(--missing); width: var(--a, 10px); }`,
+      { width: 7 },
+    ],
+    [
+      "an ancestor's empty fallback on a non-inheriting property is a value",
+      `@property --local { syntax: "*"; inherits: false; }
+       .parent { --a: 5px var(--b, var(--local,)) 6px; } .test { padding: var(--a, 10px); }`,
+      { paddingTop: 5, paddingRight: 6, paddingBottom: 5, paddingLeft: 6 },
+    ],
+  ])("%s", (_, css, expected) => {
+    registerCSS(css, { inlineVariables });
+    render(
+      <View className="parent">
+        <View testID={testID} className="test" />
+      </View>,
+    );
+
+    expect(screen.getByTestId(testID).props.style ?? {}).toStrictEqual(
+      expected,
+    );
+  });
+
+  test.each(["inherit", "unset"])(
+    "vars() set to `%s` with nothing to inherit",
+    (keyword) => {
+      expect(
+        styleOf(
+          `.test { --a: 5px var(--x); width: var(--a, 10px); }`,
+          inlineVariables,
+          vars({ x: keyword }),
+        ),
+      ).toStrictEqual({ width: 10 });
+    },
+  );
+
+  // Inlining any of these would lose the reader's fallback
+  test.each([
+    ":root { --a: 5px var(--a); }",
+    ":root { --a: 5px var(--b); --b: 1px var(--a); }",
+    ":root { --a: var(--b); --b: var(--a); }",
+    ":root { --x: 1px; } .test { --x: initial; --a: 5px var(--x); }",
+    ":root { --x: 2px var(--missing); } .other { --x: 1px; } .test { --a: 5px var(--x); }",
+    ":root { --x: INITIAL; } .test { --a: 5px var(--x); }",
+    ".test { --x: inherit; --a: 5px var(--x); }",
+    ".test { --b: initial; --a: calc(var(--b) + 5px); }",
+    ".test { --b: initial; --a: 5px var(--missing, var(--b)); }",
+    ".test { --c: initial; --b: var(--c); --a: 5px var(--b); }",
+    ".test { --a: var(--missing); }",
+    ".test { --b: var(--missing); --a: var(--b); }",
+    // Read before it is declared
+    ".test { --a: var(--missing, var(--b)); } :root { --b: 1px var(--x); --x: 2px var(--missing); }",
+    ".test { --a: rgb(0 0 0 / var(--x)); } :root { --x: 0.5 var(--missing); }",
+  ])("%s gives no value", (css) => {
+    expect(
+      styleOf(`${css} .test { width: var(--a, 10px); }`, inlineVariables),
+    ).toStrictEqual({ width: 10 });
+  });
 });

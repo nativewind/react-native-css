@@ -143,10 +143,6 @@ interface VariableScope {
   readonly vars: Map<string, UniqueVarInfo>;
   readonly declaringBlocks: Map<string, DeclarationBlock>;
   readonly universalNames: Set<string>;
-  /** Declared for the whole document, so a var() of one has a value */
-  readonly rootNames: ReadonlySet<string>;
-  /** Left to the runtime, as they can turn out to be invalid */
-  readonly invalidNames: Set<string>;
 }
 
 // Every matching element holds the property when its declaration is universal and unconditional, or when the reference shares its block
@@ -379,6 +375,25 @@ function foldPart(
       return [];
     }
 
+    // `--a: var(--b)` has no value where --b has none, so var(--b) takes over the fallback
+    const [alias, ...others] = varInfo.value.filter(isMeaningful);
+    if (
+      part.value.fallback &&
+      others.length === 0 &&
+      alias?.type === "var" &&
+      !alias.value.fallback
+    ) {
+      return {
+        type: "var",
+        value: {
+          ...alias.value,
+          fallback:
+            foldTokenList(part.value.fallback, vars, isFoldable) ??
+            part.value.fallback,
+        },
+      };
+    }
+
     return varInfo.value;
   } else if (part.type === "function") {
     const nextArgs = foldTokenList(part.value.arguments, vars, isFoldable);
@@ -545,14 +560,6 @@ function flattenVar(
     return foldPart(part, scope.vars, isFoldable);
   });
 
-  // Folded, the value would lose what makes it invalid, and the reader its fallback
-  if (varInfoValue && mayBeInvalid(varInfo.value ?? [], varInfoValue, scope)) {
-    scope.invalidNames.add(name);
-    scope.vars.delete(name);
-    scope.universalNames.delete(name);
-    return;
-  }
-
   // If the variable is shorthand for "initial", substitute it for undefined
   if (
     varInfoValue?.length === 2 &&
@@ -597,60 +604,118 @@ const VALUE_SEPARATOR: TokenOrValue = {
   value: { type: "white-space", value: " " },
 };
 
+const CSS_WIDE_KEYWORD = /^(initial|inherit|unset|revert|revert-layer)$/i;
+
 /**
- * Whether a var() the build can't give a value could make this value invalid. A lone var() without a fallback is left
- * to fold unless its target is invalid, as theme aliases are written that way
+ * The variables to leave to the runtime because they could turn out to be invalid. Folded, such a value would lose what
+ * makes it invalid, and the reader its fallback. `initial` and a lone var() still fold, as theme aliases are written that
+ * way, unless a value left to the runtime reads them
  */
-function mayBeInvalid(
-  written: TokenOrValue[],
-  folded: TokenOrValue[],
-  scope: VariableScope,
-) {
-  // Folding drops a var() of an `initial` variable, so beside other tokens that variable is left to the runtime too
-  let readsInitial = false;
-  if (written.filter(isMeaningful).length > 1) {
-    for (const part of written) {
-      if (part.type !== "var" || part.value.fallback) continue;
-      const name = part.value.name.ident;
-      if (scope.vars.has(name) && scope.vars.get(name)?.value === undefined) {
-        scope.vars.delete(name);
-        scope.universalNames.delete(name);
-        readsInitial = true;
-      }
-    }
-  }
+function findUncertainNames(
+  declared: ReadonlyMap<string, readonly CustomDeclaration[]>,
+  nonInheriting: ReadonlySet<string>,
+): Set<string> {
+  const certain = new Map<string, boolean>();
+  const path: string[] = [];
+  const cyclic = new Set<string>();
 
-  const parts = folded.filter(isMeaningful);
-  const [first] = parts;
+  // Whether every declaration of the variable is certain to give it a value
+  const isCertain = (name: string): boolean => {
+    const known = certain.get(name);
+    if (known !== undefined) return known;
 
-  if (parts.length === 1 && first?.type === "var" && !first.value.fallback) {
-    return scope.invalidNames.has(first.value.name.ident);
-  }
-
-  return readsInitial || parts.some((part) => partMayBeInvalid(part, scope));
-}
-
-function partMayBeInvalid(part: TokenOrValue, scope: VariableScope): boolean {
-  const someMayBe = (parts: TokenOrValue[]) =>
-    parts.some((child) => partMayBeInvalid(child, scope));
-
-  switch (part.type) {
-    case "var": {
-      const name = part.value.name.ident;
-      if (!scope.invalidNames.has(name) && scope.rootNames.has(name)) {
-        return false;
-      }
-      return part.value.fallback ? someMayBe(part.value.fallback) : true;
-    }
-    case "function":
-      return someMayBe(part.value.arguments);
-    case "unresolved-color":
-      return part.value.type === "light-dark"
-        ? someMayBe(part.value.light) || someMayBe(part.value.dark)
-        : someMayBe(part.value.alpha);
-    default:
+    const start = path.indexOf(name);
+    if (start !== -1) {
+      for (const member of path.slice(start)) cyclic.add(member);
       return false;
+    }
+
+    path.push(name);
+    const declarations = declared.get(name) ?? [];
+    // A cycle can also run through a fallback that isn't used
+    for (const { value } of declarations) {
+      forEachReadName(value, (read) => isCertain(read));
+    }
+    path.pop();
+
+    const result =
+      declarations.length > 0 &&
+      !cyclic.has(name) &&
+      declarations.every(
+        ({ block, value }) =>
+          !isCssWideKeyword(value) && !hasUncertainVar(value, block),
+      );
+    certain.set(name, result);
+    return result;
+  };
+
+  const hasUncertainVar = (
+    parts: readonly TokenOrValue[],
+    block: DeclarationBlock,
+  ): boolean =>
+    parts.some((part) => {
+      switch (part.type) {
+        case "var": {
+          const { name, fallback } = part.value;
+          const reachesBlock = declared
+            .get(name.ident)
+            ?.some(
+              (declaration) =>
+                declaration.block === block ||
+                declaration.reach === "every-element" ||
+                (declaration.reach === "inherited-from-root" &&
+                  !nonInheriting.has(name.ident)),
+            );
+          if (reachesBlock && isCertain(name.ident)) return false;
+          return fallback ? hasUncertainVar(fallback, block) : true;
+        }
+        case "function":
+          return hasUncertainVar(part.value.arguments, block);
+        case "unresolved-color":
+          return part.value.type === "light-dark"
+            ? hasUncertainVar(part.value.light, block) ||
+                hasUncertainVar(part.value.dark, block)
+            : hasUncertainVar(part.value.alpha, block);
+        default:
+          return false;
+      }
+    });
+
+  const canStillFold = (name: string): boolean => {
+    if (isCertain(name)) return true;
+    if (cyclic.has(name)) return false;
+
+    return (declared.get(name) ?? []).every(({ value }) => {
+      const parts = value.filter(isMeaningful);
+      const [part] = parts;
+      if (parts.length !== 1) return false;
+      if (part?.type !== "var") return isInitialKeyword(value);
+      if (part.value.fallback) return false;
+
+      const target = part.value.name.ident;
+      return (
+        canStillFold(target) &&
+        !declared.get(target)?.some((other) => isInitialKeyword(other.value))
+      );
+    });
+  };
+
+  const uncertain = new Set<string>();
+  const leave = (name: string) => {
+    if (uncertain.has(name)) return;
+    uncertain.add(name);
+    for (const { value } of declared.get(name) ?? []) {
+      forEachReadName(value, (read) => {
+        if (declared.has(read) && !isCertain(read)) leave(read);
+      });
+    }
+  };
+
+  for (const name of declared.keys()) {
+    if (!canStillFold(name)) leave(name);
   }
+
+  return uncertain;
 }
 
 function isMeaningful(part: TokenOrValue) {
@@ -660,13 +725,21 @@ function isMeaningful(part: TokenOrValue) {
   );
 }
 
-function isInitialKeyword(value: TokenOrValue[]) {
-  return value.some(
-    (part) =>
-      part.type === "token" &&
-      part.value.type === "ident" &&
-      part.value.value === "initial",
-  );
+function loneIdent(value: readonly TokenOrValue[]): string | undefined {
+  const [part, ...others] = value.filter(isMeaningful);
+  return others.length === 0 &&
+    part?.type === "token" &&
+    part.value.type === "ident"
+    ? part.value.value
+    : undefined;
+}
+
+function isCssWideKeyword(value: readonly TokenOrValue[]) {
+  return CSS_WIDE_KEYWORD.test(loneIdent(value) ?? "");
+}
+
+function isInitialKeyword(value: readonly TokenOrValue[]) {
+  return loneIdent(value) === "initial";
 }
 
 function collectVariableScope(
@@ -741,24 +814,10 @@ function collectVariableScope(
 
   for (const rule of stylesheet.rules) annotateRule(rule, DOCUMENT_SCOPE);
 
-  const rootNames = new Set<string>();
-  for (const [name, declarations] of declared) {
-    if (
-      declarations.some(
-        ({ reach, value }) =>
-          reach !== "matched-elements" && !isInitialKeyword(value),
-      )
-    ) {
-      rootNames.add(name);
-    }
-  }
-
   const scope: VariableScope = {
     vars: new Map(),
     declaringBlocks: new Map(),
     universalNames: new Set(),
-    rootNames,
-    invalidNames: new Set(),
   };
 
   for (const [name, declarations] of declared) {
@@ -788,9 +847,12 @@ function collectVariableScope(
     }),
   );
 
-  // Left to the runtime, since a value that refers to one is computed where it is declared
+  const uncertainNames = findUncertainNames(declared, nonInheriting);
+
+  // Left to the runtime, since a value that refers to a runtime variable is computed where it is declared
   for (const [name, info] of [...scope.vars]) {
     if (
+      uncertainNames.has(name) ||
       runtimeVariables.has(name) ||
       refersToAny(info.value, runtimeVariables)
     ) {

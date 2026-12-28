@@ -42,7 +42,7 @@ import {
   vh,
   vw,
 } from "./units";
-import { varResolver } from "./variables";
+import { varResolver, type Absence } from "./variables";
 
 export type SimpleResolveValue = (
   value: StyleDescriptor,
@@ -205,8 +205,8 @@ export type ResolveValueOptions = {
   renderGuards?: RenderGuard[];
   variableHistory?: Set<string>;
   variableCycles?: Set<string>;
-  /** The variables found to have no value, and whether that is invalid. A copy that resolves times or lengths differently starts its own */
-  unsetVariables?: Map<string, boolean>;
+  /** The variables found to have no value, and why. A copy that resolves times or lengths differently starts its own */
+  unsetVariables?: Map<string, Absence>;
   /** Pass down to perform recursive calculations and avoid circular dependencies */
   calculateProps?: typeof calculateProps;
 };

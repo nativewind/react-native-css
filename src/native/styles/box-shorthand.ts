@@ -3,6 +3,7 @@ import { isStyleFunction } from "react-native-css/utilities";
 
 import type { Getter } from "../reactivity";
 import { resolveValue, type ResolveValueOptions } from "./resolve";
+import { isEmptyValue } from "./variables";
 
 /**
  * Whether a token of the list resolved to nothing, such as a variable that isn't set. CSS then ignores the whole
@@ -22,7 +23,8 @@ export function hasMissingToken(
   return list.some((token) => {
     if (!isStyleFunction(token)) return false;
     const value: unknown = resolveValue(token, get, unguarded);
-    return value === undefined || (Array.isArray(value) && value.length < 2);
+    if (value === undefined) return !isEmptyValue(token, unguarded);
+    return Array.isArray(value) && value.length < 2;
   });
 }
 
