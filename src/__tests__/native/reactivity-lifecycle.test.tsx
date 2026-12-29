@@ -280,6 +280,138 @@ test("a render React discards leaves no subscription and takes no later update",
   }
 });
 
+test("a variable read React discards leaves no subscription and takes no later update", async () => {
+  const value = rootVariables("audit-discarded-variable");
+  value.set([[10]]);
+  const errors = captureConsoleErrors();
+  function Sample() {
+    return (
+      <Text testID="value">
+        {String(useNativeVariable("audit-discarded-variable"))}
+      </Text>
+    );
+  }
+  try {
+    const screen = await renderAsync(
+      <Suspense fallback={<Text testID="fallback">loading</Text>}>
+        <Sample />
+        <NeverResolves />
+      </Suspense>,
+    );
+    expect(screen.getByTestId("fallback")).toBeTruthy();
+    expect(screen.queryByTestId("value")).toBeNull();
+    expect(value.observers.size).toBe(0);
+    await act(() => {
+      value.set([[20]]);
+      return Promise.resolve();
+    });
+    expect(errors.messages()).toEqual([]);
+    await screen.unmountAsync();
+  } finally {
+    errors.restore();
+  }
+});
+
+test("a variable change between render and commit reaches the hook once it commits", () => {
+  const value = rootVariables("audit-variable-render-window");
+  value.set([[10]]);
+  function Sample() {
+    return (
+      <Text testID="value">
+        {String(useNativeVariable("audit-variable-render-window"))}
+      </Text>
+    );
+  }
+  function ChangeDuringRender() {
+    value.set([[20]]);
+    return null;
+  }
+  const screen = render(
+    <>
+      <Sample />
+      <ChangeDuringRender />
+    </>,
+  );
+  expect(screen.getByTestId("value").props.children).toBe("20");
+  screen.unmount();
+  expect(value.observers.size).toBe(0);
+});
+
+test("a variable repointed at an equal value is followed through its new reference", () => {
+  const value = rootVariables("audit-repointed");
+  rootVariables("audit-repointed-first").set([[10]]);
+  const second = rootVariables("audit-repointed-second");
+  second.set([[10]]);
+  value.set([[[{}, "var", ["audit-repointed-first"]]]]);
+  function Sample() {
+    return (
+      <Text testID="value">{String(useNativeVariable("audit-repointed"))}</Text>
+    );
+  }
+  const screen = render(<Sample />);
+  act(() => {
+    value.set([[[{}, "var", ["audit-repointed-second"]]]]);
+  });
+  act(() => {
+    second.set([[30]]);
+  });
+  expect(screen.getByTestId("value").props.children).toBe("30");
+  screen.unmount();
+  expect(second.observers.size).toBe(0);
+});
+
+test("a render React discards leaves the committed variable read subscribed", async () => {
+  const first = rootVariables("audit-kept-variable-first");
+  first.set([[10]]);
+  rootVariables("audit-kept-variable-second").set([[20]]);
+  function Sample({ name, suspended }: { name: string; suspended: boolean }) {
+    return (
+      <>
+        <Text testID="value">{String(useNativeVariable(name))}</Text>
+        <Suspense fallback={null}>
+          {suspended ? <NeverResolves /> : null}
+        </Suspense>
+      </>
+    );
+  }
+  const screen = render(
+    <Sample name="audit-kept-variable-first" suspended={false} />,
+  );
+  await act(() => {
+    startTransition(() => {
+      screen.rerender(<Sample name="audit-kept-variable-second" suspended />);
+    });
+    return Promise.resolve();
+  });
+  await act(() => {
+    first.set([[30]]);
+    return Promise.resolve();
+  });
+  expect(screen.getByTestId("value").props.children).toBe("30");
+  screen.unmount();
+});
+
+test("a parent's layout effect finds the variable hook already subscribed, so its change shows before paint", () => {
+  const value = rootVariables("audit-layout-variable");
+  value.set([[10]]);
+  let subscribed = 0;
+  function Sample() {
+    return (
+      <Text testID="value">
+        {String(useNativeVariable("audit-layout-variable"))}
+      </Text>
+    );
+  }
+  function Parent() {
+    useLayoutEffect(() => {
+      subscribed = value.observers.size;
+    }, []);
+    return <Sample />;
+  }
+  render(<Parent />).unmount();
+  expect(subscribed).toBe(1);
+});
+
 test("mounting an element computes its styles once", () => {
   registerCSS(".audit-single-computation { width: 10vw; }");
   const computations = jest.spyOn(calculatePropsModule, "calculateProps");
