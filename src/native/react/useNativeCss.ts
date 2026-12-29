@@ -37,6 +37,7 @@ import {
   getStyledProps,
   stylesFamily,
 } from "../styles";
+import { useRemountWarning } from "./remount-warnings";
 import { updateRules } from "./rules";
 
 export type Config = {
@@ -92,8 +93,6 @@ export type ComponentState = {
 
   animated?: boolean;
   pressable?: undefined | boolean;
-  /** The component before any swap or wrapper. Set only in development, for the remount warnings */
-  component?: ComponentType<any> | undefined;
   interactions?: number;
   /** True when this state was produced from a cached StaticClassPlan */
   isPlanState?: boolean | undefined;
@@ -311,8 +310,19 @@ export function useNativeCss(
   // while skipping context reads, controller/state/effect allocations, and cleanup.
   if (controller === null && isUnstyled) {
     useLayoutEffect(noopLayoutEffect, UNSTYLED_DEPS);
+    const component = type;
     if (type === View && originalProps?.onPress) {
       type = Pressable;
+    }
+    if (process.env.NODE_ENV !== "production") {
+      useRemountWarning(
+        configs,
+        originalProps,
+        undefined,
+        component,
+        type,
+        originalProps,
+      );
     }
     if (originalProps?.style !== undefined) {
       // Merged as usual, without any state: there are no computed styles
@@ -345,13 +355,11 @@ export function useNativeCss(
   const inheritedVariables = use(VariableContext);
   const inheritedContainers = use(ContainerContext);
 
-  let upgradedFromUnstyled = false;
   if (controller === null) {
     // Component mounted unstyled and later gained a className or a special style
     controller = createController();
     controller.dispatch = holderHook[1];
     holderHook[1](controller);
-    upgradedFromUnstyled = true;
   } else if (controller.dispatch === undefined) {
     controller.dispatch = holderHook[1];
   }
@@ -370,10 +378,7 @@ export function useNativeCss(
   ) {
     state = controller.rendered!;
   } else if (committed === undefined) {
-    // Initial render (or retry of a discarded initial render; in dev, preserve
-    // isRerender if the component previously rendered through the unstyled fast path)
-    const wasUnstyled =
-      process.env.NODE_ENV !== "production" && upgradedFromUnstyled;
+    // Initial render, or retry of a discarded initial render
     state = updateRules(
       {
         ruleEffect: controller,
@@ -384,13 +389,12 @@ export function useNativeCss(
         inheritedVariables,
         animated: false,
         pressable: false,
-        component: process.env.NODE_ENV !== "production" ? type : undefined,
       },
       originalProps,
       inheritedVariables,
       inheritedContainers,
       false,
-      wasUnstyled,
+      false,
     );
   } else {
     // Start from the pending state if a rule change already computed it for this committed state
@@ -468,12 +472,17 @@ export function useNativeCss(
   }
   useLayoutEffect(controller.commitEffect, controller.commitDeps);
 
+  const component = type;
   if (type === View && props?.onPress) {
     type = Pressable;
   }
 
   if (state.animated) {
     type = animatedComponentFamily(type);
+  }
+
+  if (process.env.NODE_ENV !== "production") {
+    useRemountWarning(configs, originalProps, state, component, type, props);
   }
 
   if (state.variables || config?.keepsProvider) {

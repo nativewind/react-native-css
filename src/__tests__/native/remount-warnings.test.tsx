@@ -1,6 +1,14 @@
-import { StrictMode, type ReactElement, type ReactNode } from "react";
+import {
+  startTransition,
+  StrictMode,
+  Suspense,
+  use,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { View as RNView } from "react-native";
 
+import { act, render, screen } from "@testing-library/react-native";
 import { styled } from "react-native-css";
 import { FlatList } from "react-native-css/components/FlatList";
 import { Pressable } from "react-native-css/components/Pressable";
@@ -9,12 +17,16 @@ import { Text } from "react-native-css/components/Text";
 import { TextInput } from "react-native-css/components/TextInput";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
+import { StyleCollection } from "react-native-css/native-internal";
 import { vars } from "react-native-css/runtime";
 import Animated from "react-native-reanimated";
 
 import { remountWarning, trackRemounts } from "./_remounts";
 
-const { MountCounter, renderChanges } = trackRemounts();
+// The real Text renders another component once it has a press handler, and Jest's mock doesn't
+jest.unmock("react-native/Libraries/Text/Text");
+
+const { log, MountCounter, renderChanges } = trackRemounts();
 
 beforeEach(() => {
   registerCSS(
@@ -26,7 +38,16 @@ beforeEach(() => {
     .transition { transition: opacity 1s; }
     .press:active { opacity: 0.5; }
     .plain { margin: 2px; }
-    .reads-gap { padding: var(--gap); }`,
+    .reads-gap { padding: var(--gap); }
+    @media (prefers-color-scheme: dark) {
+      .dark-variable { --gap: 8px; }
+      .dark-container { container-type: inline-size; }
+      .dark-transition { transition: opacity 1s; }
+      .dark-press:active { opacity: 0.5; }
+    }
+    .off-variable[aria-disabled="true"] { --gap: 8px; }
+    .off-container[aria-disabled="true"] { container-type: inline-size; }
+    .off-transition[aria-disabled="true"] { transition: opacity 1s; }`,
     { inlineVariables: false },
   );
 });
@@ -90,8 +111,8 @@ const cases: [string, Kind, ComponentName[]][] = [
   ["container", "container", Object.keys(components) as ComponentName[]],
   ["animation", "animation", Object.keys(components) as ComponentName[]],
   ["transition", "animation", Object.keys(components) as ComponentName[]],
-  // Only a View is swapped for a Pressable. A styled() View is one, and Text is tested below
-  ["press", "pressable", ["View", "styled"]],
+  // A View is swapped for a Pressable, and Text swaps its own component. A styled() View is a View
+  ["press", "pressable", ["View", "Text", "styled"]],
 ];
 
 describe.each(Object.keys(components) as ComponentName[])("%s", (name) => {
@@ -100,7 +121,6 @@ describe.each(Object.keys(components) as ComponentName[])("%s", (name) => {
   test.each(cases)(
     "warns about '%s' only when it re-mounts",
     (className, kind, remounting) => {
-      if (name === "Text" && className === "press") return;
       const remounts = remounting.includes(name) ? 1 : 0;
       const [added, repeated, removed] = renderChanges(
         element({ className: "plain" }),
@@ -240,23 +260,24 @@ test("removing the only class names the prop that had it", () => {
   ]);
 });
 
-// The real Text renders another component once it has a press handler, but Jest's mock doesn't, so only the warning shows here
 test.each([
   ["without press handlers", {}, 1],
   ["with its own onPress", { onPress }, 0],
   ["with its own onLongPress", { onLongPress: onPress }, 0],
   ["that is disabled", { disabled: true }, 0],
-])("a Text %s taking an :active rule", (_label, props, warnings) => {
+  ["that is aria-disabled", { "aria-disabled": true }, 0],
+])("a Text %s taking an :active rule", (_label, props, remounts) => {
   const [added, repeated] = renderChanges(
     components.Text({ className: "plain", ...props }),
     components.Text({ className: "press", ...props }),
     components.Text({ className: "press", ...props }),
   );
 
-  expect(added?.logs).toEqual(
-    Array(warnings).fill(remountWarning.pressable("className 'press'")),
-  );
-  expect(repeated?.logs).toEqual([]);
+  expect(added).toEqual({
+    logs: Array(remounts).fill(remountWarning.pressable("className 'press'")),
+    remounts,
+  });
+  expect(repeated).toEqual({ logs: [], remounts: 0 });
 });
 
 test("a View with its own onPress already is a Pressable", () => {
@@ -363,3 +384,126 @@ test.each([true, false])(
     ]);
   },
 );
+
+// A rule that doesn't match can still change how the element is rendered, but not always
+describe.each(Object.keys(components) as ComponentName[])(
+  "%s with a rule that doesn't match",
+  (name) => {
+    test.each([
+      "dark-variable",
+      "dark-container",
+      "dark-transition",
+      "dark-press",
+      "off-variable",
+      "off-container",
+      "off-transition",
+    ])("'%s' warns only when it re-mounts", (className) => {
+      for (const base of ["plain", "reads-gap"]) {
+        const element = (classNames: string) =>
+          components[name]({ className: classNames });
+        const changes = renderChanges(
+          element(base),
+          element(`${base} ${className}`),
+          element(base),
+          element(`${base} ${className}`),
+          element(base),
+        );
+
+        for (const { logs, remounts } of changes) {
+          expect(logs).toHaveLength(remounts);
+        }
+      }
+    });
+  },
+);
+
+test.each([
+  ["from the first render", [{ onPress }]],
+  ["added later", [{ className: "plain" }, { className: "plain", onPress }]],
+])(
+  "a View whose onPress, %s, leaves as an :active rule arrives keeps the Pressable",
+  (_label, before) => {
+    const changes = renderChanges(
+      ...([...before, { className: "press" }].map((props) =>
+        components.View(props),
+      ) as [ReactElement, ...ReactElement[]]),
+    );
+
+    expect(changes.at(-1)).toEqual({ logs: [], remounts: 0 });
+  },
+);
+
+test("a View whose onPress left before an :active rule arrives warns", () => {
+  expect(
+    renderChanges(
+      components.View({ className: "plain", onPress }),
+      components.View({ className: "plain" }),
+      components.View({ className: "press" }),
+    ).at(-1),
+  ).toEqual({
+    logs: [remountWarning.pressable("className 'press'")],
+    remounts: 1,
+  });
+});
+
+test("a rule change that is replaced before it shows says nothing", () => {
+  const element = (className: string) => components.View({ className });
+  render(element("plain"));
+
+  act(() => {
+    StyleCollection.styles("plain").set([{ s: [1], v: [["gap", 1]] }]);
+    screen.rerender(element("reads-gap"));
+  });
+
+  expect(log).not.toHaveBeenCalled();
+});
+
+test("a render that is discarded says nothing, then or later", () => {
+  const never = new Promise<never>(jest.fn());
+  const Suspends = () => use(never);
+  const element = (className: string, suspends = false) => (
+    <Suspense fallback={null}>
+      <View className={className}>
+        <MountCounter />
+        {suspends && <Suspends />}
+      </View>
+    </Suspense>
+  );
+  render(element("plain"));
+
+  act(() => {
+    startTransition(() => {
+      screen.rerender(element("press", true));
+    });
+  });
+  screen.rerender(element("reads-gap"));
+
+  expect(log).not.toHaveBeenCalled();
+});
+
+test("an inline direction warns only where it adds the provider", () => {
+  const changes = (name: ComponentName) =>
+    renderChanges(
+      components[name]({ className: "plain" }),
+      components[name]({ className: "plain", style: { direction: "rtl" } }),
+    );
+
+  expect(changes("View")).toEqual([
+    {
+      logs: [expect.stringContaining("an inline style added a direction")],
+      remounts: 1,
+    },
+  ]);
+  expect(changes("ScrollView")).toEqual([{ logs: [], remounts: 0 }]);
+});
+
+test("a className of only spaces isn't named", () => {
+  expect(
+    renderChanges(
+      components.View({ className: "variable" }),
+      components.View({ className: " " }),
+    ),
+  ).toEqual([
+    { logs: [remountWarning.variable("className 'variable'")], remounts: 1 },
+  ]);
+});

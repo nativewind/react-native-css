@@ -1,6 +1,4 @@
 /* eslint-disable */
-import { Text, View } from "react-native";
-
 import type {
   InlineVariable,
   StyleDescriptor,
@@ -42,7 +40,6 @@ import {
   type RenderReads,
   type VariableContextValue,
 } from "../reactivity";
-import { animatedComponentFamily } from "../reanimated";
 import { stylesFamily } from "../styles";
 import { resolveValue } from "../styles/resolve";
 import { substituteOwnReferences } from "../styles/variables";
@@ -69,88 +66,6 @@ export { generateHash, INLINE_RULE_SYMBOL, MAX_PLAN_CACHE };
 
 // Read for every rule, and an import is slower to read
 const EdgeWrites = Specificity.EdgeWrites;
-
-function warnDirectionAdded() {
-  console.log(
-    `ReactNativeCss: an inline style added a direction after the initial render. This causes the components state to be reset and all children be re-mounted. To avoid this, give the style a direction from the start, such as { direction: isRTL ? "rtl" : undefined }, or use the className 'will-change-variable'.`,
-  );
-}
-
-// useNativeCss picks the element's wrappers and component from these, so a change to one remounts the children
-function warnOnRemount(
-  previous: ComponentState,
-  currentProps: ComponentState["currentProps"],
-  variables: boolean,
-  containers: boolean,
-  animated: boolean,
-  pressable: boolean,
-  providesDirection: number,
-) {
-  const { configs, component } = previous;
-  // After the last class goes, name the props that had them
-  const classNames = () =>
-    describeClassNames(configs, currentProps) ||
-    describeClassNames(configs, previous.currentProps) ||
-    "an inline style";
-
-  if (!configs[0]!.keepsProvider && variables !== Boolean(previous.variables)) {
-    if (providesDirection) {
-      warnDirectionAdded();
-    } else {
-      console.log(
-        `ReactNativeCss: ${classNames()} added or removed a variable after the initial render. This causes the components state to be reset and all children be re-mounted. Use the className 'will-change-variable' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
-      );
-    }
-  } else if (containers !== Boolean(previous.containers)) {
-    console.log(
-      `ReactNativeCss: ${classNames()} added or removed a container after the initial render. This causes the components state to be reset and all children be re-mounted. This will cause unexpected behavior. Use the className 'will-change-container' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
-    );
-  } else if (
-    animated !== Boolean(previous.animated) &&
-    // An Animated component is rendered as it is
-    animatedComponentFamily(component!) !== component
-  ) {
-    console.log(
-      `ReactNativeCss: ${classNames()} added or removed an animation after the initial render. This causes the components state to be reset and all children be re-mounted. This will cause unexpected behavior. Use the className 'will-change-animation' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
-    );
-  } else if (
-    pressable &&
-    !previous.pressable &&
-    !takesPresses(component, previous.currentProps) &&
-    !takesPresses(component, currentProps)
-  ) {
-    console.log(
-      `ReactNativeCss: ${classNames()} added or removed a pressable state after the initial render. This causes the components state to be reset and all children be re-mounted. This will cause unexpected behavior. Use the className 'will-change-pressable' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
-    );
-  }
-}
-
-// A View is swapped for a Pressable, and React Native's Text swaps its own component, once either has a press handler. The others never change
-function takesPresses(
-  component: ComponentState["component"],
-  props: ComponentState["currentProps"],
-) {
-  return component === View
-    ? props?.onPress
-    : component !== Text ||
-        props?.onPress ||
-        props?.onLongPress ||
-        props?.onStartShouldSetResponder ||
-        props?.disabled;
-}
-
-function describeClassNames(
-  configs: Config[],
-  props: ComponentState["currentProps"],
-) {
-  return configs
-    .filter(({ source }) => {
-      const value: unknown = props?.[source];
-      return typeof value === "string" && value !== "";
-    })
-    .map(({ source }) => `${source} '${props![source]}'`)
-    .join(", ");
-}
 
 export function updateRules(
   state: ComponentState,
@@ -205,19 +120,6 @@ export function updateRules(
             variables = entry.variables;
           } else {
             hash = configEntry.noVarHash;
-          }
-
-          if (process.env.NODE_ENV !== "production" && isRerender) {
-            // No rule on this path makes a container, an animation or a Pressable
-            warnOnRemount(
-              state,
-              currentProps,
-              Boolean(variables),
-              false,
-              false,
-              false,
-              0,
-            );
           }
 
           if (keepStyles) {
@@ -539,20 +441,6 @@ export function updateRules(
         }
       }
     }
-  }
-
-  // Once, after every className prop and before `state` is replaced. Kept styles mean the element's own props and rules are unchanged
-  if (process.env.NODE_ENV !== "production" && isRerender && !keepStyles) {
-    warnOnRemount(
-      state,
-      currentProps,
-      // vars() and inline rules are published below
-      Boolean(variables) || inlineVariables.size > 0,
-      Boolean(containers),
-      animated,
-      activeFamily.has(weakKey),
-      providesDirection,
-    );
   }
 
   const inheritedChanged = inheritedVariables !== state.inheritedVariables;
