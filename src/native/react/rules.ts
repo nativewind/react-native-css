@@ -67,18 +67,6 @@ export { generateHash, INLINE_RULE_SYMBOL, MAX_PLAN_CACHE };
 // Read for every rule, and an import is slower to read
 const EdgeWrites = Specificity.EdgeWrites;
 
-function warnVariableChange(source: unknown) {
-  console.log(
-    `ReactNativeCss: className '${source}' added or removed a variable after the initial render. This causes the components state to be reset and all children be re-mounted. Use the className 'will-change-variable' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
-  );
-}
-
-function warnDirectionAdded() {
-  console.log(
-    `ReactNativeCss: an inline style added a direction after the initial render. This causes the components state to be reset and all children be re-mounted. To avoid this, give the style a direction from the start, such as { direction: isRTL ? "rtl" : undefined }, or use the className 'will-change-variable'.`,
-  );
-}
-
 export function updateRules(
   state: ComponentState,
   // Either update the state with new props or use the current props
@@ -132,15 +120,6 @@ export function updateRules(
             variables = entry.variables;
           } else {
             hash = configEntry.noVarHash;
-          }
-
-          if (process.env.NODE_ENV !== "production" && isRerender) {
-            if (
-              !config.keepsProvider &&
-              Boolean(variables) !== Boolean(state.variables)
-            ) {
-              warnVariableChange(source);
-            }
           }
 
           if (keepStyles) {
@@ -459,36 +438,6 @@ export function updateRules(
         }
         if (hasRuleGuards) {
           guards.push(...ruleGuards!);
-        }
-      }
-    }
-
-    if (process.env.NODE_ENV !== "production") {
-      // Kept styles mean the element's own props and rules are unchanged, so it can't have added or removed anything
-      if (isRerender && !keepStyles) {
-        const pressable = activeFamily.has(weakKey);
-
-        if (
-          !config.keepsProvider &&
-          Boolean(variables) !== Boolean(state.variables)
-        ) {
-          if (providesDirection) {
-            warnDirectionAdded();
-          } else {
-            warnVariableChange(source);
-          }
-        } else if (Boolean(containers) !== Boolean(state.containers)) {
-          console.log(
-            `ReactNativeCss: className '${source}' added or removed a container after the initial render. This causes the components state to be reset and all children be re-mounted. This will cause unexpected behavior. Use the className 'will-change-container' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
-          );
-        } else if (animated !== state.animated) {
-          console.log(
-            `ReactNativeCss: className '${source}' added or removed an animation after the initial render. This causes the components state to be reset and all children be re-mounted. This will cause unexpected behavior. Use the className 'will-change-animation' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
-          );
-        } else if (pressable !== state.pressable) {
-          console.log(
-            `ReactNativeCss: className '${source}' added or removed a pressable state after the initial render. This causes the components state to be reset and all children be re-mounted. This will cause unexpected behavior. Use the className 'will-change-pressable' to avoid this warning. If this was caused by sibling components being added/removed, use a 'key' prop so React can track the component correctly.`,
-          );
         }
       }
     }
