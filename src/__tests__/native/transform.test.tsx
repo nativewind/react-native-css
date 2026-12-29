@@ -485,10 +485,14 @@ test.each(
   ).toStrictEqual({ transform: [] });
 });
 
-// The variable is cached once read, and its missing argument has to be found again
-test.each(["1deg, var(--missing)", "1deg,"])(
+// A variable is cached once read, and its missing argument has to be found again
+test.each([
+  // Invalid as a whole, so nothing reads it
+  ["1deg, var(--missing)", {}],
+  ["1deg,", { fontFamily: "1deg" }],
+])(
   "skew() finds the argument missing from `%s` when another property read it first",
-  (value) => {
+  (value, expected) => {
     registerCSS(
       `.my-class { --x: ${value}; font-family: var(--x); transform: skew(var(--x)); }`,
       { inlineVariables: false },
@@ -496,7 +500,7 @@ test.each(["1deg, var(--missing)", "1deg,"])(
     render(<View testID={testID} className="my-class" />);
 
     expect(screen.getByTestId(testID).props.style).toStrictEqual({
-      fontFamily: "1deg",
+      ...expected,
       transform: [],
     });
   },
