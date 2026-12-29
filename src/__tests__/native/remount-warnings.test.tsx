@@ -6,7 +6,12 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { View as RNView } from "react-native";
+import {
+  Animated as RNAnimated,
+  Text as RNText,
+  View as RNView,
+  type ViewProps,
+} from "react-native";
 
 import { act, render, screen } from "@testing-library/react-native";
 import { styled } from "react-native-css";
@@ -506,4 +511,56 @@ test("a className of only spaces isn't named", () => {
   ).toEqual([
     { logs: [remountWarning.variable("className 'variable'")], remounts: 1 },
   ]);
+});
+
+test.each([
+  ["Animated.Text", RNAnimated.Text, 1],
+  ["an animated Text", RNAnimated.createAnimatedComponent(RNText), 1],
+  ["Reanimated's Text", Animated.createAnimatedComponent(RNText), 1],
+  // In an app, Animated.View renders our View
+  ["animated View", RNAnimated.createAnimatedComponent(View), 1],
+  ["component that renders a View", (props: object) => <View {...props} />, 1],
+  ["component that renders a Text", (props: object) => <Text {...props} />, 1],
+  [
+    "component that renders a Pressable",
+    (props: object) => <Pressable {...props} />,
+    0,
+  ],
+  ["React Native Animated.View", RNAnimated.View, 0],
+])("a styled() %s taking an :active rule", (_label, component, remounts) => {
+  const Label = styled(component as unknown as typeof RNText, {
+    className: "style",
+  });
+  const element = (className: string) => (
+    <Label className={className}>
+      <MountCounter />
+    </Label>
+  );
+
+  expect(renderChanges(element("plain"), element("press"))).toEqual([
+    {
+      logs: Array(remounts).fill(remountWarning.pressable("className 'press'")),
+      remounts,
+    },
+  ]);
+});
+
+test("a View whose parent hands it a press handler of its own doesn't warn", () => {
+  const Label = styled(
+    (props: ViewProps & { onPress?: () => void }) => <View {...props} />,
+    {
+      className: "style",
+    },
+  );
+
+  expect(
+    renderChanges(
+      <Label className="plain">
+        <MountCounter />
+      </Label>,
+      <Label className="plain" onPress={jest.fn()}>
+        <MountCounter />
+      </Label>,
+    ),
+  ).toEqual([{ logs: [], remounts: 1 }]);
 });
