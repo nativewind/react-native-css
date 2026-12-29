@@ -53,6 +53,21 @@ describe.each([
     ).toMatchObject(expected);
   });
 
+  test.each([
+    ["line-height", "2", "30px", { lineHeight: 30 }],
+    ["height", "2em", "30px", { height: 30 }],
+    ["height", "calc(1vw + 2px)", "30px", { height: 30 }],
+    ["border-color", "currentcolor", "#00f", { borderColor: "#00f" }],
+    ["opacity", "var(--missing)", "0.7", { opacity: 0.7 }],
+  ])("a later %s beats an earlier %s", (property, first, second, expected) => {
+    expect(
+      styleOf(
+        `.c { width: 1px; ${property}: ${first}; ${property}: ${second}; }`,
+        inlineVariables,
+      ),
+    ).toStrictEqual({ width: 1, ...expected });
+  });
+
   test("a later var() still beats an earlier value", () => {
     expect(
       styleOf(
@@ -84,3 +99,23 @@ test("plain values around a var() keep their order in the output", () => {
     { opacity: 1, height: 2 },
   ]);
 });
+
+test.each([
+  [
+    "padding-left: 1px; padding-top: var(--a); width: 10px; padding-inline: 2px",
+    { width: 10, paddingHorizontal: 2 },
+  ],
+  [
+    "padding-left: 1px; padding-right: var(--a); width: 10px; padding-inline-start: 2px; padding-inline-end: 3px",
+    { width: 10, paddingInlineStart: 2, paddingInlineEnd: 3 },
+  ],
+])(
+  "replacing an earlier edge doesn't split later values, `%s`",
+  (css, last) => {
+    const { s } = compile(`.c { ${css} }`, {
+      inlineVariables: false,
+    }).stylesheet();
+
+    expect(s?.[0]?.[1][0]?.d?.at(-1)).toStrictEqual(last);
+  },
+);

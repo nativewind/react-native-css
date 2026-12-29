@@ -39,3 +39,43 @@ test("a value after a light-dark() var() holds in dark mode", () => {
     color: "blue",
   });
 });
+
+test("a dark value that can't be read leaves the others alone", () => {
+  registerCSS(`.c {
+    background-color: light-dark(var(--none, white), black);
+    color: light-dark(var(--none, red), unknown-fn(1));
+  }`);
+  render(<View testID={testID} className="c" />);
+
+  act(() => {
+    colorScheme.set("dark");
+  });
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    backgroundColor: "black",
+    color: "red",
+  });
+});
+
+test("only the dark value has a var()", () => {
+  registerCSS(`
+    .p { --dark: #00ff00; }
+    .c { background-color: light-dark(white, var(--dark)); }
+  `);
+  render(
+    <View className="p">
+      <View testID={testID} className="c" />
+    </View>,
+  );
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    backgroundColor: "white",
+  });
+
+  act(() => {
+    colorScheme.set("dark");
+  });
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    backgroundColor: "#0f0",
+  });
+});

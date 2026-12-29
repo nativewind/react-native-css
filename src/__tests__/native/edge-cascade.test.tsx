@@ -457,13 +457,14 @@ test.each([
   ).toStrictEqual({ color: "#008000", ...expected });
 });
 
-test("the dark half of light-dark() keeps track of the edges before it", () => {
+test("the dark half of light-dark() holds only its own edge", () => {
   const rules = compile(
     ".a { border-left-color: var(--a); border-inline-start-color: green; border-inline-end-color: light-dark(rgb(var(--r) 0 0), blue); }",
     { inlineVariables: false },
   ).stylesheet().s?.[0]?.[1];
   expect(rules).toHaveLength(2);
-  expect(JSON.stringify(rules)).not.toContain("borderLeftColor");
+  expect(JSON.stringify(rules?.[0]?.d)).not.toContain("borderLeftColor");
+  expect(rules?.[1]?.d).toStrictEqual([{ borderEndColor: "blue" }]);
 });
 
 test("an unset edge beside another edge still replaces an earlier rule's", () => {
