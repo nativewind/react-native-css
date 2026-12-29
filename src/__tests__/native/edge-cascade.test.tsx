@@ -443,10 +443,10 @@ test.each([
     "border-block-start: var(--seven) solid red; border-block-start-width: 2px; border-block-start-color: blue",
     { borderTopWidth: 2, borderBlockStartColor: "#00f" },
   ],
-  // The dashed style is still needed, so the whole border stays
+  // The dashed style is still needed, so the border stays, under the later width and color
   [
     "border: var(--seven) dashed red; border-width: 2px; border-color: blue",
-    { borderWidth: 7, borderStyle: "dashed", borderColor: "red" },
+    { borderWidth: 2, borderStyle: "dashed", borderColor: "#00f" },
   ],
 ])("after another property, `%s`", (declarations, expected) => {
   const css = `.a { color: green; ${declarations} } .b { --seven: 7px }`;
@@ -457,13 +457,14 @@ test.each([
   ).toStrictEqual({ color: "#008000", ...expected });
 });
 
-test("the dark half of light-dark() keeps track of the edges before it", () => {
+test("the dark half of light-dark() holds only its own edge", () => {
   const rules = compile(
     ".a { border-left-color: var(--a); border-inline-start-color: green; border-inline-end-color: light-dark(rgb(var(--r) 0 0), blue); }",
     { inlineVariables: false },
   ).stylesheet().s?.[0]?.[1];
   expect(rules).toHaveLength(2);
-  expect(JSON.stringify(rules)).not.toContain("borderLeftColor");
+  expect(JSON.stringify(rules?.[0]?.d)).not.toContain("borderLeftColor");
+  expect(rules?.[1]?.d).toStrictEqual([{ borderEndColor: "blue" }]);
 });
 
 test("an unset edge beside another edge still replaces an earlier rule's", () => {

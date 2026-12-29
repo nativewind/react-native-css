@@ -3392,9 +3392,11 @@ export function parseUnresolvedColor(
       ];
     }
     case "light-dark": {
-      const extraRule = builder.extendRule({
+      // Only the dark value: a copy of the declarations so far would apply them again over what follows
+      const extraRule: StyleRule = {
+        s: [],
         m: [["=", "prefers-color-scheme", "dark"]],
-      });
+      };
       builder.addUnnamedDescriptor(
         reduceParseUnparsed(color.dark, builder, property, allowAuto),
         false,

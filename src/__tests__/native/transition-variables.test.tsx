@@ -424,3 +424,45 @@ test.each([
     transitionDuration,
   });
 });
+
+// visibility isn't supported, so its value is dropped from the other lists
+test.each([
+  [
+    "transition-duration: 100ms, 200ms, 300ms",
+    { transitionDuration: [500], transitionDelay: [0] },
+  ],
+  [
+    "transition-delay: 10ms, 20ms, 30ms",
+    { transitionDuration: [500], transitionDelay: [0] },
+  ],
+  [
+    "transition-timing-function: ease-in, ease-out, linear",
+    { transitionTimingFunction: "ease" },
+  ],
+])("a transition var() overrides an earlier %s", (list, expected) => {
+  registerCSS(
+    `.a { transition-property: opacity, visibility, width; ${list}; transition: var(--missing, opacity 500ms); }`,
+  );
+  render(<View testID={testID} className="a" />);
+  expect(renderedStyle()).toMatchObject(expected);
+});
+
+test("a list keeps to its properties around a var()", () => {
+  registerCSS(
+    ".a { transition-property: opacity, visibility, width; transition-duration: 100ms, 200ms, 300ms; transition-timing-function: var(--missing, linear); }",
+  );
+  render(<View testID={testID} className="a" />);
+  expect(renderedStyle()).toStrictEqual({
+    transitionProperty: ["opacity", "width"],
+    transitionDuration: [100, 300],
+    transitionTimingFunction: "linear",
+  });
+});
+
+test("an animation-duration beats an earlier animation var()", () => {
+  registerCSS(
+    ".a { width: 1px; animation: var(--missing, spin 1s linear); animation-duration: 2s; }",
+  );
+  render(<View testID={testID} className="a" />);
+  expect(renderedStyle()).toMatchObject({ animationDuration: [2000] });
+});
