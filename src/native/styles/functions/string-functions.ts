@@ -1,6 +1,11 @@
-import { isStyleDescriptorArray } from "react-native-css/utilities";
+import {
+  isCommaList,
+  isStyleDescriptorArray,
+} from "react-native-css/utilities";
 
 import type { StyleFunctionResolver } from "../resolve";
+import { isAnimatedValue } from "../transform-component";
+import { missingTokens } from "../units";
 
 export const gradientPosition: StyleFunctionResolver = (
   resolveValue,
@@ -39,4 +44,24 @@ export const join: StyleFunctionResolver = (resolveValue, value) => {
   }
 
   return array.join(separator);
+};
+
+// React Native and Reanimated take a number or a "w / h" string, and throw on most other values
+export const aspectRatio: StyleFunctionResolver = (resolveValue, value) => {
+  const missingBefore = missingTokens;
+  const resolved = resolveValue(value[2]);
+  // null removes an earlier rule's ratio, as an invalid value does in CSS
+  if (missingTokens !== missingBefore || isCommaList(resolved)) return null;
+
+  const list = Array.isArray(resolved) ? resolved.join(" ") : resolved;
+  if (typeof list === "number" || isAnimatedValue(list)) return list;
+  if (typeof list !== "string") return null;
+
+  // As in parseAspectRatio, `auto` leaves the ratio beside it, and alone it removes an earlier one
+  const ratio = list.trim().replace(/^auto\s+|\s+auto$/i, "");
+  const numbers = ratio.split("/");
+  return numbers.length <= 2 &&
+    numbers.every((number) => number.trim() !== "" && !isNaN(Number(number)))
+    ? ratio
+    : null;
 };

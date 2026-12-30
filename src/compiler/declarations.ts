@@ -1147,7 +1147,16 @@ export function parseUnparsedDeclaration(
       ]);
     }
   } else {
-    const value = parseUnparsed(declaration.value.value, builder, property);
+    const value = parseUnparsed(
+      declaration.value.value,
+      builder,
+      property,
+      // Beside a var() or as its fallback, `auto` is the runtime's to read. Any other left unparsed is invalid
+      property === "aspect-ratio" &&
+        declaration.value.value.some(({ type }) => type === "var")
+        ? true
+        : undefined,
+    );
 
     if (
       property === "experimental_backgroundImage" &&
@@ -1166,6 +1175,9 @@ export function parseUnparsedDeclaration(
           ", ",
         ],
       ]);
+    } else if (property === "aspect-ratio" && value !== undefined) {
+      // A var() can hold what only the runtime sees, such as `auto`
+      builder.addDescriptor(property, [{}, "aspectRatio", value, 1]);
     } else {
       builder.addDescriptor(property, value);
     }
