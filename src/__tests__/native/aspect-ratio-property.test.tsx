@@ -34,6 +34,26 @@ test.each([
   ["--w: 4; --h: 3", "var(--w) / var(--h)", "4 / 3"],
   ["--w: 4", "var(--w) / var(--h)", undefined],
   ["--h: 3", "var(--w) / var(--h)", undefined],
+  // `auto` written beside a var() or as its fallback
+  ["", "var(--r, auto)", undefined],
+  ["", "var(--r, auto 4 / 3)", "4 / 3"],
+  ["--r: 4 / 3", "auto var(--r)", "4 / 3"],
+  ["--r: 4 / 3", "var(--r) auto", "4 / 3"],
+  // A var() without a value makes the whole ratio invalid, and an empty one doesn't
+  ["", "var(--r)", undefined],
+  ["", "auto var(--r)", undefined],
+  ["", "4 / 3 var(--r)", undefined],
+  ["--w: 4; --h: 3", "var(--w) / var(--r) / var(--h)", undefined],
+  ["--e: ;", "4 / 3 var(--e)", "4 / 3"],
+  // Not a ratio
+  ["--r: auto, 4 / 3", "var(--r)", undefined],
+  ["--r: 4 / 3, 16 / 9", "var(--r)", undefined],
+  ["--r: auto auto 4 / 3", "var(--r)", undefined],
+  ["--r: auto 4 / 3 auto", "var(--r)", undefined],
+  ["--r: 4 / auto 3", "var(--r)", undefined],
+  ["--r: 4 / 3; --h: 2", "var(--r) / var(--h)", undefined],
+  ["--w: 4; --h: 3", "var(--w) var(--h)", undefined],
+  ["--r: red", "var(--r)", undefined],
 ])("%s; aspect-ratio: %s", (variables, value, aspectRatio) => {
   registerCSS(
     `.first { aspect-ratio: 1 } .second { ${variables}; aspect-ratio: ${value} }`,
@@ -48,6 +68,7 @@ test.each([
 test.each([
   ["auto", undefined],
   ["auto 4/3", "4/3"],
+  ["auto.5", undefined],
 ])("vars() sets %s", (ratio, aspectRatio) => {
   registerCSS(`.my-class { aspect-ratio: var(--r) }`);
 
@@ -72,5 +93,29 @@ test("a media query sets auto", () => {
 
   expect(screen.getByTestId(testID).props.style).toStrictEqual({
     aspectRatio: undefined,
+  });
+});
+
+test.each(["var(--r, auto)", "auto var(--r)", "var(--r)"])(
+  "%s !important removes a ratio without a warning",
+  (value) => {
+    const { warnings } = registerCSS(
+      `.first { aspect-ratio: 1 } .second { aspect-ratio: ${value} !important }`,
+    );
+
+    render(<View testID={testID} className="first second" />);
+
+    expect(screen.getByTestId(testID).props.style.aspectRatio).toBeUndefined();
+    expect(warnings()).toStrictEqual({});
+  },
+);
+
+test("auto twice is dropped", () => {
+  registerCSS(`.first { aspect-ratio: 2 } .second { aspect-ratio: auto auto }`);
+
+  render(<View testID={testID} className="first second" />);
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    aspectRatio: "2/1",
   });
 });
