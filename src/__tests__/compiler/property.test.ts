@@ -528,8 +528,11 @@ test.each([
 test.each([
   ["1vw", [["x", false, [{}, "vw", 1, 1]]]],
   ["2svh", undefined],
-  ["max(1px, 2vw)", undefined],
-  ["calc(2 * min(2px, 1vw))", undefined],
+  ["max(1px, 2vw)", [["x", false, [{}, "max", [1, [{}, "vw", 2, 1]]]]]],
+  [
+    "calc(2 * min(2px, 1vw))",
+    [["x", false, [{}, "calc", [2, "*", [{}, "min", [2, [{}, "vw", 1, 1]]]]]]],
+  ],
   ["round(1vw, 1px)", undefined],
 ])(
   "a viewport-relative initial value of %s decides its name",

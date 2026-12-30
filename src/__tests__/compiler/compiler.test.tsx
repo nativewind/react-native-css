@@ -482,7 +482,7 @@ test("a transform value the compiler cannot convert is ignored, with a warning",
     scale: 2;
 }
 .alone {
-    translate: calc(1em + 5px) 5px;
+    translate: calc(50% + 5px) 5px;
 }`);
 
   expect(compiled.stylesheet()).toStrictEqual({

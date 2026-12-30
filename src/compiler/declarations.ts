@@ -5,6 +5,8 @@ import type {
   Angle,
   BorderSideWidth,
   BorderStyle,
+  CalcFor_DimensionPercentageFor_LengthValue,
+  CalcFor_Length,
   ColorOrAuto,
   CssColor,
   CustomProperty,
@@ -1867,9 +1869,11 @@ export function parseLength(
   } else {
     switch (length.type) {
       case "calc": {
-        // TODO: Add the calc polyfill
-        builder.addWarning("value", "calc()");
-        return undefined;
+        const value = evaluateCalc(length.value, builder);
+        if (value === undefined) {
+          builder.addWarning("value", "calc()");
+        }
+        return value;
       }
       case "number": {
         return round(length.value);
@@ -1885,6 +1889,49 @@ export function parseLength(
   }
 
   return;
+}
+
+// lightningcss has already folded what it can, so what is left waits for a unit only the runtime knows, such as em or vw
+function evaluateCalc(
+  calc: CalcFor_Length | CalcFor_DimensionPercentageFor_LengthValue,
+  builder: StylesheetBuilder,
+): StyleDescriptor {
+  switch (calc.type) {
+    // A bare number is no length, so it only counts as the factor of a product
+    case "number":
+      return undefined;
+    case "value": {
+      const value = parseLength(calc.value, builder);
+      // React Native cannot mix percentage and length
+      return typeof value === "string" ? undefined : value;
+    }
+    case "sum": {
+      const a = evaluateCalc(calc.value[0], builder);
+      const b = evaluateCalc(calc.value[1], builder);
+      if (a === undefined || b === undefined) return undefined;
+      return [{}, "calc", [a, "+", b]];
+    }
+    case "product": {
+      const b = evaluateCalc(calc.value[1], builder);
+      if (b === undefined) return undefined;
+      return [{}, "calc", [round(calc.value[0]), "*", b]];
+    }
+    case "function": {
+      switch (calc.value.type) {
+        case "calc":
+          return evaluateCalc(calc.value.value, builder);
+        case "min":
+        case "max":
+        case "clamp": {
+          const values = calc.value.value.map((c) => evaluateCalc(c, builder));
+          if (values.includes(undefined)) return undefined;
+          return [{}, calc.value.type, values];
+        }
+        default:
+          return undefined;
+      }
+    }
+  }
 }
 
 export function parseAngle(angle: Angle | number, _builder: StylesheetBuilder) {
