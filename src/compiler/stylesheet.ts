@@ -1,11 +1,6 @@
 import type { SelectorList } from "lightningcss";
 
-import {
-  boxShorthands,
-  isReplaced,
-  markEdges,
-  writtenEdgeKeys,
-} from "../utilities/edge-keys";
+import { isReplaced, markEdges, writtenEdgeKeys } from "../utilities/edge-keys";
 import { toRNProperty } from "../utilities/property-names";
 import { Specificity, specificityCompareFn } from "../utilities/specificity";
 import {
@@ -145,11 +140,7 @@ export class StylesheetBuilder {
     rule.aq &&= [...rule.aq];
     rule.c &&= [...rule.c];
     rule.cq &&= [...rule.cq];
-    if (rule.d) {
-      const writes = writtenEdges.get(rule.d);
-      rule.d = [...rule.d];
-      if (writes) writtenEdges.set(rule.d, [...writes]);
-    }
+    rule.d &&= [...rule.d];
     rule.m &&= [...rule.m];
     rule.p &&= { ...rule.p };
     rule.v &&= [...rule.v];
@@ -169,11 +160,11 @@ export class StylesheetBuilder {
       rule.d = partial.d;
     }
 
-    return rule;
-  }
+    if (partial.dv) {
+      rule.dv = partial.dv;
+    }
 
-  extendRule(rule: Partial<StyleRule>) {
-    return this.cloneRule({ ...this.rule, ...rule });
+    return rule;
   }
 
   getOptions(): CompilerOptions {
@@ -333,6 +324,9 @@ export class StylesheetBuilder {
 
   /** Hack for light-dark, which requires adding a new rule without changing the current rule */
   addExtraRule(rule: Partial<StyleRule>) {
+    // Without declarations of its own, it would apply this rule's again
+    if (!rule.d) return;
+
     let extraRuleArray = extraRules.get(this.rule);
     if (!extraRuleArray) {
       extraRuleArray = [];
@@ -494,7 +488,9 @@ export class StylesheetBuilder {
         }
         if (!Object.keys(declaration).length) {
           declarations.splice(index, 1);
-          staticDeclarations.delete(declarations);
+          if (staticDeclarations.get(declarations) === declaration) {
+            staticDeclarations.delete(declarations);
+          }
         }
       }
     }
@@ -537,8 +533,8 @@ export class StylesheetBuilder {
     }
 
     if (Array.isArray(propPath) || holdsStyleFunction(value)) {
-      // It may split into its sides at runtime, so a later static side has to be applied after it
-      if (typeof propPath === "string" && boxShorthands.has(propPath)) {
+      // A later static value has to be applied after a runtime one, so it starts a new record
+      if (holdsStyleFunction(value)) {
         staticDeclarations.delete(declarations);
       }
 
@@ -564,29 +560,17 @@ export class StylesheetBuilder {
     }
   }
 
-  private replaceTransitionDescriptor(
-    rawProperty: string,
-    value: StyleDescriptor,
-  ) {
-    const declarations = this.rule.d;
-    if (!declarations) {
-      return;
-    }
-
-    const property = toRNProperty(rawProperty);
-    const staticRecord = staticDeclarations.get(declarations);
-    if (staticRecord && property in staticRecord) {
-      Reflect.deleteProperty(staticRecord, property);
-    }
-
-    for (let i = declarations.length - 1; i >= 0; i--) {
-      const entry = declarations[i];
-      if (Array.isArray(entry) && entry[1] === property) {
-        declarations.splice(i, 1);
+  /** Replaces a list where it was written, as a runtime value after it may still override it */
+  private replaceValue(from: StyleDescriptor, to: StyleDescriptor) {
+    for (const declaration of this.rule.d ?? []) {
+      if (Array.isArray(declaration)) {
+        if (declaration[0] === from) declaration[0] = to;
+        continue;
+      }
+      for (const key of Object.keys(declaration)) {
+        if (declaration[key] === from) declaration[key] = to;
       }
     }
-
-    this.pushDescriptor(rawProperty, value, declarations);
   }
 
   private alignTransitions() {
@@ -605,25 +589,22 @@ export class StylesheetBuilder {
 
     if (duration && duration.length > 1) {
       const aligned = alignTransitionList(duration, sourceIndices);
-      this.replaceTransitionDescriptor(
-        "transition-duration",
+      this.replaceValue(
+        duration,
         allEqual(...aligned) ? [aligned[0]] : aligned,
       );
     }
 
     if (delay && delay.length > 1) {
       const aligned = alignTransitionList(delay, sourceIndices);
-      this.replaceTransitionDescriptor(
-        "transition-delay",
-        allEqual(...aligned) ? [aligned[0]] : aligned,
-      );
+      this.replaceValue(delay, allEqual(...aligned) ? [aligned[0]] : aligned);
     }
 
     if (timingFunction && timingFunction.length > 1) {
       const aligned = alignTransitionList(timingFunction, sourceIndices);
       const next =
         aligned.length === 1 || allEqual(...aligned) ? aligned[0] : aligned;
-      this.replaceTransitionDescriptor("transition-timing-function", next);
+      this.replaceValue(timingFunction, next);
     }
   }
 
@@ -708,7 +689,7 @@ export class StylesheetBuilder {
               continue;
             }
 
-            const [first, ...rest] = name.slice(2).split(".");
+            const [first, ...rest] = name.slice(2).split(" ");
 
             if (typeof first !== "string") {
               continue;
@@ -724,7 +705,7 @@ export class StylesheetBuilder {
               containerRule.aq = rest.map((attr) => [
                 "a",
                 "className",
-                "*=",
+                "~=",
                 attr,
               ]);
             }
