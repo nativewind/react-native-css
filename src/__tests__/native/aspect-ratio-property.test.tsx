@@ -1,5 +1,7 @@
+import { Animated } from "react-native";
+
 import { render, screen } from "@testing-library/react-native";
-import { vars } from "react-native-css";
+import { styled, vars } from "react-native-css";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
 
@@ -46,6 +48,9 @@ test.each([
   ["--w: 4; --h: 3", "var(--w) / var(--r) / var(--h)", undefined],
   ["--e: ;", "4 / 3 var(--e)", "4 / 3"],
   // Not a ratio
+  ["--r: rotate(10deg)", "var(--r)", undefined],
+  ["--r: blur(4px)", "var(--r)", undefined],
+  ["--r: true", "var(--r)", undefined],
   ["--r: auto, 4 / 3", "var(--r)", undefined],
   ["--r: 4 / 3, 16 / 9", "var(--r)", undefined],
   ["--r: auto auto 4 / 3", "var(--r)", undefined],
@@ -81,6 +86,23 @@ test.each([
   );
 
   expect(screen.getByTestId(testID).props.style).toStrictEqual({ aspectRatio });
+});
+
+test("vars() sets an Animated.Value", () => {
+  registerCSS(`.my-class { aspect-ratio: var(--r) }`);
+  const AnimatedView = styled(Animated.View, { className: "style" });
+
+  render(
+    <AnimatedView
+      testID={testID}
+      className="my-class"
+      style={vars({ "--r": new Animated.Value(1.5) as never })}
+    />,
+  );
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    aspectRatio: 1.5,
+  });
 });
 
 test("a media query sets auto", () => {

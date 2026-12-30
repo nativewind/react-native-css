@@ -4,6 +4,7 @@ import {
 } from "react-native-css/utilities";
 
 import type { StyleFunctionResolver } from "../resolve";
+import { isAnimatedValue } from "../transform-component";
 import { missingTokens } from "../units";
 
 export const gradientPosition: StyleFunctionResolver = (
@@ -53,7 +54,8 @@ export const aspectRatio: StyleFunctionResolver = (resolveValue, value) => {
   if (missingTokens !== missingBefore || isCommaList(resolved)) return null;
 
   const list = Array.isArray(resolved) ? resolved.join(" ") : resolved;
-  if (typeof list !== "string") return list ?? null;
+  if (typeof list === "number" || isAnimatedValue(list)) return list;
+  if (typeof list !== "string") return null;
 
   // As in parseAspectRatio, `auto` leaves the ratio beside it, and alone it removes an earlier one
   const ratio = list.trim().replace(/^auto\s+|\s+auto$/i, "");
