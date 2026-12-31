@@ -19,6 +19,7 @@ export function getWebInjectionCode(filePaths: string[]) {
 export function getNativeInjectionCode(
   cssFilePaths: string[],
   values: unknown[],
+  classNamePolyfill = false,
 ) {
   const importStatements = cssFilePaths
     .map((filePath) => `import "${filePath}";`)
@@ -26,6 +27,9 @@ export function getNativeInjectionCode(
 
   const contents = values
     .map((value) => `StyleCollection.inject(${JSON.stringify(value)});`)
+    .concat(
+      classNamePolyfill ? "StyleCollection.classNamePolyfill = true;" : [],
+    )
     .join("\n");
 
   return Buffer.from(

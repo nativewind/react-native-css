@@ -52,9 +52,16 @@ type ExtractStyleObject<T> = RemoveRegisteredStyle<
   RemoveFalsy<UnwrapRecursiveArray<T extends StyleProp<infer U> ? U : T>>
 >;
 
+// A host element's DOM-like interface. It links to its parent and children, so its paths never end
+type HostNode = {
+  readonly nodeName: string;
+  readonly nodeType: number;
+  readonly parentNode: unknown;
+};
+
 // Check if something is a non-array plain object
 type IsPlainObject<T> = T extends object
-  ? T extends Function | Component | ReactElement
+  ? T extends Function | Component | ReactElement | HostNode
     ? false
     : T extends readonly any[]
       ? false
@@ -91,6 +98,21 @@ type ResolvePath<T, Parts extends readonly any[]> = Parts extends [
 
 // ---------- Dot Notation Utility ----------
 
+// Spelling out every path below these props makes a union too large to type-check
+// (TS2590), so any path below them is accepted
+type UnexpandedKey =
+  | "style"
+  | `${string}Style`
+  // Reanimated's animated props, which are typed like its styles
+  | "animatedProps";
+
+// Such a prop can still be never, a string (barStyle) or a function, which have no paths below them
+type Expandable<Key, Value> = Key extends UnexpandedKey
+  ? NonNullable<Value> extends Primitive | Function
+    ? Value
+    : unknown
+  : Value;
+
 export type DotNotation<
   T,
   Depth extends unknown[] = [],
@@ -99,7 +121,7 @@ export type DotNotation<
 > = Depth["length"] extends MaxDepth
   ? never
   : Key extends string
-    ? unknown extends T[Key]
+    ? unknown extends Expandable<Key, T[Key]>
       ? Key | `${Key}.${string}`
       : // Handle StyleProp<T> and clean unions
         ExtractStyleObject<NonNullable<T[Key]>> extends infer Cleaned

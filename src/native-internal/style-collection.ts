@@ -33,6 +33,8 @@ export {
 };
 
 interface StyleCollectionType {
+  /** Set by stylesheets built with `globalClassNamePolyfill`, where React Native's own components render ours */
+  classNamePolyfill?: boolean | undefined;
   styles: ReturnType<typeof family<string, Observable<StyleRuleSet>>>;
   keyframes: ReturnType<typeof family<string, Observable<Animation[1]>>>;
   inject: (options: ReactNativeCssStyleSheet) => void;
