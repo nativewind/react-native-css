@@ -8,7 +8,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { Image, Pressable, StyleSheet, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 
 import { VariableContext } from "react-native-css/native-internal";
 
@@ -39,6 +39,7 @@ import {
   getStyledProps,
   stylesFamily,
 } from "../styles";
+import { PressableView } from "./pressable-view";
 import { useRemountWarning } from "./remount-warnings";
 import { updateRules } from "./rules";
 import { evictOldest, MAX_PLAN_CACHE } from "./static-plan";
@@ -148,8 +149,6 @@ interface CssController extends ControllerHolder, Effect {
   committedPresses: Presses | undefined;
   /** Whether something on screen has needed its presses */
   askedForPresses: boolean;
-  /** Whether it was ever on screen without taking presses, which switching on has to undo */
-  wasSwitchedOff: boolean;
   /** What this container last handed down, and what that was made from */
   published:
     | {
@@ -176,7 +175,6 @@ function CssController(this: CssController) {
   this.renderedPresses = undefined;
   this.committedPresses = undefined;
   this.askedForPresses = false;
-  this.wasSwitchedOff = false;
   this.published = undefined;
 }
 
@@ -291,7 +289,6 @@ function createCommitEffect(
   return () => {
     const { ruleEffect, styleEffect, stylesObs } = state;
     controller.committedPresses = presses;
-    if (presses === "off") controller.wasSwitchedOff = true;
     // What's inside has committed by now, so whether it needs the presses is known
     if (presses === "off" || presses === "guessed") {
       const asked = controller.askedForPresses;
@@ -406,7 +403,7 @@ export function useNativeCss(
     useLayoutEffect(noopLayoutEffect, UNSTYLED_DEPS);
     const component = type;
     if (type === View && originalProps?.onPress) {
-      type = Pressable;
+      type = PressableView;
     }
     if (process.env.NODE_ENV !== "production") {
       useRemountWarning(
@@ -550,14 +547,10 @@ export function useNativeCss(
   const component = type;
   let presses: Presses | undefined;
   if (type === View && props?.onPress) {
-    type = Pressable;
+    type = PressableView;
     if (state.interactions! & PRESSABLE_FOR_CONTENT) {
       presses = getPresses(controller, state, originalProps);
-      if (presses === "off") {
-        props = { ...props, ...SWITCHED_OFF };
-      } else if (controller.wasSwitchedOff) {
-        props = { ...props, accessibilityState: toEnabled(props) };
-      }
+      if (presses === "off") props = { ...props, takesPresses: false };
     }
   }
 
@@ -619,8 +612,8 @@ export function useNativeCss(
 }
 
 /**
- * Props that make a View a control of its own, or something a screen reader stops at and would call disabled. Not the
- * ones that hide it or only describe what's inside, such as `accessibilityElementsHidden`
+ * Props that make a View a control of its own, or something for a screen reader to stop at, as it does at a Pressable.
+ * Not the ones that hide it or only describe what's inside, such as `accessibilityElementsHidden`
  */
 const OWN_CONTROL =
   /^(on(Long)?Press|onPress(In|Move|Out)|android_ripple|onAccessibility\w+|onMagicTap|accessible|accessibility(Actions|Hint|Label|LabelledBy|RespondsToUserInteraction|Role|State|Value)|aria-(busy|checked|disabled|expanded|label|labelledby|selected|value\w+)|role|focusable|tabIndex|screenReaderFocusable|isTVSelectable|hasTVPreferredFocus)$/;
@@ -636,19 +629,6 @@ function isOwnControl(props: Record<string, any> | undefined | null) {
     if (name === "importantForAccessibility" && value === "yes") return true;
   }
   return false;
-}
-
-const SWITCHED_OFF = { disabled: true, accessible: false, focusable: false };
-const ENABLED = { disabled: false };
-
-/** Android keeps a view disabled until it's told otherwise */
-function toEnabled({ accessibilityState }: Record<string, any>) {
-  return accessibilityState == null
-    ? ENABLED
-    : {
-        ...accessibilityState,
-        disabled: accessibilityState.disabled ?? false,
-      };
 }
 
 /**

@@ -17,6 +17,7 @@ import {
 import { styled } from "react-native-css";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
+import type { ReactTestInstance } from "react-test-renderer";
 
 const RED = { color: "#f00" };
 
@@ -25,6 +26,13 @@ function takesPresses(testID: string) {
   const { onStartShouldSetResponder } = screen.getByTestId(testID)
     .props as ViewProps;
   return onStartShouldSetResponder?.({} as never) ?? false;
+}
+
+/** Whether a screen reader, a keyboard or a press stops at it */
+function isControl({ props }: ReactTestInstance) {
+  const { accessible, focusable, onStartShouldSetResponder } =
+    props as ViewProps;
+  return [accessible, focusable, onStartShouldSetResponder].some(Boolean);
 }
 
 afterEach(() => {
@@ -167,11 +175,13 @@ test.each([
     jest.spyOn(Platform, "isTV", "get").mockReturnValue(isTV);
     registerCSS(`.group\\/item:${state} .child { color: red; }`);
 
-    render(<View testID="group" className="group/item" />);
+    render(
+      <View testID="group" className="group/item">
+        <View className="child" />
+      </View>,
+    );
 
-    expect(
-      typeof screen.getByTestId("group").props.onStartShouldSetResponder,
-    ).toBe(pressable ? "function" : "undefined");
+    expect(takesPresses("group")).toBe(pressable);
   },
 );
 
@@ -184,17 +194,16 @@ test("a rule for another platform doesn't make a group pressable", () => {
 
   render(
     <>
-      <View testID="a" className="group/a" />
-      <View testID="b" className="group/b" />
+      <View testID="a" className="group/a">
+        <View className="child" />
+      </View>
+      <View testID="b" className="group/b">
+        <View className="child" />
+      </View>
     </>,
   );
 
-  expect(
-    screen.getByTestId("a").props.onStartShouldSetResponder,
-  ).toBeUndefined();
-  expect(
-    screen.getByTestId("b").props.onStartShouldSetResponder,
-  ).toBeInstanceOf(Function);
+  expect(["a", "b"].map(takesPresses)).toStrictEqual([false, true]);
 });
 
 test("a group that stays a View answers :focus from what's inside it", () => {
@@ -251,8 +260,6 @@ describe("a group in an app that asks another group of its name about :active", 
   beforeEach(() => {
     registerCSS(`
       .group:active .asks { color: red; }
-      .group:hover .asks-hover { color: red; }
-      .group:focus .asks-focus { color: red; }
       .group[data-state="on"] .other { color: blue; }
       .own:active { opacity: 0.5; }
       .own-focus:focus { opacity: 0.5; }
@@ -277,10 +284,23 @@ describe("a group in an app that asks another group of its name about :active", 
 
     expect(onPress).toHaveBeenCalledTimes(1);
     expect(takesPresses("asked")).toBe(true);
-    expect(screen.getByTestId("group").props).toMatchObject({
-      accessible: false,
-      focusable: false,
+    expect(isControl(screen.getByTestId("group"))).toBe(false);
+  });
+
+  test("isn't disabled to Testing Library, and neither is what's inside", () => {
+    const onLayout = jest.fn();
+    render(
+      <View testID="group" className="group" onLayout={onLayout}>
+        <Pressable testID="button" />
+      </View>,
+    );
+    fireEvent(screen.getByTestId("group"), "layout", {
+      nativeEvent: { layout: { width: 1, height: 1 } },
     });
+
+    expect(onLayout).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("group")).toBeEnabled();
+    expect(screen.getByTestId("button")).toBeEnabled();
   });
 
   test("takes presses once something inside asks, re-mounting and re-rendering nothing else", () => {
@@ -312,10 +332,8 @@ describe("a group in an app that asks another group of its name about :active", 
     fireEvent(screen.getByTestId("group"), "pressIn");
 
     expect(screen.getByTestId("child")).toHaveStyle(RED);
-    // Android keeps a view disabled until it's told otherwise
     expect(screen.getByTestId("group").props).toMatchObject({
       accessible: true,
-      accessibilityState: { disabled: false },
       focusable: true,
     });
     expect(mounted).toHaveBeenCalledTimes(1);
@@ -423,44 +441,28 @@ describe("a group in an app that asks another group of its name about :active", 
     render(<View testID="group" className="group" {...props} />);
     const group = screen.getByTestId("group", { includeHiddenElements: true });
 
-    expect(group.props).toMatchObject({ accessible: false, focusable: false });
+    expect(isControl(group)).toBe(false);
   });
 
-  test("keeps its own disabled state", () => {
-    render(
-      <View
-        testID="group"
-        className="group"
-        accessibilityState={{ disabled: true, selected: true }}
-      />,
+  test("becoming one re-mounts nothing in a View that was pressable already", () => {
+    const mounted = jest.fn();
+    function MountCounter() {
+      useEffect(() => {
+        mounted();
+      }, []);
+      return null;
+    }
+    const tree = (className: string) => (
+      <View className={className} {...{ onPress: jest.fn() }}>
+        <MountCounter />
+      </View>
     );
 
-    expect(screen.getByTestId("group")).toHaveProp(
-      "accessibilityState",
-      expect.objectContaining({ disabled: true, selected: true }),
-    );
+    render(tree("will-change-container"));
+    screen.rerender(tree("group"));
+
+    expect(mounted).toHaveBeenCalledTimes(1);
   });
-
-  test.each([
-    ["hover", "android", false, false],
-    ["hover", "macos", false, true],
-    ["focus", "android", false, false],
-    ["focus", "android", true, true],
-    ["focus", "windows", false, true],
-  ])(
-    "asked about :%s on %s (TV: %s) takes presses: %s",
-    (state, os, isTV, expected) => {
-      jest.replaceProperty(Platform, "OS", os as "ios");
-      jest.spyOn(Platform, "isTV", "get").mockReturnValue(isTV);
-      render(
-        <View testID="group" className="group">
-          <View className={`asks-${state}`} />
-        </View>,
-      );
-
-      expect(takesPresses("group")).toBe(expected);
-    },
-  );
 });
 
 test("a query without a container name asks only the nearest container", () => {
