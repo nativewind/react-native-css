@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 
 import type {
   Animation,
+  MediaCondition,
   ReactNativeCssStyleSheet,
   StyleRuleSet,
 } from "react-native-css/compiler";
@@ -46,6 +47,16 @@ declare global {
   var __react_native_css_variable_context:
     | Context<VariableContextValue>
     | undefined;
+}
+
+/** Whether a condition is `@media ios` or such, for a platform other than this one, and so never matches */
+function isForAnotherPlatform([operator, name, value]: MediaCondition) {
+  return (
+    operator === "=" &&
+    name === "platform" &&
+    value !== "native" &&
+    value !== Platform.OS
+  );
 }
 
 function createStyleCollection(): StyleCollectionType {
@@ -123,18 +134,17 @@ function createStyleCollection(): StyleCollectionType {
         ]);
 
         if (options.s) {
-          // A Pressable is also what takes focus on a TV, and what reports hover on macOS and Windows
-          const isPhone =
-            (Platform.OS === "ios" || Platform.OS === "android") &&
-            !Platform.isTV;
+          // Only a Pressable takes focus on a TV or a desktop, and only on a desktop does it report hover
+          const isDesktop = Platform.OS !== "ios" && Platform.OS !== "android";
+          const takesFocus = isDesktop || Platform.isTV;
 
           for (const style of options.s) {
             StyleCollection.styles(style[0]).set(style[1]);
 
             for (const rule of style[1]) {
-              if (!rule.cq) continue;
+              if (!rule.cq || rule.m?.some(isForAnotherPlatform)) continue;
               for (const { n, p } of rule.cq) {
-                if (p && (p.a || (!isPhone && (p.h || p.f)))) {
+                if (p?.a || (isDesktop && p?.h) || (takesFocus && p?.f)) {
                   StyleCollection.pressableContainers(
                     n ?? DEFAULT_CONTAINER_NAME,
                   ).set(true);

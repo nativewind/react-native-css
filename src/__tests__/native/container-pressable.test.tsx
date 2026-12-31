@@ -1,4 +1,4 @@
-import { Platform, Pressable, Text } from "react-native";
+import { Platform, Pressable, Text, TextInput } from "react-native";
 
 import {
   act,
@@ -11,6 +11,10 @@ import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
 
 const RED = { color: "#f00" };
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
 
 test("a size container no rule asks about :active takes no part in responder negotiation", () => {
   registerCSS(`
@@ -136,8 +140,11 @@ test("a query without a container name asks every container about :active", () =
 test.each([
   ["focus", "ios", false, false],
   ["focus", "ios", true, true],
+  ["focus", "macos", false, true],
+  ["hover", "ios", true, false],
   ["hover", "android", false, false],
   ["hover", "macos", false, true],
+  ["hover", "windows", false, true],
 ])(
   "a group asked about :%s on %s (TV: %s) is pressable: %s",
   (state, os, isTV, pressable) => {
@@ -150,10 +157,47 @@ test.each([
     expect(
       typeof screen.getByTestId("group").props.onStartShouldSetResponder,
     ).toBe(pressable ? "function" : "undefined");
-
-    jest.restoreAllMocks();
   },
 );
+
+test("a rule for another platform doesn't make a group pressable", () => {
+  jest.replaceProperty(Platform, "OS", "android");
+  registerCSS(`
+    @media ios { .group\\/a:active .child { color: red; } }
+    @media native { .group\\/b:active .child { color: red; } }
+  `);
+
+  render(
+    <>
+      <View testID="a" className="group/a" />
+      <View testID="b" className="group/b" />
+    </>,
+  );
+
+  expect(
+    screen.getByTestId("a").props.onStartShouldSetResponder,
+  ).toBeUndefined();
+  expect(
+    screen.getByTestId("b").props.onStartShouldSetResponder,
+  ).toBeInstanceOf(Function);
+});
+
+test("a group that stays a View answers :focus from what's inside it", () => {
+  registerCSS(`.group\\/item:focus .child { color: red; }`);
+
+  render(
+    <View testID="group" className="group/item">
+      <TextInput testID="input" />
+      <View testID="child" className="child" />
+    </View>,
+  );
+  fireEvent(screen.getByTestId("input"), "focus");
+
+  expect(
+    screen.getByTestId("group").props.onStartShouldSetResponder,
+  ).toBeUndefined();
+  expect(screen.getByTestId("child")).toHaveStyle(RED);
+});
 
 test("will-change-container doesn't make an element pressable", () => {
   registerCSS(`.group\\/item:active .child { color: red; }`);
@@ -165,9 +209,12 @@ test("will-change-container doesn't make an element pressable", () => {
   ).toBeUndefined();
 });
 
-test("a mounted group answers :active once CSS that asks it loads", () => {
+test.each([
+  ["its name", `.group\\/item:active .child { color: red; }`],
+  ["every container", `:where(*:active) .child { color: red; }`],
+])("a mounted group answers :active once CSS that asks %s loads", (_, css) => {
   // Adding the handlers re-mounts the group, which is logged
-  const log = jest.spyOn(console, "log").mockImplementation(() => undefined);
+  jest.spyOn(console, "log").mockImplementation(() => undefined);
   registerCSS(`.group\\/item[data-state="on"] .other { color: blue; }`);
 
   render(
@@ -178,11 +225,9 @@ test("a mounted group answers :active once CSS that asks it loads", () => {
 
   // The group's own class compiles to the same rules as before
   act(() => {
-    registerCSS(`.group\\/item:active .child { color: red; }`);
+    registerCSS(css);
   });
   fireEvent(screen.getByTestId("group"), "pressIn");
 
   expect(screen.getByTestId("child")).toHaveStyle(RED);
-
-  log.mockRestore();
 });
