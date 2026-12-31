@@ -1,10 +1,11 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, Ref } from "react";
 import {
   Modal,
   ScrollView,
   StatusBar,
   TextInput,
   View,
+  type HostInstance,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
@@ -19,6 +20,7 @@ import { Text as CssText } from "react-native-css/components/Text";
 import { View as CssView } from "react-native-css/components/View";
 import { styled as nativeStyled } from "react-native-css/native";
 import { styled as webStyled } from "react-native-css/web";
+import Animated from "react-native-reanimated";
 
 interface Props {
   required: number;
@@ -67,6 +69,44 @@ export const rejected = [
 
 // @ts-expect-error An explicit mapping must name a real target property.
 rootStyled(Base, { customClassName: "missing" });
+
+// Too many paths to spell out, which failed with TS2589
+rootStyled(Animated.createAnimatedComponent(View), { className: "style" });
+
+function Paths(_props: {
+  barStyle?: "default" | "light-content";
+  contentContainerStyle?: StyleProp<ViewStyle>;
+  inputProps?: { ref?: Ref<HostInstance> };
+  listRef?: Ref<HostInstance>;
+  // Not a host element, though it shares some of its keys
+  node?: {
+    nodeType: number;
+    parentNode: string | null;
+    labelStyle: { color: string };
+  };
+  style?: never;
+  trackColor?: { true?: string };
+}) {
+  return null;
+}
+rootStyled(Paths, {
+  a: "contentContainerStyle.backgroundColor",
+  c: "node.labelStyle",
+  b: {
+    target: "trackColor.true",
+    nativeStyleMapping: { fill: "trackColor.true" },
+  },
+});
+// Paths below styles are not expanded, so they are not checked
+rootStyled(Paths, { a: "contentContainerStyle.typo" });
+// @ts-expect-error A path below any other prop must exist.
+rootStyled(Paths, { a: "trackColor.typo" });
+// @ts-expect-error A string has no paths below it, whatever its prop is called.
+rootStyled(Paths, { a: "barStyle.typo" });
+// @ts-expect-error A style prop typed never is no target.
+rootStyled(Paths, { a: "style" });
+// @ts-expect-error A style prop must exist.
+rootStyled(Paths, { a: "missingStyle.color" });
 
 export const components = [
   <CssView className="p-4" />,
