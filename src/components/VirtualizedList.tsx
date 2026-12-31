@@ -12,6 +12,7 @@ import {
 
 import { keepProvider } from "../utilities/keep-provider";
 import { copyComponentProperties } from "./copyComponentProperties";
+import { hasClassNamePolyfill, useListParts } from "./list-parts";
 
 const mapping: StyledConfiguration<typeof RNVirtualizedList> = keepProvider({
   className: "style",
@@ -20,12 +21,24 @@ const mapping: StyledConfiguration<typeof RNVirtualizedList> = keepProvider({
   contentContainerClassName: "contentContainerStyle",
 });
 
+// With the polyfill, the View around the header or footer resolves its class
+const polyfillMapping: StyledConfiguration<typeof RNVirtualizedList> =
+  keepProvider({
+    className: "style",
+    contentContainerClassName: "contentContainerStyle",
+  });
+
 export const VirtualizedList = copyComponentProperties(
   RNVirtualizedList,
   function <ItemT>(
     props: StyledProps<VirtualizedListProps<ItemT>, typeof mapping>,
   ) {
-    return useCssElement(RNVirtualizedList, props, mapping);
+    const polyfill = hasClassNamePolyfill();
+    return useCssElement(
+      RNVirtualizedList,
+      useListParts(props, polyfill),
+      polyfill ? polyfillMapping : mapping,
+    );
   },
 ) as unknown as typeof RNVirtualizedList &
   (<ItemT>(

@@ -35,13 +35,18 @@ function runTransform(options: {
   name: string;
   platform?: string;
   warnings?: WarningLevel;
+  globalClassNamePolyfill?: "no-svg";
 }) {
   // The stand-in worker reads neither, so each carries only what the transformer reads
   const config: Pick<TransformerConfig, "reactNativeCSS"> = {
     reactNativeCSS:
-      options.warnings === undefined
+      options.warnings === undefined &&
+      options.globalClassNamePolyfill === undefined
         ? undefined
-        : { warnings: options.warnings },
+        : {
+            warnings: options.warnings,
+            globalClassNamePolyfill: options.globalClassNamePolyfill,
+          },
   };
   const transformOptions: Pick<JsTransformOptions, "type" | "platform"> = {
     type: "module",
@@ -140,4 +145,19 @@ test("a file that is not CSS is passed through untouched", async () => {
   });
 
   expect(reported()).toStrictEqual([]);
+});
+
+test("a native stylesheet says whether globalClassNamePolyfill is on", async () => {
+  const css = `.a { color: red; }`;
+  const off = await runTransform({ css, name: "off.css" });
+  const on = await runTransform({
+    css,
+    name: "on.css",
+    globalClassNamePolyfill: "no-svg",
+  });
+
+  expect(JSON.stringify(off.output[0])).not.toContain("classNamePolyfill");
+  expect(JSON.stringify(on.output[0])).toContain(
+    "StyleCollection.classNamePolyfill = true;",
+  );
 });
