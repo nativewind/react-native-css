@@ -1,3 +1,4 @@
+import { compile } from "../../compiler/compiler";
 import { getClassNameSelectors } from "../../compiler/selector-builder";
 
 test("empty", () => {
@@ -150,3 +151,56 @@ test(".group-[.test]:text-white { &:is(:where(.group):is(.test) *) {}", () => {
     },
   ]);
 });
+
+const order = expect.any(Number) as number;
+
+// The selectors Tailwind 4.3.5 writes for `group-*`, with the styled class inside `:is()`
+test.each([
+  [
+    ":is(:where(.group):hover .x)",
+    { s: [order, 2], cq: [{ n: "g:group", p: { h: 1 } }] },
+  ],
+  [
+    String.raw`:is(:where(.group\/item):active .x)`,
+    { s: [order, 2], cq: [{ n: "g:group/item", p: { a: 1 } }] },
+  ],
+  [
+    ':is(:where(.group)[data-on="y"] .x)',
+    { s: [order, 3], cq: [{ n: "g:group", a: [["d", "on", "=", "y"]] }] },
+  ],
+  [
+    ":is(:where(.group):is(.open) .x)",
+    { s: [order, 3], cq: [{ n: "g:group open" }] },
+  ],
+  [
+    ":is(:where(.group):hover .x):active",
+    { s: [order, 3], cq: [{ n: "g:group", p: { h: 1 } }], p: { a: 1 } },
+  ],
+  [
+    String.raw`:is(:where(.group\/item):active :is(:where(.group):hover .x))`,
+    {
+      s: [order, 3],
+      cq: [
+        { n: "g:group", p: { h: 1 } },
+        { n: "g:group/item", p: { a: 1 } },
+      ],
+    },
+  ],
+])("%s", (selector, expected) => {
+  const rules = compile(`${selector} { text-decoration-line: underline; }`)
+    .stylesheet()
+    .s?.find(([name]) => name === "x")?.[1];
+
+  expect(rules).toStrictEqual([
+    { d: [{ textDecorationLine: "underline" }], ...expected },
+  ]);
+});
+
+test.each([":is(.a > .b)", ":is(.a ~ .b)", ":is(.a > .b .c)"])(
+  "%s matches nothing",
+  (selector) => {
+    expect(
+      compile(`${selector} { color: red; }`).stylesheet().s,
+    ).toBeUndefined();
+  },
+);

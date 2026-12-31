@@ -62,6 +62,29 @@ test("group - active", () => {
   expect(child.props.style).toStrictEqual({ backgroundColor: "#f00" });
 });
 
+test("group - active, as Tailwind 4.3.4+ writes it", () => {
+  registerCSS(
+    `:is(:where(.group):active .my-class) {
+      background-color: red;
+    }`,
+  );
+
+  render(
+    <View testID={parentID} className="group">
+      <View testID={childID} className="my-class" />
+    </View>,
+  );
+
+  const parent = screen.getByTestId(parentID);
+  const child = screen.getByTestId(childID);
+
+  expect(child.props.style).toStrictEqual(undefined);
+
+  fireEvent(parent, "pressIn");
+
+  expect(child.props.style).toStrictEqual({ backgroundColor: "#f00" });
+});
+
 test("group - active (animated) supplies changed and restored transition targets", () => {
   registerCSS(`.my-class { color: black; transition: color 1s linear; }
     .group:active .my-class { color: red; }`);
