@@ -1,4 +1,4 @@
-import { Pressable, Text } from "react-native";
+import { Platform, Pressable, Text } from "react-native";
 
 import {
   act,
@@ -132,6 +132,28 @@ test("a query without a container name asks every container about :active", () =
 
   expect(screen.getByTestId("child")).toHaveStyle(RED);
 });
+
+test.each([
+  ["focus", "ios", false, false],
+  ["focus", "ios", true, true],
+  ["hover", "android", false, false],
+  ["hover", "macos", false, true],
+])(
+  "a group asked about :%s on %s (TV: %s) is pressable: %s",
+  (state, os, isTV, pressable) => {
+    jest.replaceProperty(Platform, "OS", os as "ios");
+    jest.spyOn(Platform, "isTV", "get").mockReturnValue(isTV);
+    registerCSS(`.group\\/item:${state} .child { color: red; }`);
+
+    render(<View testID="group" className="group/item" />);
+
+    expect(
+      typeof screen.getByTestId("group").props.onStartShouldSetResponder,
+    ).toBe(pressable ? "function" : "undefined");
+
+    jest.restoreAllMocks();
+  },
+);
 
 test("will-change-container doesn't make an element pressable", () => {
   registerCSS(`.group\\/item:active .child { color: red; }`);

@@ -1,4 +1,5 @@
 import { type Context } from "react";
+import { Platform } from "react-native";
 
 import type {
   Animation,
@@ -36,8 +37,8 @@ interface StyleCollectionType {
   inject: (options: ReactNativeCssStyleSheet) => void;
   /** Incremented whenever any stylesheet class entry is updated or cleared */
   version: number;
-  /** Whether some rule asks a container of this name about `:active`. Observable, as CSS can load after it mounts */
-  activeContainers: ReturnType<typeof family<string, Observable<boolean>>>;
+  /** Whether some rule asks a container of this name for a state only a Pressable reports. Observable, as CSS can load after it mounts */
+  pressableContainers: ReturnType<typeof family<string, Observable<boolean>>>;
 }
 
 declare global {
@@ -86,7 +87,7 @@ function createStyleCollection(): StyleCollectionType {
       return createStaticObservable<Animation[1]>([], isDeepEqual);
     }),
     version: 0,
-    activeContainers: family<string, Observable<boolean>>(() => {
+    pressableContainers: family<string, Observable<boolean>>(() => {
       return createStaticObservable<boolean>(false);
     }),
     inject: function (options: ReactNativeCssStyleSheet) {
@@ -122,15 +123,20 @@ function createStyleCollection(): StyleCollectionType {
         ]);
 
         if (options.s) {
+          // A Pressable is also what takes focus on a TV, and what reports hover on macOS and Windows
+          const isPhone =
+            (Platform.OS === "ios" || Platform.OS === "android") &&
+            !Platform.isTV;
+
           for (const style of options.s) {
             StyleCollection.styles(style[0]).set(style[1]);
 
             for (const rule of style[1]) {
               if (!rule.cq) continue;
-              for (const query of rule.cq) {
-                if (query.p?.a) {
-                  StyleCollection.activeContainers(
-                    query.n ?? DEFAULT_CONTAINER_NAME,
+              for (const { n, p } of rule.cq) {
+                if (p && (p.a || (!isPhone && (p.h || p.f)))) {
+                  StyleCollection.pressableContainers(
+                    n ?? DEFAULT_CONTAINER_NAME,
                   ).set(true);
                 }
               }
