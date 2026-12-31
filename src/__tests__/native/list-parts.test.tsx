@@ -235,20 +235,23 @@ test.each([
   "%s keeps the classes of an absent header and footer to itself",
   (_, list) => {
     enablePolyfill();
-    render(
-      list({
-        testID: "list",
-        ListHeaderComponent: null,
-        ListHeaderComponentClassName: "part",
-        ListFooterComponentClassName: "part",
-      }),
-    );
+    for (const className of ["part", "", undefined]) {
+      render(
+        list({
+          testID: "list",
+          ListHeaderComponent: null,
+          ListHeaderComponentClassName: className,
+          ListFooterComponentClassName: className,
+        }),
+      );
 
-    expect(
-      Object.keys(screen.getByTestId("list").props).filter((prop) =>
-        prop.endsWith("ClassName"),
-      ),
-    ).toStrictEqual([]);
+      expect(
+        Object.keys(screen.getByTestId("list").props).filter((prop) =>
+          prop.endsWith("ClassName"),
+        ),
+      ).toStrictEqual([]);
+      screen.unmount();
+    }
   },
 );
 

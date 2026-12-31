@@ -57,7 +57,11 @@ export function useListParts<P extends object>(allProps: P, enabled = true): P {
     footerClass,
     hasFooter,
   );
-  if (!enabled || !(hasHeader || hasFooter || headerClass || footerClass)) {
+  // By key, as an empty class still has to come off
+  const hasClass =
+    "ListHeaderComponentClassName" in props ||
+    "ListFooterComponentClassName" in props;
+  if (!enabled || !(hasHeader || hasFooter || hasClass)) {
     return allProps;
   }
 
