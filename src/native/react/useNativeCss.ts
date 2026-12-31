@@ -41,6 +41,7 @@ import {
 } from "../styles";
 import { useRemountWarning } from "./remount-warnings";
 import { updateRules } from "./rules";
+import { evictOldest, MAX_PLAN_CACHE } from "./static-plan";
 
 export type Config = {
   source: string;
@@ -67,7 +68,7 @@ export const PRESSABLE_FOR_CONTENT = 64;
 const defaultConfigs: Config[] = [
   { source: "className", target: "style", keepsProvider: false },
 ];
-const UNSTYLED_DEPS: readonly unknown[] = [null];
+const UNSTYLED_DEPS: readonly unknown[] = [null, undefined];
 
 function noopLayoutEffect() {}
 
@@ -141,14 +142,13 @@ interface CssController extends ControllerHolder, Effect {
   /** The stylesObs.version that render read, and the effect and deps made for it */
   renderedVersion: number | undefined;
   commitEffect: (() => (() => void) | void) | undefined;
-  commitDeps: [ComponentState] | undefined;
-  /** Whether this has rendered a View that is a Pressable for what's inside it */
-  pressableForContent: boolean;
+  commitDeps: [ComponentState, Presses | undefined] | undefined;
+  /** The `presses` that render had, and the ones React shows */
+  renderedPresses: Presses | undefined;
+  committedPresses: Presses | undefined;
   /** Whether something on screen has needed its presses */
   askedForPresses: boolean;
-  /** Whether it was rendered as if something had, before that was known */
-  assumedPresses: boolean;
-  /** Whether it has rendered without taking presses, which switching on has to undo */
+  /** Whether it was ever on screen without taking presses, which switching on has to undo */
   wasSwitchedOff: boolean;
   /** What this container last handed down, and what that was made from */
   published:
@@ -173,9 +173,9 @@ function CssController(this: CssController) {
   this.renderedVersion = undefined;
   this.commitEffect = undefined;
   this.commitDeps = undefined;
-  this.pressableForContent = false;
+  this.renderedPresses = undefined;
+  this.committedPresses = undefined;
   this.askedForPresses = false;
-  this.assumedPresses = false;
   this.wasSwitchedOff = false;
   this.published = undefined;
 }
@@ -199,22 +199,55 @@ CssController.prototype.onAskedForPresses = function onAskedForPresses(
 ) {
   if (this.askedForPresses) return;
   this.askedForPresses = true;
-  const { interactions = 0 } = (this.committed ?? this.rendered)!;
-  if (
-    this.pressableForContent &&
-    !this.assumedPresses &&
-    !(interactions & TAKES_PRESSES)
-  ) {
-    // No style depends on it, so what was last derived is rendered again
-    this.dispatch(copyHolder);
-  }
+  // No style depends on it, so what was last derived is rendered again. If it's only now going on screen, its commit does this
+  if (this.committedPresses === "off") this.dispatch(copyHolder);
 };
 
 /**
  * For the classes of a container, whether something inside mostly needed its presses: above 0 if so. Finding out takes
- * a second render, which the next one with those classes, such as the next card in a list, mostly saves by assuming it
+ * a second render, which the next one with those classes, such as the next card in a list, mostly saves by guessing
  */
-const askedByClassName = new Map<unknown, number>();
+export const pressGuesses = new Map<string, number>();
+
+function getGuessKey(state: ComponentState): string | undefined {
+  const className = state.currentProps?.[state.configs[0]!.source];
+  return typeof className === "string" ? className : undefined;
+}
+
+function learnPresses(state: ComponentState, asked: boolean) {
+  const key = getGuessKey(state);
+  if (key === undefined) return;
+  const guess = pressGuesses.get(key) ?? 0;
+  if (!pressGuesses.has(key) && pressGuesses.size >= MAX_PLAN_CACHE) {
+    evictOldest(pressGuesses);
+  }
+  // Kept within 2, so it follows a change soon, but not a single exception
+  pressGuesses.set(
+    key,
+    asked ? Math.min(guess + 1, 2) : Math.max(guess - 1, -2),
+  );
+}
+
+/** Whether a container that is a Pressable for what's inside it takes presses. A guess is settled when it commits */
+type Presses = "off" | "on" | "guessed";
+
+function getPresses(
+  controller: CssController,
+  state: ComponentState,
+  props: Record<string, any> | undefined | null,
+): Presses {
+  if (
+    controller.askedForPresses ||
+    state.interactions! & TAKES_PRESSES ||
+    isOwnControl(props)
+  ) {
+    return "on";
+  }
+  const key = controller.committed ? undefined : getGuessKey(state);
+  return key !== undefined && (pressGuesses.get(key) ?? 0) > 0
+    ? "guessed"
+    : "off";
+}
 
 interface StyleEffect extends Effect {
   _controller: CssController;
@@ -253,20 +286,17 @@ function createCommitEffect(
   controller: CssController,
   state: ComponentState,
   readVersion: number | undefined,
+  presses: Presses | undefined,
 ) {
   return () => {
     const { ruleEffect, styleEffect, stylesObs } = state;
+    controller.committedPresses = presses;
+    if (presses === "off") controller.wasSwitchedOff = true;
     // What's inside has committed by now, so whether it needs the presses is known
-    if (controller.pressableForContent && controller.committed === undefined) {
-      const className = state.currentProps?.[state.configs[0]!.source];
-      const asked = askedByClassName.get(className) ?? 0;
-      // Kept within 2, so it follows a change soon, but not a single exception
-      if (controller.askedForPresses) {
-        askedByClassName.set(className, Math.min(asked + 1, 2));
-      } else {
-        askedByClassName.set(className, Math.max(asked - 1, -2));
-        if (controller.assumedPresses) controller.dispatch(copyHolder);
-      }
+    if (presses === "off" || presses === "guessed") {
+      const asked = controller.askedForPresses;
+      if (controller.committed === undefined) learnPresses(state, asked);
+      if (asked === (presses === "off")) controller.dispatch(copyHolder);
     }
     if (controller.committed !== state) {
       controller.committed = state;
@@ -517,10 +547,25 @@ export function useNativeCss(
     type === Image ? adaptImageProps : undefined,
   );
 
+  const component = type;
+  let presses: Presses | undefined;
+  if (type === View && props?.onPress) {
+    type = Pressable;
+    if (state.interactions! & PRESSABLE_FOR_CONTENT) {
+      presses = getPresses(controller, state, originalProps);
+      if (presses === "off") {
+        props = { ...props, ...SWITCHED_OFF };
+      } else if (controller.wasSwitchedOff) {
+        props = { ...props, accessibilityState: toEnabled(props) };
+      }
+    }
+  }
+
   const readVersion = state.stylesObs?.version;
-  if (controller.rendered !== state) {
+  if (controller.rendered !== state || controller.renderedPresses !== presses) {
     controller.rendered = state;
-    controller.commitDeps = [state];
+    controller.renderedPresses = presses;
+    controller.commitDeps = [state, presses];
     controller.commitEffect = undefined;
   }
   if (
@@ -532,29 +577,10 @@ export function useNativeCss(
       controller,
       state,
       readVersion,
+      presses,
     );
   }
   useLayoutEffect(controller.commitEffect, controller.commitDeps);
-
-  const component = type;
-  if (type === View && props?.onPress) {
-    type = Pressable;
-    if (state.interactions! & PRESSABLE_FOR_CONTENT) {
-      controller.pressableForContent = true;
-      controller.assumedPresses =
-        controller.committed === undefined &&
-        (askedByClassName.get(originalProps?.[configs[0]!.source]) ?? 0) > 0;
-      const takesPresses =
-        controller.askedForPresses ||
-        controller.assumedPresses ||
-        Boolean(state.interactions! & TAKES_PRESSES) ||
-        isOwnControl(originalProps);
-      controller.wasSwitchedOff ||= !takesPresses;
-      if (controller.wasSwitchedOff) {
-        props = switchPresses(props, takesPresses);
-      }
-    }
-  }
 
   if (state.animated) {
     type = animatedComponentFamily(type);
@@ -592,27 +618,34 @@ export function useNativeCss(
   return createElement(type, props);
 }
 
-/** Props that give a View presses of its own, or have a screen reader read it out, which would call it disabled */
+/**
+ * Props that make a View a control of its own, or something a screen reader stops at and would call disabled. Not the
+ * ones that hide it or only describe what's inside, such as `accessibilityElementsHidden`
+ */
 const OWN_CONTROL =
-  /^(on(Long)?Press|accessib|aria-|role$|focusable$|tabIndex$)/;
+  /^(on(Long)?Press|onPress(In|Out)|onAccessibility\w+|onMagicTap|accessible|accessibility(Actions|Hint|Label|LabelledBy|Role|State|Value)|aria-(busy|checked|disabled|expanded|label|labelledby|selected|value\w+)|role|focusable|tabIndex|screenReaderFocusable|isTVSelectable|hasTVPreferredFocus)$/;
 
 function isOwnControl(props: Record<string, any> | undefined | null) {
   for (const name in props) {
     const value = props[name];
-    if (value != null && value !== false && OWN_CONTROL.test(name)) return true;
+    if (value == null || value === false || value === -1) continue;
+    if (OWN_CONTROL.test(name)) return true;
+    if (name === "importantForAccessibility" && value === "yes") return true;
   }
   return false;
 }
 
-/** The props of a container that became a Pressable for what's inside it. Switching it on or off re-mounts nothing */
-function switchPresses(props: Record<string, any>, on: boolean) {
-  if (!on) {
-    return { ...props, disabled: true, accessible: false, focusable: false };
-  }
-  // Android keeps a view disabled until it's told otherwise
-  const { accessibilityState } = props;
-  const disabled = accessibilityState?.disabled ?? false;
-  return { ...props, accessibilityState: { ...accessibilityState, disabled } };
+const SWITCHED_OFF = { disabled: true, accessible: false, focusable: false };
+const ENABLED = { disabled: false };
+
+/** Android keeps a view disabled until it's told otherwise */
+function toEnabled({ accessibilityState }: Record<string, any>) {
+  return accessibilityState == null
+    ? ENABLED
+    : {
+        ...accessibilityState,
+        disabled: accessibilityState.disabled ?? false,
+      };
 }
 
 /**

@@ -32,6 +32,7 @@ import {
   EMPTY_READS,
   focusFamily,
   hoverFamily,
+  needsPresses,
   readSameObservables,
   recordRead,
   VAR_SYMBOL,
@@ -340,7 +341,7 @@ export function updateRules(
 
       if (rule.p) {
         checkedInteractions = true;
-        if (rule.p.a) pressFlags |= TAKES_PRESSES;
+        if (needsPresses(rule.p)) pressFlags |= TAKES_PRESSES;
         // will-change-pressable sets nothing. Add its handlers without observing them, so a hover: or active: added later knows the current state
         if (rule.p.a && !rule.d && !rule.v && !rule.c) {
           hoverFamily(weakKey);

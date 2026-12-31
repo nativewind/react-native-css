@@ -29,7 +29,7 @@ const EMPTY_INLINE_VARIABLES: ReadonlySet<InlineVariable> = new Set();
 const MAX_TOKEN_CACHE = 2048;
 export const MAX_PLAN_CACHE = 2048;
 
-function evictOldest(cache: Map<string, unknown> | Set<string>) {
+export function evictOldest(cache: Map<string, unknown> | Set<string>) {
   const oldest = cache.keys().next().value;
   if (oldest !== undefined) {
     cache.delete(oldest);

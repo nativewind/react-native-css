@@ -1,4 +1,4 @@
-import { Profiler, useEffect } from "react";
+import { Profiler, useEffect, type ReactElement } from "react";
 import {
   Platform,
   Pressable,
@@ -255,6 +255,7 @@ describe("a group in an app that asks another group of its name about :active", 
       .group:focus .asks-focus { color: red; }
       .group[data-state="on"] .other { color: blue; }
       .own:active { opacity: 0.5; }
+      .own-focus:focus { opacity: 0.5; }
     `);
   });
 
@@ -350,16 +351,72 @@ describe("a group in an app that asks another group of its name about :active", 
     ]);
   });
 
+  describe("renders once", () => {
+    const commits = (group: ReactElement) => {
+      const onRender = jest.fn();
+      render(
+        <Profiler id="group" onRender={onRender}>
+          {group}
+        </Profiler>,
+      );
+      return onRender.mock.calls.length;
+    };
+    const asks = <View className="asks" />;
+
+    beforeEach(() => {
+      // Guess that these need their presses
+      for (const className of ["group", "group own"]) {
+        render(<View className={className}>{asks}</View>).unmount();
+      }
+    });
+
+    test.each([
+      ["a press handler and a child that asks", { onPress: jest.fn() }, asks],
+      ["a label and nothing that asks", { accessibilityLabel: "Card" }, null],
+      ["its own active: class", { className: "group own" }, null],
+    ])("with %s", (_, props, child) => {
+      const group = (
+        <View testID="group" className="group" {...props}>
+          {child}
+        </View>
+      );
+
+      expect([commits(group), takesPresses("group")]).toStrictEqual([1, true]);
+    });
+
+    test("with its own focus: class on a TV", () => {
+      jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
+      const group = <View testID="group" className="group own-focus" />;
+
+      expect([commits(group), takesPresses("group")]).toStrictEqual([1, true]);
+    });
+  });
+
   test.each([
     ["its own active: class", { className: "group own" }],
     ["will-change-pressable", { className: "group will-change-pressable" }],
     ["a press handler", { onLongPress: jest.fn() }],
     ["an accessibility prop", { accessibilityLabel: "Card" }],
-  ])("takes presses with %s", (_, props) => {
+    [
+      "a screen reader told to stop at it",
+      { importantForAccessibility: "yes" },
+    ],
+  ] as [string, ViewProps][])("takes presses with %s", (_, props) => {
     render(<View testID="group" className="group" {...props} />);
 
     expect(takesPresses("group")).toBe(true);
     expect(screen.getByTestId("group").props.accessible).toBe(true);
+  });
+
+  test.each([
+    { tabIndex: -1 },
+    { accessibilityElementsHidden: true },
+    { accessibilityViewIsModal: true },
+  ] as ViewProps[])("leaves presses alone with %p", (props) => {
+    render(<View testID="group" className="group" {...props} />);
+    const group = screen.getByTestId("group", { includeHiddenElements: true });
+
+    expect(group.props).toMatchObject({ accessible: false, focusable: false });
   });
 
   test("keeps its own disabled state", () => {
