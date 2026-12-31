@@ -323,7 +323,10 @@ export function updateRules(
 
       if (rule.c) {
         containers ??= [];
-        activeFamily(weakKey);
+        // Once pressable it stays so, and has nothing left to ask
+        if (!activeFamily.has(weakKey) && needsPressable(rule.c, getRead())) {
+          activeFamily(weakKey);
+        }
         checkedInteractions = true;
       }
 
@@ -384,9 +387,8 @@ export function updateRules(
         if (containers!.length === 0) containers!.push(DEFAULT_CONTAINER_NAME);
         containers!.push(...rule.c);
 
-        // Enable hover/active/focus/layout handlers
+        // Enable hover/focus/layout handlers
         hoverFamily(weakKey);
-        activeFamily(weakKey);
         focusFamily(weakKey);
         containerLayoutFamily(weakKey);
       }
@@ -616,6 +618,20 @@ export function updateRules(
     isPlanState: false,
     ruleReads,
   };
+}
+
+/**
+ * Press handlers make a container a Pressable, so it only gets them if some rule asks it for a state
+ * a View doesn't report, such as `:active`. A nameless query resolves to the nearest container of any
+ * kind, so it asks every container.
+ */
+function needsPressable(names: string[], get: Getter) {
+  const asked = StyleCollection.pressableContainers;
+  if (get(asked(DEFAULT_CONTAINER_NAME))) return true;
+  for (const name of names) {
+    if (name !== DEFAULT_CONTAINER_NAME && get(asked(name))) return true;
+  }
+  return false;
 }
 
 /**

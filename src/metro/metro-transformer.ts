@@ -11,6 +11,7 @@ import type {
 } from "metro-transform-worker";
 
 import { compile, type CompilerOptions } from "../compiler";
+import type { GlobalClassNamePolyfill } from "./index";
 import { getNativeInjectionCode } from "./injection-code";
 import { reportCompilerWarnings, type WarningLevel } from "./warnings";
 
@@ -44,7 +45,10 @@ async function preprocessStylesheet(
 export async function transform(
   config: JsTransformerConfig & {
     reactNativeCSS?:
-      | (CompilerOptions & { warnings?: WarningLevel | undefined })
+      | (CompilerOptions & {
+          warnings?: WarningLevel | undefined;
+          globalClassNamePolyfill?: GlobalClassNamePolyfill | undefined;
+        })
       | undefined;
   },
   projectRoot: string,
@@ -98,7 +102,13 @@ export async function transform(
     level: warningLevel,
   });
 
-  data = Buffer.from(getNativeInjectionCode([], [productionJS]));
+  data = Buffer.from(
+    getNativeInjectionCode(
+      [],
+      [productionJS],
+      Boolean(config.reactNativeCSS?.globalClassNamePolyfill),
+    ),
+  );
 
   // Expo's graph optimizer (tree shaking) leaves modules as untransformed ESM and
   // finishes them in a serializer pass that skips every path ending in `.css`, so

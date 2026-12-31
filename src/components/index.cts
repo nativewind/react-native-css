@@ -310,4 +310,23 @@ module.exports = {
   get AssetRegistry() {
     return require("react-native").AssetRegistry;
   },
+  // Only react-native-tvos has these, they are undefined on react-native
+  get TVEventControl() {
+    return require("react-native").TVEventControl;
+  },
+  get TVEventHandler() {
+    return require("react-native").TVEventHandler;
+  },
+  get TVFocusGuideView() {
+    return require("react-native").TVFocusGuideView;
+  },
+  get TVMenuControl() {
+    return require("react-native").TVMenuControl;
+  },
+  get TVTextScrollView() {
+    return require("react-native").TVTextScrollView;
+  },
+  get useTVEventHandler() {
+    return require("react-native").useTVEventHandler;
+  },
 };

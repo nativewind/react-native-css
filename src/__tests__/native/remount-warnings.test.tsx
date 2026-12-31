@@ -169,6 +169,30 @@ describe.each(Object.keys(components) as ComponentName[])("%s", (name) => {
   });
 });
 
+test("names both classes for a group that has to be a Pressable", () => {
+  registerCSS(`.group:active .child { margin: 1px; }`);
+  const both = "will-change-container will-change-pressable";
+
+  expect(
+    renderChanges(
+      components.View({ className: "plain" }),
+      components.View({ className: "group" }),
+    ),
+  ).toEqual([
+    {
+      logs: [remountWarning.pressableContainer("className 'group'")],
+      remounts: 1,
+    },
+  ]);
+  screen.unmount();
+  expect(
+    renderChanges(
+      components.View({ className: both }),
+      components.View({ className: `${both} group` }),
+    ),
+  ).toEqual([{ logs: [], remounts: 0 }]);
+});
+
 // The class names of each className prop, and the ones the warning names
 const twoProps: [string, (first: string, second: string) => ReactElement][] = [
   [
