@@ -323,7 +323,10 @@ export function updateRules(
 
       if (rule.c) {
         containers ??= [];
-        if (needsPressable(rule.c, getRead())) activeFamily(weakKey);
+        // Once pressable it stays so, and has nothing left to ask
+        if (!activeFamily.has(weakKey) && needsPressable(rule.c, getRead())) {
+          activeFamily(weakKey);
+        }
         checkedInteractions = true;
       }
 
@@ -626,7 +629,7 @@ function needsPressable(names: string[], get: Getter) {
   const asked = StyleCollection.pressableContainers;
   if (get(asked(DEFAULT_CONTAINER_NAME))) return true;
   for (const name of names) {
-    if (get(asked(name))) return true;
+    if (name !== DEFAULT_CONTAINER_NAME && get(asked(name))) return true;
   }
   return false;
 }
