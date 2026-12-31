@@ -53,7 +53,11 @@ type ExtractStyleObject<T> = RemoveRegisteredStyle<
 >;
 
 // A host element's DOM-like interface. It links to its parent and children, so its paths never end
-type HostNode = { readonly nodeType: number; readonly parentNode: unknown };
+type HostNode = {
+  readonly nodeName: string;
+  readonly nodeType: number;
+  readonly parentNode: unknown;
+};
 
 // Check if something is a non-array plain object
 type IsPlainObject<T> = T extends object

@@ -78,6 +78,12 @@ function Paths(_props: {
   contentContainerStyle?: StyleProp<ViewStyle>;
   inputProps?: { ref?: Ref<HostInstance> };
   listRef?: Ref<HostInstance>;
+  // Not a host element, though it shares some of its keys
+  node?: {
+    nodeType: number;
+    parentNode: string | null;
+    labelStyle: { color: string };
+  };
   style?: never;
   trackColor?: { true?: string };
 }) {
@@ -85,6 +91,7 @@ function Paths(_props: {
 }
 rootStyled(Paths, {
   a: "contentContainerStyle.backgroundColor",
+  c: "node.labelStyle",
   b: {
     target: "trackColor.true",
     nativeStyleMapping: { fill: "trackColor.true" },
