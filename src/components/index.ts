@@ -7,6 +7,7 @@ export { ImageBackground } from "./ImageBackground";
 export { KeyboardAvoidingView } from "./KeyboardAvoidingView";
 export { Pressable } from "./Pressable";
 export { ScrollView } from "./ScrollView";
+export { SectionList } from "./SectionList";
 export { Switch } from "./Switch";
 export { Text } from "./Text";
 export { TextInput } from "./TextInput";

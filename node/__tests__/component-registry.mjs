@@ -28,6 +28,7 @@ const wrappers = [
   "KeyboardAvoidingView",
   "Pressable",
   "ScrollView",
+  "SectionList",
   "Switch",
   "Text",
   "TextInput",
@@ -50,6 +51,12 @@ function registry(format) {
   );
   for (const name of wrappers)
     components.set("./" + name, { [name]: { name, module: "./" + name } });
+  // Wrapped from the core export, as react-native-web doesn't have one
+  const sectionList = components.get("./SectionList");
+  assert(sectionList);
+  sectionList.wrapVirtualizedSectionList = (/** @type {unknown} */ type) => ({
+    type,
+  });
   /** @type {{exports: Record<string, unknown>}} */
   const module = { exports: {} };
   const filename = path.join(root, "dist", format, "components/index.cjs");
@@ -85,13 +92,22 @@ for (const format of ["commonjs", "module"]) {
         rnKeys.filter((name) => !names.includes(name)),
         [],
       );
-      for (const name of rnKeys.filter((name) => !wrappers.includes(name))) {
+      for (const name of rnKeys.filter(
+        (name) => !wrappers.includes(name) && name !== "VirtualizedSectionList",
+      )) {
         assert.equal(
           result.exports[name],
           result.core[name],
           "Incorrect core forwarding: " + name,
         );
       }
+      assert.deepEqual(result.exports.VirtualizedSectionList, {
+        type: result.core.VirtualizedSectionList,
+      });
+
+      // react-native-web doesn't export it
+      delete result.core.VirtualizedSectionList;
+      assert.equal(result.exports.VirtualizedSectionList, undefined);
     },
   );
   void test(

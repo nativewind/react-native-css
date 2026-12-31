@@ -3,8 +3,7 @@ import { renderCurrentTest } from "./_tailwind";
 describe("Flexbox & Grid - Flex Basis", () => {
   test("basis-auto", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: {},
-      warnings: { values: { "flex-basis": "auto" } },
+      props: { style: { flexBasis: "auto" } },
     });
   });
   test("basis-0", async () => {
@@ -88,20 +87,17 @@ describe("Flexbox & Grid - Flex", () => {
   });
   test("flex-auto", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: { style: { flexGrow: 1, flexShrink: 1 } },
-      warnings: { values: { flex: "auto" } },
+      props: { style: { flexBasis: "auto", flexGrow: 1, flexShrink: 1 } },
     });
   });
   test("flex-initial", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: { style: { flexGrow: 0, flexShrink: 1 } },
-      warnings: { values: { flex: "auto" } },
+      props: { style: { flexBasis: "auto", flexGrow: 0, flexShrink: 1 } },
     });
   });
   test("flex-none", async () => {
     expect(await renderCurrentTest()).toStrictEqual({
-      props: { style: { flexGrow: 0, flexShrink: 0 } },
-      warnings: { values: { flex: "auto" } },
+      props: { style: { flexBasis: "auto", flexGrow: 0, flexShrink: 0 } },
     });
   });
 });

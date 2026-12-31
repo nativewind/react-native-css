@@ -6,12 +6,13 @@ import {
   type StyledProps,
 } from "react-native-css";
 
+import { keepProvider } from "../utilities/keep-provider";
 import { copyComponentProperties } from "./copyComponentProperties";
 
-const mapping: StyledConfiguration<typeof RNScrollView> = {
+const mapping: StyledConfiguration<typeof RNScrollView> = keepProvider({
   className: "style",
   contentContainerClassName: "contentContainerStyle",
-};
+});
 
 export const ScrollView = copyComponentProperties(
   RNScrollView,

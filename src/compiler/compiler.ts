@@ -154,6 +154,11 @@ export function compile(
           sheet,
           inlining?.exclude ?? [],
           nonInheriting,
+          new Set(
+            [...registrations.keys()].filter(
+              (name) => registrations.get(name)?.initialValue != null,
+            ),
+          ),
         );
       }
 

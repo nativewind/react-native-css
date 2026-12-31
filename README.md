@@ -303,6 +303,31 @@ export default withReactNativeCSS(defaultConfig, {
 
 `summary` lists the first ten entries of each channel, `verbose` lists every entry, and `none` prints nothing. A web bundle never runs the compiler, so this only affects native builds.
 
+## Pseudo-elements
+
+React Native has no pseudo-elements. A `TextInput` has one prop for each of `::selection` and `::placeholder`:
+
+| CSS                                | React Native prop      |
+| ---------------------------------- | ---------------------- |
+| `::selection { background-color }` | `selectionColor`       |
+| `::selection { color }`            | `selectionColor`       |
+| `::placeholder { color }`          | `placeholderTextColor` |
+
+`selectionColor` is the highlight behind the selected text, which CSS styles with `background-color`. React Native has no prop for the color of the selected text, so `::selection { color }` sets the highlight too, but only when no `background-color` applies. When both do, `background-color` wins, whatever their order, specificity or `!important`.
+
+With Tailwind, these are `selection:bg-*`, `selection:text-*` and `placeholder:text-*` on the input.
+
+The custom properties a pseudo-element declares are its own, and `currentcolor` in a `::selection` background is the `::selection`'s own `color` if it sets one, as CSS specifies. Every other declaration is dropped rather than applied to the element, and reported like any other dropped declaration (see [Compiler warnings](#compiler-warnings)):
+
+```js
+compile(
+  `.input::selection { color: red; background-color: white; width: 10px; }`,
+).warnings();
+// { values: { "::selection": ["width"] } }
+```
+
+On web the stylesheet reaches the browser unchanged, so both pseudo-elements behave as CSS specifies.
+
 ## Optimizations
 
 CSS is a dynamic styling language that use highly optimized engines that are not available in React Native. Instead, we optimize the styles to improve performance

@@ -22,23 +22,27 @@ import { scaleFactor } from "./scale-factor";
 import * as shorthands from "./shorthands";
 import {
   angleComponent,
+  isAnimatedValue,
   isTransformComponent,
   isTranslateComponent,
+  perspectiveDepth,
 } from "./transform-component";
 import {
   dimensionReads,
   em,
   isCssTime,
+  missingTokens,
   readDimension,
   readTime,
   rem,
   restoreDimensionReads,
+  skipMissingToken,
   timeReads,
   TimeSymbol,
   vh,
   vw,
 } from "./units";
-import { varResolver } from "./variables";
+import { isEmptyValue, varResolver, type Absence } from "./variables";
 
 export type SimpleResolveValue = (
   value: StyleDescriptor,
@@ -72,6 +76,7 @@ const resolveAnimation: StyleFunctionResolver = (
   const prevInline = options.inlineVariables;
   const animOptions: ResolveValueOptions = {
     ...options,
+    unsetVariables: undefined,
     inlineVariables: prevInline ? { ...prevInline } : undefined,
   };
   const resolveWithTime: SimpleResolveValue = (descriptor) => {
@@ -144,6 +149,7 @@ const resolveMath: StyleFunctionResolver = (resolve, func, get, options) => {
   const inlineVariables = options.inlineVariables;
   const typedOptions: ResolveValueOptions = {
     ...options,
+    unsetVariables: undefined,
     inlineVariables: inlineVariables ? { ...inlineVariables } : undefined,
   };
   const previousKeepLengths = keepLengths;
@@ -199,6 +205,8 @@ export type ResolveValueOptions = {
   renderGuards?: RenderGuard[];
   variableHistory?: Set<string>;
   variableCycles?: Set<string>;
+  /** The variables found to have no value, and why. A copy that resolves times or lengths differently starts its own */
+  unsetVariables?: Map<string, Absence>;
   /** Pass down to perform recursive calculations and avoid circular dependencies */
   calculateProps?: typeof calculateProps;
 };
@@ -302,6 +310,7 @@ export function resolveValue(
           const prevInline = options.inlineVariables;
           const nestedOptions: ResolveValueOptions = {
             ...options,
+            unsetVariables: undefined,
             inlineVariables: prevInline ? { ...prevInline } : undefined,
           };
           const nestedResolve: SimpleResolveValue = (descriptor) => {
@@ -333,22 +342,45 @@ export function resolveValue(
         }
       } else if (transformKeys.has(name)) {
         // translate, rotate, scale, etc.
+        const readsBefore = dimensionReads;
+        const timesBefore = timeReads;
+        const missingBefore = missingTokens;
         const resolved = simpleResolve(value[2], castToArray);
+        // `5deg,` from a var(). The other functions here take it for 5deg
+        if (
+          missingTokens !== missingBefore &&
+          (name === "rotateZ" || name === "perspective")
+        ) {
+          return null;
+        }
+        // No perspective, which adds nothing to the list. The other functions take no keyword
+        if (name === "perspective" && resolved === "none") return [];
         // CSS scale percentages describe a factor, unlike translation percentages.
         // A keyword from a var() is no transform component, and React Native throws on it
         const component =
           name === "scaleX" || name === "scaleY" || name === "scale"
             ? scaleFactor(resolved)
-            : // An Animated value is an object too, and has to stay
-              angleKeys.has(name) &&
-                (typeof resolved !== "object" || Array.isArray(resolved))
-              ? angleComponent(resolved)
-              : typeof resolved === "string" &&
-                  !(name === "translateX" || name === "translateY"
-                    ? isTranslateComponent(resolved)
-                    : isTransformComponent(resolved))
-                ? null
-                : resolved;
+            : isAnimatedValue(resolved)
+              ? resolved
+              : angleKeys.has(name)
+                ? name === "rotateZ" &&
+                  resolved === 0 &&
+                  dimensionReads !== readsBefore
+                  ? null // 0ms or 0px, which is no angle
+                  : angleComponent(resolved)
+                : name === "translateX" || name === "translateY"
+                  ? isTranslateComponent(resolved)
+                    ? resolved
+                    : null
+                  : name === "perspective"
+                    ? // A <time> is a plain number by now too
+                      timeReads === timesBefore
+                      ? perspectiveDepth(resolved)
+                      : null
+                    : typeof resolved === "string" &&
+                        !isTransformComponent(resolved)
+                      ? null
+                      : resolved;
 
         return component === undefined || component === null
           ? null
@@ -390,7 +422,7 @@ function resolveList(
   list: StyleDescriptor[],
   get: Getter,
   options: ResolveValueOptions,
-): unknown[] {
+): unknown {
   // Classify the first entry once: a style function is a token, any other
   // array is an item of a comma-separated list. Only an array led by a plain
   // object needs isStyleFunction's Object.keys, and resolveValue is told the
@@ -421,16 +453,16 @@ function resolveList(
       options,
       firstIsFunction,
     );
-    return Array.isArray(resolved)
-      ? resolved
-      : resolved === undefined
-        ? []
-        : [resolved];
+    if (Array.isArray(resolved)) return resolved;
+    if (resolved !== undefined) return [resolved];
+    skipToken(first, options);
+    return [];
   }
 
   // Allocated only once the list turns out to be comma-separated
   let items: unknown[][] | undefined = isCommaSeparated ? [] : undefined;
   let item: unknown[] = [];
+  let hasEmptyItem = false;
 
   // Indexed loops and the inlined common case of appendList: this runs for
   // every list on every render, and Hermes pays for iterators and calls
@@ -446,9 +478,13 @@ function resolveList(
         const resolved: unknown = resolveValue(tokens[0], get, options);
         if (!Array.isArray(resolved)) {
           if (resolved !== undefined) items!.push([resolved]);
+          else skipToken(tokens[0], options);
           continue;
         }
         item = appendList(resolved, item, (items ??= []));
+      } else if (tokens.length === 0) {
+        hasEmptyItem = true;
+        skipMissingToken();
       } else {
         for (let tokenIndex = 0; tokenIndex < tokens.length; tokenIndex++) {
           const resolved: unknown = resolveValue(
@@ -458,6 +494,7 @@ function resolveList(
           );
           if (!Array.isArray(resolved)) {
             if (resolved !== undefined) item.push(resolved);
+            else skipToken(tokens[tokenIndex], options);
           } else {
             item = appendList(resolved, item, (items ??= []));
           }
@@ -473,6 +510,7 @@ function resolveList(
       );
       if (!Array.isArray(resolved)) {
         if (resolved !== undefined) item.push(resolved);
+        else skipToken(entry, options);
       } else {
         item = appendList(resolved, item, (items ??= []));
       }
@@ -485,11 +523,20 @@ function resolveList(
   }
 
   if (items === undefined || items.length === 0) {
-    return item;
+    return hasEmptyItem ? undefined : item;
   }
 
   if (item.length > 0) items.push(item);
+  // `5deg,` reads as 5deg, not as a list of one
+  if (hasEmptyItem && items.length === 1) {
+    return items[0]!.length === 1 ? items[0]![0] : items[0];
+  }
   return items;
+}
+
+/** An empty value is no token, so nothing is missing where one was */
+function skipToken(token: StyleDescriptor, options: ResolveValueOptions) {
+  if (!isEmptyValue(token, options)) skipMissingToken();
 }
 
 /**

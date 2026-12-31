@@ -9,6 +9,7 @@ import type {
   ContainerQuery,
   MediaCondition,
   PseudoClassesQuery,
+  PseudoElement,
   SpecificityArray,
 } from "./compiler.types";
 
@@ -20,7 +21,7 @@ interface ReactNativeClassNameSelector {
   containerQuery?: ContainerQuery[];
   pseudoClassesQuery?: PseudoClassesQuery;
   attributeQuery?: AttributeQuery[];
-  pseudoElementQuery?: string[];
+  pseudoElement?: PseudoElement;
 }
 
 interface ReactNativeGlobalSelector {
@@ -135,8 +136,7 @@ function parseComponents(
         case "placeholder": {
           specificity[Specificity.PseudoElements] =
             (specificity[Specificity.PseudoElements] ?? 0) + 1;
-          root.pseudoElementQuery ??= [];
-          root.pseudoElementQuery.push(component.kind);
+          root.pseudoElement = component.kind;
           return parseComponents(rest, options, root, ref, specificity);
         }
         default: {
@@ -338,7 +338,8 @@ function parseComponents(
         ]);
       } else {
         attachContainerQuery(root, ref);
-        ref.n = ref.n ? `${ref.n}.${component.name}` : `g:${component.name}`;
+        // Joined by a space, the one character a class in a list cannot hold (w-1.5 holds a dot)
+        ref.n = ref.n ? `${ref.n} ${component.name}` : `g:${component.name}`;
       }
 
       specificity[Specificity.ClassName] =
@@ -511,7 +512,7 @@ function parseIsWhereComponents(
         }
 
         query.n = query.n
-          ? `${query.n}.${component.name}`
+          ? `${query.n} ${component.name}`
           : `g:${component.name}`;
       }
 
@@ -543,6 +544,9 @@ function attachContainerQuery(
   }
 
   if (!containerQueries.includes(ref)) {
+    // Compounds arrive innermost first, so one already listed is a descendant of this one
+    const inner = containerQueries[0];
+    if (inner) ref.s = [...(inner.s ?? []), inner.n ?? null];
     containerQueries.unshift(ref);
   }
 }

@@ -1,6 +1,10 @@
-import { render } from "@testing-library/react-native";
+import { Animated, StyleSheet } from "react-native";
+
+import { render, screen } from "@testing-library/react-native";
 import { View } from "react-native-css/components/View";
 import { registerCSS, testID } from "react-native-css/jest";
+import { vars } from "react-native-css/native";
+import { makeMutable } from "react-native-reanimated";
 
 describe("translate", () => {
   test("parsed", () => {
@@ -166,6 +170,136 @@ function renderStyle(css: string): unknown {
 // A second definition keeps each variable from being inlined, so it resolves at runtime
 const decoy = `.decoy { --sx: 9; --sy: 9; --t: 9px; --offset: 1px; --s: 1; --x: 9px; --y: 9px; --r: 9deg; }`;
 
+describe("a var() fallback that is a function gives what it would on its own", () => {
+  // --none and --missing are never set. .other stops the compiler inlining the rest
+  const variables = `
+    .my-class { font-size: 10px; --a: 5px; --s: 2; --d: 5deg; --t: translateX(5px); }
+    .other { --a: 0px; --s: 0; --d: 0deg; --t: none; }
+  `;
+
+  test.each([
+    ["translateX(var(--none, var(--a)))", [{ translateX: 5 }]],
+    ["translateY(var(--none, 1em))", [{ translateY: 10 }]],
+    ["translateX(var(--none, calc(1px + var(--a))))", [{ translateX: 6 }]],
+    [
+      "translateX(getPixelSizeForLayoutSize(var(--none, var(--a))))",
+      [{ translateX: 10 }],
+    ],
+    ["scaleX(var(--none, var(--s)))", [{ scaleX: 2 }]],
+    ["rotateX(var(--none, var(--d)))", [{ rotateX: "5deg" }]],
+    ["skewY(var(--none, var(--d)))", [{ skewY: "5deg" }]],
+    ["var(--none, translateX(5px))", [{ translateX: 5 }]],
+    ["var(--none, var(--t))", [{ translateX: 5 }]],
+    // css-variables-1 §3: one var() without a value invalidates the whole declaration
+    ["translateX(var(--none, var(--missing))) rotate(5deg)", []],
+    ["translate(var(--none, var(--missing)), 10px)", []],
+    ["scale(2, var(--none, var(--missing)))", []],
+    ["var(--none, var(--missing))", []],
+  ])("transform: %s", (value, transform) => {
+    registerCSS(`${variables} .my-class { transform: ${value}; }`);
+    render(<View testID={testID} className="my-class" />);
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({
+      fontSize: 10,
+      transform,
+    });
+  });
+
+  test.each([
+    ["blur(roundToNearestPixel(var(--none, var(--a))))", [{ blur: 5 }]],
+    ["var(--none, blur(5px))", [{ blur: 5 }]],
+    ["var(--none, var(--missing))", []],
+  ])("filter: %s", (value, filter) => {
+    registerCSS(`${variables} .my-class { filter: ${value}; }`);
+    render(<View testID={testID} className="my-class" />);
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({
+      fontSize: 10,
+      filter,
+    });
+  });
+});
+
+// React Native throws on a list or a boolean where it takes one value
+test.each([
+  "translateX(5px var(--missing))",
+  "translateY(var(--list))",
+  "translateX(var(--missing, 5px, 6px))",
+  "translateX(var(--flag))",
+  "scaleX(2 var(--missing))",
+  "rotateX(5deg var(--missing))",
+])("a transform function takes one value: %s", (value) => {
+  registerCSS(`
+    .my-class { --list: 1px 2px; --flag: true; transform: ${value}; }
+    .other { --list: 0; --flag: 0; }
+  `);
+  render(<View testID={testID} className="my-class" />);
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    transform: [],
+  });
+});
+
+describe.each([
+  "translateX",
+  "translateY",
+  "rotateX",
+  "rotateY",
+  "skewX",
+  "skewY",
+  "rotateZ",
+  "skew",
+  "perspective",
+])("%s() given an object", (name) => {
+  // React Native throws on { rotateX: { translateX: 3 } }
+  test.each(["translateX(3px)", "rotate(3deg)", "blur(3px)"])(
+    "drops a nested %s",
+    (nested) => {
+      registerCSS(
+        `.fallback { transform: ${name}(var(--none, ${nested})); }
+         .variable { --a: ${nested}; transform: ${name}(var(--a)); }
+         .both { --a: ${nested}; transform: ${name}(var(--none, var(--a))); }
+         .other { --a: 0; }`,
+      );
+      render(
+        <>
+          <View testID="fallback" className="fallback" />
+          <View testID="variable" className="variable" />
+          <View testID="both" className="both" />
+        </>,
+      );
+
+      for (const id of ["fallback", "variable", "both"]) {
+        expect(screen.getByTestId(id).props.style).toStrictEqual({
+          transform: [],
+        });
+      }
+    },
+  );
+
+  test.each([
+    ["an Animated.Value", () => new Animated.Value(1)],
+    ["a Reanimated shared value", () => makeMutable(1)],
+  ])("keeps %s", (_, create) => {
+    const value = create();
+    registerCSS(
+      `.my-class { transform: ${name}(var(--a)); } .other { --a: 0; }`,
+    );
+    render(
+      <View
+        testID={testID}
+        className="my-class"
+        style={vars({ "--a": value as never })}
+      />,
+    );
+
+    const { transform } = StyleSheet.flatten<{
+      transform?: Record<string, unknown>[];
+    }>(screen.getByTestId(testID).props.style as object);
+    expect(transform?.[0]?.[name === "skew" ? "skewX" : name]).toBe(value);
+  });
+});
+
 // React Native requires exactly one property per transform object, and its validator throws otherwise
 describe("one property per entry", () => {
   // Chromium 153, Firefox 155 and WebKit 26.6 scale each axis by its own operand
@@ -297,6 +431,47 @@ test.each(
       ["--t: 1px, 2px, 3px; ", "translate(var(--t))"],
       ["--s: 1, 2, 3; ", "scale(var(--s))"],
       ["--r: 10deg, 20deg; ", "rotate(var(--r))"],
+      ["", "rotateZ(var(--missing))"],
+      ["--x: 5px; ", "rotateZ(var(--x))"],
+      ["", "skew(var(--missing))"],
+      ["", "skew(5deg, var(--missing))"],
+      ["", "skew(var(--missing), 5deg)"],
+      ["--x: 5px; ", "skew(var(--x))"],
+      ["--x: 5px; ", "skew(5deg, var(--x))"],
+      ["--r: 1deg, 2deg, 3deg; ", "skew(var(--r))"],
+      ["--r: 1deg 2deg; ", "skew(var(--r))"],
+      ["--r: 2deg; ", "skew(1deg var(--r))"],
+      ["", "skew(1deg 2deg)"],
+      ["", "skew(1deg, 2deg var(--missing))"],
+      ["", "skew(1deg, )"],
+      ["", "skew(, 1deg)"],
+      ["", "skew(1ch, 2deg)"],
+      ["", "rotateZ(1deg, )"],
+      ["--x: 100ms; ", "perspective(var(--x))"],
+      ["--x: 0ms; ", "rotateZ(var(--x))"],
+      ["--x: 0ms; ", "skew(var(--x))"],
+      ["--x: 1deg, 0ms; ", "skew(var(--x))"],
+      ["--x: 1deg, var(--missing); ", "skew(var(--x))"],
+      ["--x: var(--missing), 1deg; ", "skew(var(--x))"],
+      // An argument that is empty or can't be read, in a variable or a fallback
+      ["--x: 1deg,; ", "skew(var(--x))"],
+      ["--x: ,1deg; ", "skew(var(--x))"],
+      ["--x: 1deg,,2deg; ", "skew(var(--x))"],
+      ["--x: 1deg, 1ch; ", "skew(var(--x))"],
+      ["--y: 1deg,; --x: var(--y); ", "skew(var(--x))"],
+      ["", "skew(var(--missing, 1deg,))"],
+      ["--x: 1deg,; ", "rotateZ(var(--x))"],
+      ["--x: 5px,; ", "perspective(var(--x))"],
+      // 0 is an angle, 0px isn't
+      ["--x: 0px; ", "skew(var(--x))"],
+      ["--x: 1deg, 0px; ", "skew(var(--x))"],
+      ["--x: 1deg; ", "skew(var(--x), 0px)"],
+      ["", "rotateZ(var(--missing, 0px))"],
+      ["", "perspective(5px, )"],
+      ["", "perspective(var(--missing))"],
+      ["--x: 50%; ", "perspective(var(--x))"],
+      ["--x: 5deg; ", "perspective(var(--x))"],
+      ["--x: foopx; ", "perspective(var(--x))"],
     ] as const
   ).flatMap(([customProperties, transform]) => [
     `${customProperties}transform: ${transform};`,
@@ -308,6 +483,100 @@ test.each(
       `${decoy} .earlier { transform: rotate(10deg); } .my-class { ${declarations} }`,
     ),
   ).toStrictEqual({ transform: [] });
+});
+
+// A variable is cached once read, and its missing argument has to be found again
+test.each([
+  // Invalid as a whole, so nothing reads it
+  ["1deg, var(--missing)", {}],
+  ["1deg,", { fontFamily: "1deg" }],
+])(
+  "skew() finds the argument missing from `%s` when another property read it first",
+  (value, expected) => {
+    registerCSS(
+      `.my-class { --x: ${value}; font-family: var(--x); transform: skew(var(--x)); }`,
+      { inlineVariables: false },
+    );
+    render(<View testID={testID} className="my-class" />);
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({
+      ...expected,
+      transform: [],
+    });
+  },
+);
+
+test("skew() takes the fallback of a variable whose calc() misses a value", () => {
+  registerCSS(
+    `.my-class { --a: calc(1deg * var(--missing)); transform: skew(var(--a, 10deg)); }`,
+    { inlineVariables: false },
+  );
+  render(<View testID={testID} className="my-class" />);
+
+  expect(screen.getByTestId(testID).props.style).toStrictEqual({
+    transform: [{ skewX: "10deg" }, { skewY: "0deg" }],
+  });
+});
+
+test.each([
+  ["width", "5px", 5],
+  ["line-height", "5px", 5],
+  ["color", "red", "red"],
+])("%s reads `%s,` without the stray comma", (property, value, expected) => {
+  registerCSS(`.my-class { --x: ${value},; ${property}: var(--x); }`, {
+    inlineVariables: false,
+  });
+  render(<View testID={testID} className="my-class" />);
+
+  const style = screen.getByTestId(testID).props.style as object;
+  expect(Object.values(style)).toStrictEqual([expected]);
+});
+
+describe.each([
+  ["inlined variables", undefined],
+  ["kept variables", false],
+] as const)("rotateZ(), skew() and perspective(), %s", (_, inlineVariables) => {
+  test.each([
+    [
+      "--a: 5deg; transform: translateX(5px) rotateZ(var(--a));",
+      [{ translateX: 5 }, { rotateZ: "5deg" }],
+    ],
+    [
+      "--a: 0.5turn; transform: rotateZ(calc(var(--a) * -1));",
+      [{ rotateZ: "-180deg" }],
+    ],
+    [
+      "--a: 5deg; transform: skew(var(--a));",
+      [{ skewX: "5deg" }, { skewY: "0deg" }],
+    ],
+    [
+      "--a: 5deg; transform: skew(var(--a), 100grad);",
+      [{ skewX: "5deg" }, { skewY: "90deg" }],
+    ],
+    [
+      "--a: 5deg, 3deg; transform: skew(var(--a));",
+      [{ skewX: "5deg" }, { skewY: "3deg" }],
+    ],
+    ["--p: 9px; transform: perspective(var(--p));", [{ perspective: 9 }]],
+    [
+      "--p: 9px; transform: perspective(calc(var(--p) * 2));",
+      [{ perspective: 18 }],
+    ],
+    // css-transforms-2: a depth under 1px is drawn as 1px, and React Native throws on 0
+    ["--p: 0px; transform: perspective(var(--p));", [{ perspective: 1 }]],
+    ["transform: perspective(0);", [{ perspective: 1 }]],
+    ["--p: 0.5px; transform: perspective(var(--p));", [{ perspective: 1 }]],
+    ["transform: translateX(5px) perspective(none);", [{ translateX: 5 }]],
+    [
+      "--p: none; transform: translateX(5px) perspective(var(--p));",
+      [{ translateX: 5 }],
+    ],
+  ])("%s", (declarations, transform) => {
+    registerCSS(`.my-class { ${declarations} }`, { inlineVariables });
+    render(<View testID={testID} className="my-class" />);
+
+    expect(screen.getByTestId(testID).props.style).toStrictEqual({ transform });
+  });
 });
 
 // Chromium 153, Firefox 155 and WebKit 26.6: a scale or translate longhand left without a value is none, and the transform property beside it stands

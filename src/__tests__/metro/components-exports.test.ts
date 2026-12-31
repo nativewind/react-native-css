@@ -32,6 +32,7 @@ const BARREL_WRAPPERS = [
   "KeyboardAvoidingView",
   "Pressable",
   "ScrollView",
+  "SectionList",
   "Switch",
   "Text",
   "TextInput",

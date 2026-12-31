@@ -62,7 +62,7 @@ test("multiple tiers classes", () => {
         "test",
         [
           {
-            cq: [{ n: "g:one" }, { n: "g:two" }],
+            cq: [{ n: "g:one", s: ["g:two"] }, { n: "g:two" }],
             d: [{ color: "#f00" }],
             v: [["__rn-css-color", "#f00"]],
             s: [1, 3],
@@ -94,9 +94,9 @@ test("tiers with multiple classes", () => {
         "three",
         [
           {
-            c: ["g:three.two"],
+            c: ["g:three two"],
             s: [0],
-            aq: [["a", "className", "*=", "two"]],
+            aq: [["a", "className", "~=", "two"]],
           },
         ],
       ],
@@ -105,9 +105,9 @@ test("tiers with multiple classes", () => {
         [
           {
             cq: [
-              { n: "g:one" },
+              { n: "g:one", s: ["g:three two"] },
               {
-                n: "g:three.two",
+                n: "g:three two",
               },
             ],
             d: [{ color: "#f00" }],

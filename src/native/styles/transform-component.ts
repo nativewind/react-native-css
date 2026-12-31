@@ -31,3 +31,21 @@ export function isTranslateComponent(value: unknown): value is string | number {
       isTransformComponent(value))
   );
 }
+
+// A length, which is a number by now. css-transforms-2 §6.1 draws a depth under 1px as 1px, and React Native throws on 0
+export function perspectiveDepth(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return value >= 0 && value < 1 ? 1 : value;
+}
+
+// An Animated.Value is a class instance, and a Reanimated shared value a plain object with this marker. Any other
+// object is what a nested function gives, such as { translateX: 3 }, which React Native throws on
+export function isAnimatedValue(value: unknown): value is object {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    (Object.getPrototypeOf(value) !== Object.prototype ||
+      "_isReanimatedSharedValue" in value)
+  );
+}

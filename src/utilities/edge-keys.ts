@@ -10,6 +10,16 @@ import { Specificity } from "./specificity";
  * integers per rule and looks up keys only when an earlier rule wrote one this rule overrides.
  */
 
+const EdgeWrites = Specificity.EdgeWrites;
+
+/** The variable the `direction` property sets beside the style, for the element and its descendants */
+export const DIRECTION = "__rn-css-direction";
+
+/** Any other value is invalid or left unset, so the direction is inherited */
+export function isDirection(value: unknown): value is "ltr" | "rtl" {
+  return value === "ltr" || value === "rtl";
+}
+
 interface EdgeKey {
   readonly writes: number;
   readonly overrides: number;
@@ -25,6 +35,8 @@ const edgeKeys = emptyTable<EdgeKey>();
 const leftIsStartOverrides = emptyTable<readonly string[]>();
 const leftIsEndOverrides = emptyTable<readonly string[]>();
 let nextBit = 1;
+/** The bits of the physical keys on the inline axis. The bit above each stands for its logical keys */
+let physicalInlineBits = 0;
 
 function takeBit(): number {
   const bit = nextBit;
@@ -52,16 +64,52 @@ function addPairs(pairs: readonly Pair[]): number {
   const physicalBit = takeBit();
   const logicalBit = takeBit();
   for (const [physical, logical, flipped] of pairs) {
-    addKey(physical, physicalBit, logicalBit, [logical], [flipped]);
+    // Left out where the direction doesn't matter, so that both tables hold the same list
+    const isFlipped = flipped !== logical;
+    addKey(
+      physical,
+      physicalBit,
+      logicalBit,
+      [logical],
+      isFlipped ? [flipped] : undefined,
+    );
     addKey(
       logical,
       logicalBit,
       physicalBit,
       [physical],
-      pairs.filter((pair) => pair[2] === logical).map((pair) => pair[0]),
+      isFlipped
+        ? pairs.filter((pair) => pair[2] === logical).map((pair) => pair[0])
+        : undefined,
     );
   }
   return physicalBit | logicalBit;
+}
+
+/** Pairs whose logical key depends on which way the element reads */
+function addInlinePairs(pairs: readonly Pair[]): number {
+  physicalInlineBits |= nextBit;
+  return addPairs(pairs);
+}
+
+/** Whether one set of written keys has a physical key, and the other the logical kind that may name the same edge */
+export function dependsOnDirection(writes: number, others = writes): boolean {
+  return (
+    ((((writes >>> 1) & others) | ((others >>> 1) & writes)) &
+      physicalInlineBits) !==
+    0
+  );
+}
+
+/** Whether any two of an element's rules need its direction to tell which edges they share */
+export function rulesDependOnDirection(rules: Iterable<object>): boolean {
+  let writes = 0;
+  for (const rule of rules) {
+    const s = (rule as Partial<StyleRule>).s;
+    // Most rules set no edge and have a shorter specificity. Hermes is slow to read past the end of an array
+    if (s !== undefined && s.length > EdgeWrites) writes |= s[EdgeWrites] ?? 0;
+  }
+  return writes !== 0 && dependsOnDirection(writes);
 }
 
 interface EdgeFamily {
@@ -82,7 +130,7 @@ function addFamily(family: EdgeFamily) {
   const { all, axes, inline, logicalInline, block, logicalBlock } = family;
   const [left, right] = inline;
   const [start, end] = logicalInline;
-  const inlineBits = addPairs([
+  const inlineBits = addInlinePairs([
     [left, start, end],
     [right, end, start],
   ]);
@@ -156,7 +204,7 @@ const corners: readonly Pair[] = [
 addKey(
   "borderRadius",
   0,
-  addPairs(corners),
+  addInlinePairs(corners),
   corners.flatMap(([physical, logical]) => [physical, logical]),
 );
 
@@ -230,8 +278,8 @@ export const boxShorthands: ReadonlyMap<string, readonly string[]> = new Map([
 export function removeSplitSides(
   target: Record<string, unknown>,
   declaration: StyleDeclaration,
-  leftIsEnd: boolean,
   splitSides: Set<string>,
+  leftIsEnd: () => boolean,
 ) {
   let keys: readonly string[];
   if (!Array.isArray(declaration)) {
@@ -242,9 +290,14 @@ export function removeSplitSides(
     return;
   }
 
-  const overrides = leftIsEnd ? leftIsEndOverrides : leftIsStartOverrides;
+  const isSplit = (key: string) => splitSides.has(key);
   for (const key of keys) {
-    removeKeys(target, overrides[key], splitSides);
+    const start = leftIsStartOverrides[key];
+    const end = leftIsEndOverrides[key];
+    // Asking for the direction makes the element follow it, so only ask when it decides what goes
+    const usesDirection =
+      start !== end && [start, end].some((side) => side?.some(isSplit));
+    removeKeys(target, usesDirection && leftIsEnd() ? end : start, splitSides);
     splitSides.delete(key);
   }
 }

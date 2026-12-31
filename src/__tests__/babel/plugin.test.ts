@@ -18,6 +18,38 @@ pluginTester({
           "node_modules/react-native/Libraries/Components/ScrollView/ScrollView.js",
       },
     },
+    "rewrite the FlatList import from within React Native's Animated": {
+      code: `import FlatList from '../../Lists/FlatList';`,
+      output: `import { FlatList } from "react-native-css/components/FlatList";`,
+      babelOptions: {
+        filename:
+          "node_modules/react-native/Libraries/Animated/components/AnimatedFlatList.js",
+      },
+    },
+    "rewrite the Image import from within React Native's Animated": {
+      code: `import Image from '../../Image/Image';`,
+      output: `import { Image } from "react-native-css/components/Image";`,
+      babelOptions: {
+        filename:
+          "node_modules/react-native/Libraries/Animated/components/AnimatedImage.js",
+      },
+    },
+    "rewrite the Text import from within React Native's Animated": {
+      code: `import Text from '../../Text/Text';`,
+      output: `import { Text } from "react-native-css/components/Text";`,
+      babelOptions: {
+        filename:
+          "node_modules/react-native/Libraries/Animated/components/AnimatedText.js",
+      },
+    },
+    "leave React Native's imports without a wrapper as written": {
+      code: `import createAnimatedComponent from '../createAnimatedComponent';`,
+      output: `import createAnimatedComponent from "../createAnimatedComponent";`,
+      babelOptions: {
+        filename:
+          "node_modules/react-native/Libraries/Animated/components/AnimatedText.js",
+      },
+    },
     "rewrite react-native imports": {
       babelOptions: { filename: "/consumer/component.js" },
       code: `import { View, Text, StyleSheet, Dimensions } from "react-native";`,

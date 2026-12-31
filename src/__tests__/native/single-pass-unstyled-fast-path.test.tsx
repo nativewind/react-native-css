@@ -228,13 +228,13 @@ test.each([
   },
 );
 
-test("vars() nested too deeply to publish is still kept off the component", () => {
+test("vars() nested in style arrays reaches the children, and is kept off the component", () => {
   registerCSS(`.label { color: var(--fg, black); }`);
 
   render(labelled([[{ flex: 1 }, vars({ "--fg": "blue" })]]));
 
   expect(screen.getByTestId("box").props.style).toStrictEqual([[{ flex: 1 }]]);
   expect(screen.getByTestId("label").props.style).toStrictEqual({
-    color: "black",
+    color: "blue",
   });
 });

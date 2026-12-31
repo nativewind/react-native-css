@@ -1,54 +1,159 @@
-import { isStyleFunction } from "../utilities/style-descriptor";
-import type { StyleDeclaration, StyleRule } from "./compiler.types";
+import {
+  postProcessStyleFunction,
+  SELECTION_BACKGROUND,
+} from "../utilities/style-descriptor";
+import type {
+  PseudoElement,
+  StyleDeclaration,
+  StyleDescriptor,
+  StyleRule,
+  VariableDescriptor,
+} from "./compiler.types";
 
-export function modifyRuleForSelection(rule: StyleRule): StyleRule | undefined {
-  if (!rule.d) {
-    return;
-  }
+/**
+ * What each pseudo-element can express on the host component, and where it is written.
+ * selectionColor is the highlight, which CSS styles with background-color. color is accepted
+ * too, as Nativewind v4 and earlier v5 releases used it, and gives way to background-color
+ */
+const pseudoElementProps: Record<PseudoElement, Record<string, string>> = {
+  selection: {
+    color: "selectionColor",
+    backgroundColor: SELECTION_BACKGROUND,
+  },
+  placeholder: { color: "placeholderTextColor" },
+};
 
-  rule.d = rule.d.flatMap((declaration): StyleDeclaration[] => {
-    return modifyStyleDeclaration(declaration, "color", "selectionColor");
-  });
+/**
+ * What scoping does with each StyleRule field: a `carried` field is kept as it is, a `rebuilt`
+ * field is recomputed for the pseudo-element, and a `dropped` field never reaches the host.
+ * Typed over every StyleRule field, so a new one fails to compile until it is classified
+ */
+export const pseudoElementFieldPolicy = {
+  s: "carried",
+  m: "carried",
+  p: "carried",
+  cq: "carried",
+  aq: "carried",
+  d: "rebuilt",
+  dv: "rebuilt",
+  v: "rebuilt",
+  pe: "rebuilt",
+  c: "dropped",
+  a: "dropped",
+  target: "dropped",
+} as const satisfies Record<keyof StyleRule, "carried" | "rebuilt" | "dropped">;
 
-  return rule;
+export interface ScopedRule {
+  /** The rule to register, or undefined when the pseudo-element is left with nothing */
+  rule: StyleRule | undefined;
+  /** What the pseudo-element cannot express, in declaration order */
+  dropped: string[];
 }
 
-export function modifyRuleForPlaceholder(
+/**
+ * Rebuild a rule as the pseudo-element's own: the declarations it can express and the
+ * variables it declares, under the selector's own conditions. Anything else would style the
+ * host element
+ */
+export function scopeRuleToPseudoElement(
   rule: StyleRule,
-): StyleRule | undefined {
-  if (!rule.d) {
-    return;
+  pseudoElement: PseudoElement,
+): ScopedRule {
+  const props = pseudoElementProps[pseudoElement];
+
+  const declarations: StyleDeclaration[] = [];
+  const dropped: string[] = [];
+
+  // The compiler mirrors color and font-size into variables of its own, which would be the element's. In the extra rule
+  // light-dark() adds, that also drops the light background, which would otherwise win over the dark one
+  const variables = (rule.v ?? []).filter(
+    ([name]) => !name.startsWith("__rn-css-"),
+  );
+
+  for (const declaration of rule.d ?? []) {
+    scopeDeclaration(declaration, props, declarations, variables, dropped);
   }
 
-  rule.d = rule.d.flatMap((declaration): StyleDeclaration[] => {
-    return modifyStyleDeclaration(declaration, "color", "placeholderTextColor");
-  });
+  // container-name, container-type and the container shorthand all record only the name
+  if (rule.c?.length) {
+    dropped.push("container");
+  }
 
-  return rule;
+  // A rule with only dropped declarations stays if it declared a variable, the compiler's included,
+  // so that the element remains a variable provider
+  if (!declarations.length && !variables.length && !(rule.d && rule.v)) {
+    return { rule: undefined, dropped };
+  }
+
+  // `v` stays even when empty. It keeps the element a variable provider, so that a text color can come and go without
+  // remounting the children, and the runtime only looks for `pe` on a rule that has it
+  const scoped: StyleRule = {
+    s: rule.s,
+    pe: pseudoElement,
+    v: variables,
+  };
+
+  if (declarations.length) scoped.d = declarations;
+  if (rule.m) scoped.m = rule.m;
+  if (rule.p) scoped.p = rule.p;
+  if (rule.cq) scoped.cq = rule.cq;
+  if (rule.aq) scoped.aq = rule.aq;
+
+  if (declarations.some(usesVariables)) {
+    scoped.dv = 1;
+  }
+
+  return { rule: scoped, dropped };
 }
 
-function modifyStyleDeclaration(
+function scopeDeclaration(
   declaration: StyleDeclaration,
-  from: string,
-  to: string,
-): StyleDeclaration[] {
-  if (Array.isArray(declaration)) {
-    if (isStyleFunction(declaration) && declaration[2] === from) {
-      declaration = [...declaration] as StyleDeclaration;
-      declaration[2] = [to];
-      return [declaration];
-    } else if (declaration[1] === from) {
-      declaration = [...declaration] as StyleDeclaration;
-      declaration[1] = [to];
-      return [declaration];
-    }
-  } else if (typeof declaration === "object") {
-    const { color: selectionColor, ...rest } = declaration;
+  props: Record<string, string>,
+  declarations: StyleDeclaration[],
+  variables: VariableDescriptor[],
+  dropped: string[],
+): void {
+  const entries: [string, StyleDescriptor, 1?][] = Array.isArray(declaration)
+    ? [[toPropertyName(declaration[1]), declaration[0], declaration[2]]]
+    : Object.entries(declaration);
 
-    if (selectionColor) {
-      return [rest, [selectionColor, [to]]] as StyleDeclaration[];
+  for (const [property, value, delayed] of entries) {
+    const to = props[property];
+
+    if (!to) {
+      dropped.push(property);
+    } else if (to === SELECTION_BACKGROUND) {
+      variables.push([to, value]);
+    } else {
+      declarations.push(delayed ? [value, [to], delayed] : [value, [to]]);
     }
   }
+}
 
-  return [declaration];
+/**
+ * The React Native property a declaration writes, spelled the way the runtime reads it: a
+ * leading `&` routes the path to the top level and `[n]` is an index
+ */
+function toPropertyName(path: string | string[]): string {
+  if (!Array.isArray(path)) {
+    return path;
+  }
+
+  return path.reduce((name, segment, index) => {
+    if (index === 0 && segment === "&") {
+      return name;
+    }
+
+    if (segment.startsWith("[")) {
+      return `${name}${segment}`;
+    }
+
+    return name ? `${name}.${segment}` : segment;
+  }, "");
+}
+
+function usesVariables(declaration: StyleDeclaration): boolean {
+  return (
+    Array.isArray(declaration) && postProcessStyleFunction(declaration[0])[1]
+  );
 }

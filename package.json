@@ -133,7 +133,10 @@
     },
     "./jest": {
       "source": "./src/jest/index.ts",
-      "react-native": "./src/jest/index.ts",
+      "react-native": {
+        "types": "./dist/typescript/module/src/jest/index.d.ts",
+        "default": "./src/jest/index.ts"
+      },
       "import": {
         "types": "./dist/typescript/module/src/jest/index.d.ts",
         "default": "./dist/module/jest/index.js"

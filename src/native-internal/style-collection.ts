@@ -111,7 +111,7 @@ function createStyleCollection(): StyleCollectionType {
           {
             s: [0],
             p: {
-              h: 1,
+              a: 1,
             },
           },
         ]);

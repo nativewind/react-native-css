@@ -232,7 +232,7 @@ const parsers: {
   "fill": parseSVGPaint,
   "filter": parseFilter,
   "flex": parseFlex,
-  "flex-basis": parseLengthPercentageDeclaration,
+  "flex-basis": parseLengthPercentageOrAutoDeclaration,
   "flex-direction": ({ value }) => value,
   "flex-flow": parseFlexFlow,
   "flex-grow": ({ value }) => value,
@@ -700,7 +700,7 @@ function parseFlex(
   builder.addDescriptor("flex-shrink", value.shrink);
   builder.addDescriptor(
     "flex-basis",
-    parseLengthPercentageOrAuto(value.basis, builder),
+    parseLengthPercentageOrAuto(value.basis, builder, { allowAuto: true }),
   );
 }
 
@@ -1117,7 +1117,15 @@ export function parseUnparsedDeclaration(
   builder.descriptorProperties = [property];
 
   if (unparsedRuntimeParsing.has(property)) {
-    const args = parseUnparsed(declaration.value.value, builder, property);
+    let args = parseUnparsed(declaration.value.value, builder, property);
+
+    // A lone function is still a list, so that one without a value gives an empty list, which replaces an earlier rule's
+    if (
+      (property === "filter" || property === "transform") &&
+      isStyleFunction(args)
+    ) {
+      args = [args];
+    }
 
     if (property === "text-shadow" && args === "none") {
       // lightningcss leaves `none` unparsed, and resolved at runtime it would land after a later rule's text shadow
@@ -1139,7 +1147,16 @@ export function parseUnparsedDeclaration(
       ]);
     }
   } else {
-    const value = parseUnparsed(declaration.value.value, builder, property);
+    const value = parseUnparsed(
+      declaration.value.value,
+      builder,
+      property,
+      // Beside a var() or as its fallback, `auto` is the runtime's to read. Any other left unparsed is invalid
+      property === "aspect-ratio" &&
+        declaration.value.value.some(({ type }) => type === "var")
+        ? true
+        : undefined,
+    );
 
     if (
       property === "experimental_backgroundImage" &&
@@ -1158,12 +1175,19 @@ export function parseUnparsedDeclaration(
           ", ",
         ],
       ]);
+    } else if (property === "aspect-ratio" && value !== undefined) {
+      // A var() can hold what only the runtime sees, such as `auto`
+      builder.addDescriptor(property, [{}, "aspectRatio", value, 1]);
     } else {
       builder.addDescriptor(property, value);
     }
 
     if (property === "font-size") {
       builder.addDescriptor("--__rn-css-em", value);
+    }
+
+    if (property === "direction") {
+      builder.addDescriptor("--__rn-css-direction", value);
     }
 
     if (property === "color") {
@@ -1243,10 +1267,22 @@ export function parseCustomDeclaration(
     property.startsWith("--") ||
     property.startsWith("-rn-")
   ) {
-    builder.addDescriptor(
+    let value = parseUnparsed(
+      declaration.value.value,
+      builder,
       property,
-      parseUnparsed(declaration.value.value, builder, property),
+      undefined,
+      property.startsWith("--") ? "mark" : undefined,
     );
+    // `--a: ;` is a value, unlike no declaration at all
+    if (
+      value === undefined &&
+      property.startsWith("--") &&
+      !declaration.value.value.some(isValueToken)
+    ) {
+      value = [{}, "empty"];
+    }
+    builder.addDescriptor(property, value);
   } else {
     builder.addWarning("property", declaration.value.name);
   }
@@ -1277,6 +1313,11 @@ export function reduceParseUnparsed(
   builder: StylesheetBuilder,
   property: string,
   allowAuto: boolean,
+  /**
+   * What to do if an item is empty or can't be read, as the ones after it would take its place. "drop" returns nothing.
+   * "mark" adds an empty item for the runtime, as only the function that reads a variable knows if it needs every item.
+   */
+  missingItem?: "drop" | "mark",
 ): StyleDescriptor {
   const result = tokenOrValues
     .map((tokenOrValue) =>
@@ -1295,6 +1336,19 @@ export function reduceParseUnparsed(
     result.length < tokenOrValues.filter(isValueToken).length
   ) {
     return undefined;
+  }
+
+  let isMissingItem = false;
+  if (missingItem) {
+    let previous: unknown = CommaSeparator;
+    for (const value of result as unknown[]) {
+      isMissingItem ||= value === CommaSeparator && previous === CommaSeparator;
+      previous = value;
+    }
+    isMissingItem ||=
+      previous === CommaSeparator ||
+      result.length < tokenOrValues.filter(isValueToken).length;
+    if (isMissingItem && missingItem === "drop") return;
   }
 
   let currentGroup: StyleDescriptor = [];
@@ -1343,6 +1397,8 @@ export function reduceParseUnparsed(
     }
   });
 
+  if (isMissingItem && groups.length > 0) groups.push([]);
+
   if (groups.length !== 1) {
     return groups;
   }
@@ -1380,6 +1436,7 @@ export function parseUnparsed(
   builder: StylesheetBuilder,
   property: string,
   allowAuto = allowAutoProperties.has(property) || property.startsWith("--"),
+  missingItem?: "mark",
 ): StyleDescriptor {
   if (tokenOrValue === undefined || tokenOrValue === null) {
     return;
@@ -1407,6 +1464,7 @@ export function parseUnparsed(
       builder,
       property,
       allowAuto,
+      missingItem,
     );
     // `0` and `false` are values, not absences
     if (args === undefined) return;
@@ -1415,17 +1473,13 @@ export function parseUnparsed(
       property.startsWith("--") &&
       Array.isArray(args) &&
       args.length > 1 &&
-      !isStyleFunction(args)
+      !isStyleFunction(args) &&
+      !isMarkedLoneItem(args)
     ) {
       return args.map(dropLengthUnit);
     }
     if (Array.isArray(args) && args.length === 1) {
       return args[0];
-    } else if (
-      (property === "filter" || property === "transform") &&
-      isStyleFunction(args)
-    ) {
-      return [args];
     } else {
       return args;
     }
@@ -1447,9 +1501,17 @@ export function parseUnparsed(
         builder,
         property,
         allowAuto,
+        "mark",
       );
-      if (fallback !== undefined) {
-        args = [args, fallback];
+      // `var(--a,)` has a value where `var(--a)` has none, so an empty fallback is kept. One we can't read isn't empty
+      if (tokenOrValue.value.fallback) {
+        args = [
+          args,
+          fallback ??
+            (tokenOrValue.value.fallback.some(isValueToken)
+              ? [{}, "unreadable"]
+              : []),
+        ];
       }
 
       return [{}, "var", args, 1];
@@ -1490,6 +1552,21 @@ export function parseUnparsed(
         case "translateX":
         case "translateY":
           return unparsedFunction(tokenOrValue, builder, property, allowAuto);
+        case "perspective":
+        case "rotateZ":
+        case "skew":
+          // Without arguments, the runtime drops the transform
+          return [
+            {},
+            tokenOrValue.value.name,
+            reduceParseUnparsed(
+              tokenOrValue.value.arguments,
+              builder,
+              property,
+              allowAuto,
+              "drop",
+            ),
+          ];
         case "linear-gradient":
         case "radial-gradient":
           // These are special as React Native requires the '-' in their name
@@ -1663,7 +1740,7 @@ export function absoluteLengthToPx(length: {
   return undefined;
 }
 
-// A number in a line height multiplies the font size, so where a length can still reach one at runtime it keeps its unit: in line-height itself, and in custom and registered properties. A zero does too, since calc() only adds a length to a length
+// A number in a line height multiplies the font size, so where a length can still reach one at runtime it keeps its unit: in line-height itself, and in custom and registered properties. A zero does too, since calc() only adds a length to a length. In a transform only a zero needs it, as 0 is an angle and 0px isn't
 export function keepLengthUnit(
   value: StyleDescriptor,
   property: string,
@@ -1671,16 +1748,32 @@ export function keepLengthUnit(
   return typeof value === "number" &&
     (property === "line-height" ||
       property === "@property" ||
-      property.startsWith("--"))
+      property.startsWith("--") ||
+      (property === "transform" && value === 0))
     ? `${value}px`
     : value;
+}
+
+/** `5px,`, which every reader but a function that needs all its arguments takes for 5px */
+function isMarkedLoneItem(list: StyleDescriptor[]) {
+  const [first, second] = list;
+  return (
+    list.length === 2 &&
+    Array.isArray(first) &&
+    first.length === 1 &&
+    Array.isArray(second) &&
+    second.length === 0
+  );
 }
 
 function dropLengthUnit(value: StyleDescriptor): StyleDescriptor {
   if (typeof value === "string" && /^-?[\d.]+px$/.test(value)) {
     return parseFloat(value);
   }
-  return Array.isArray(value) && !isStyleFunction(value)
+  // A whole item of 0px could be an argument that takes an angle, which 0 is and 0px isn't
+  return Array.isArray(value) &&
+    !isStyleFunction(value) &&
+    !(value.length === 1 && value[0] === "0px")
     ? value.map(dropLengthUnit)
     : value;
 }
@@ -3311,9 +3404,11 @@ export function parseUnresolvedColor(
       ];
     }
     case "light-dark": {
-      const extraRule = builder.extendRule({
+      // Only the dark value: a copy of the declarations so far would apply them again over what follows
+      const extraRule: StyleRule = {
+        s: [],
         m: [["=", "prefers-color-scheme", "dark"]],
-      });
+      };
       builder.addUnnamedDescriptor(
         reduceParseUnparsed(color.dark, builder, property, allowAuto),
         false,

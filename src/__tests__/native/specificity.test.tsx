@@ -35,6 +35,20 @@ test("specificity order", () => {
   expect(component.props.style).toStrictEqual({ color: "#00f" });
 });
 
+test("a later flex shorthand replaces an earlier flex-basis", () => {
+  registerCSS(`.grow { flex: 1; } .fixed { flex: none; }`);
+
+  const component = render(
+    <Text testID={testID} className="grow fixed" />,
+  ).getByTestId(testID);
+
+  expect(component.props.style).toStrictEqual({
+    flexBasis: "auto",
+    flexGrow: 0,
+    flexShrink: 0,
+  });
+});
+
 test("specificity modifiers", () => {
   registerCSS(
     `.redOrGreen:hover { color: green; } .redOrGreen { color: red; } .blue { color: blue; }`,

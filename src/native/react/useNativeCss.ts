@@ -13,6 +13,7 @@ import { Image, Pressable, StyleSheet, View } from "react-native";
 import { VariableContext } from "react-native-css/native-internal";
 
 import type { StyledConfiguration } from "../../runtime.types";
+import { KEEPS_PROVIDER } from "../../utilities/keep-provider";
 import {
   hasSpecialStyleEntry,
   testGuards,
@@ -36,20 +37,27 @@ import {
   getStyledProps,
   stylesFamily,
 } from "../styles";
+import { useRemountWarning } from "./remount-warnings";
 import { updateRules } from "./rules";
 
 export type Config = {
   source: string;
   target: string[] | string | false;
   nativeStyleMapping?: Record<string, string> | undefined;
+  /** Always render the variable provider, as adding it later remounts the children */
+  keepsProvider?: boolean;
 };
 
 export const INTERACTION_HOVER = 1;
 export const INTERACTION_ACTIVE = 2;
 export const INTERACTION_FOCUS = 4;
 export const INTERACTION_LAYOUT = 8;
+/** Not an interaction: an inline direction made this element a variable provider. Kept here as every render already reads these */
+export const PROVIDES_DIRECTION = 16;
 
-const defaultConfigs: Config[] = [{ source: "className", target: "style" }];
+const defaultConfigs: Config[] = [
+  { source: "className", target: "style", keepsProvider: false },
+];
 const UNSTYLED_DEPS: readonly unknown[] = [null];
 
 function noopLayoutEffect() {}
@@ -285,6 +293,7 @@ export function useNativeCss(
   const isUnstyled =
     (source === undefined || source === "") &&
     configs.length === 1 &&
+    !config!.keepsProvider &&
     (config!.target === "style" ||
       (Array.isArray(config!.target) &&
         config!.target.length === 1 &&
@@ -301,8 +310,19 @@ export function useNativeCss(
   // while skipping context reads, controller/state/effect allocations, and cleanup.
   if (controller === null && isUnstyled) {
     useLayoutEffect(noopLayoutEffect, UNSTYLED_DEPS);
+    const component = type;
     if (type === View && originalProps?.onPress) {
       type = Pressable;
+    }
+    if (process.env.NODE_ENV !== "production") {
+      useRemountWarning(
+        configs,
+        originalProps,
+        undefined,
+        component,
+        type,
+        originalProps,
+      );
     }
     if (originalProps?.style !== undefined) {
       // Merged as usual, without any state: there are no computed styles
@@ -335,13 +355,11 @@ export function useNativeCss(
   const inheritedVariables = use(VariableContext);
   const inheritedContainers = use(ContainerContext);
 
-  let upgradedFromUnstyled = false;
   if (controller === null) {
     // Component mounted unstyled and later gained a className or a special style
     controller = createController();
     controller.dispatch = holderHook[1];
     holderHook[1](controller);
-    upgradedFromUnstyled = true;
   } else if (controller.dispatch === undefined) {
     controller.dispatch = holderHook[1];
   }
@@ -360,10 +378,7 @@ export function useNativeCss(
   ) {
     state = controller.rendered!;
   } else if (committed === undefined) {
-    // Initial render (or retry of a discarded initial render; in dev, preserve
-    // isRerender if the component previously rendered through the unstyled fast path)
-    const wasUnstyled =
-      process.env.NODE_ENV !== "production" && upgradedFromUnstyled;
+    // Initial render, or retry of a discarded initial render
     state = updateRules(
       {
         ruleEffect: controller,
@@ -379,7 +394,7 @@ export function useNativeCss(
       inheritedVariables,
       inheritedContainers,
       false,
-      wasUnstyled,
+      false,
     );
   } else {
     // Start from the pending state if a rule change already computed it for this committed state
@@ -457,6 +472,7 @@ export function useNativeCss(
   }
   useLayoutEffect(controller.commitEffect, controller.commitDeps);
 
+  const component = type;
   if (type === View && props?.onPress) {
     type = Pressable;
   }
@@ -465,9 +481,13 @@ export function useNativeCss(
     type = animatedComponentFamily(type);
   }
 
-  if (state.variables) {
+  if (process.env.NODE_ENV !== "production") {
+    useRemountWarning(configs, originalProps, state, component, type, props);
+  }
+
+  if (state.variables || config?.keepsProvider) {
     props = {
-      value: state.variables,
+      value: state.variables ?? inheritedVariables,
       children: createElement(type, props),
     };
     type = VariableContext.Provider;
@@ -476,9 +496,12 @@ export function useNativeCss(
   if (state.containers) {
     let containers = inheritedContainers;
     if (state.containers.length > 0) {
-      // Publish a new props snapshot even when this component's own rules did not
-      // change. Descendants can depend on an ancestor attribute through a group.
-      const own = { key: state.ruleEffect, props: originalProps };
+      // Republished every render, even when this component's own rules did not change: a descendant can ask after its props or the containers above it
+      const own = {
+        key: state.ruleEffect,
+        props: originalProps,
+        scope: inheritedContainers,
+      };
       containers = { ...inheritedContainers };
       for (const name of state.containers) {
         containers[name] = own;
@@ -539,7 +562,7 @@ function invalidMapping(key: string, value: unknown): never {
 const configForMapping = weakFamily(function (
   mapping: StyledConfiguration<any>,
 ): Config[] {
-  return Object.entries(mapping).flatMap(([key, value]): Config => {
+  const configs = Object.entries(mapping).flatMap(([key, value]): Config => {
     if (value === true) {
       return {
         source: key,
@@ -582,6 +605,10 @@ const configForMapping = weakFamily(function (
 
     return invalidMapping(key, value);
   });
+
+  const keepsProvider = KEEPS_PROVIDER in mapping;
+  for (const config of configs) config.keepsProvider = keepsProvider;
+  return configs;
 });
 
 // Refused by name, since a primitive would otherwise fail inside the WeakMap with a message naming neither styled() nor the argument

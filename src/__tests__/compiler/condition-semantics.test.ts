@@ -872,7 +872,9 @@ const IN_A_CONTAINER: ConditionRuntime = {
   matches: (condition) =>
     testContainerQuery(
       { m: condition },
-      { [DEFAULT_CONTAINER_NAME]: { key: CONTAINER_KEY, props: {} } },
+      {
+        [DEFAULT_CONTAINER_NAME]: { key: CONTAINER_KEY, props: {}, scope: {} },
+      },
       get,
     ),
 };

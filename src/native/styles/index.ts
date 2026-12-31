@@ -5,6 +5,7 @@ import {
   withoutOverriddenEdges,
 } from "react-native-css/utilities";
 
+import { INLINE_RULE_SYMBOL } from "../../utilities/inline-rule";
 import { getInteractionHandler } from "../react/interaction";
 import {
   INTERACTION_ACTIVE,
@@ -140,9 +141,11 @@ function filterCssVariables(value: any, depth = 0): any | undefined {
     if (kept !== undefined) filtered[key] = kept;
   }
 
-  // A style object with no string keys, such as {}, adds nothing, as before
+  // A style object with no string keys, such as {}, adds nothing, as before. Neither does an inline rule, at any depth
   if (filtered === undefined) {
-    return depth === 0 && !hasKeys ? undefined : value;
+    return !hasKeys && (depth === 0 || INLINE_RULE_SYMBOL in value)
+      ? undefined
+      : value;
   }
 
   for (const key in filtered) {

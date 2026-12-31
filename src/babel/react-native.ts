@@ -15,13 +15,13 @@ function parseReactNativeSource(source: string, filename: string) {
   if (source.startsWith(".")) {
     source = resolveImportSource(filename, source);
 
-    const internalPath = source.split("react-native/Libraries/Components/")[1];
+    const internalPath = source.split("react-native/Libraries/")[1];
     if (!internalPath) {
       return;
     }
 
     // Strip the absolute system filepath
-    source = `react-native/Libraries/Components/${internalPath}`;
+    source = `react-native/Libraries/${internalPath}`;
   }
 
   if (source === "react-native") {
