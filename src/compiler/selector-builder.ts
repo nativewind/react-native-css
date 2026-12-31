@@ -68,7 +68,7 @@ export function getClassNameSelectors(
         // A nested rule reads its parent's selector list again, so the list is never reversed in place
         return (
           parseComponents(
-            selector.toReversed(),
+            hoistSubject(selector).toReversed(),
             options,
             root,
             root,
@@ -78,6 +78,47 @@ export function getClassNameSelectors(
       }
     },
   );
+}
+
+// `:is(.a .x)` matches what `.x:is(.a *)` does, with the same specificity. Tailwind 4.3.4+ writes `group-*` the first way
+function hoistSubject(selector: Selector): Selector {
+  const start = selector.findLastIndex(isCombinator) + 1;
+
+  return selector.flatMap((component, index): Selector => {
+    // Only the last compound describes the element itself
+    if (
+      index < start ||
+      component.type !== "pseudo-class" ||
+      component.kind !== "is" ||
+      component.selectors.length !== 1 ||
+      !component.selectors[0]
+    ) {
+      return [component];
+    }
+
+    const inner = hoistSubject(component.selectors[0]);
+    const end = inner.findLastIndex(isCombinator);
+    const combinator = inner[end];
+    const subject = inner.slice(end + 1);
+
+    if (
+      combinator?.type !== "combinator" ||
+      combinator.value !== "descendant" ||
+      subject.some(({ type }) => type === "universal")
+    ) {
+      return [component];
+    }
+
+    const ancestors: Selector = [
+      ...inner.slice(0, end + 1),
+      { type: "universal" },
+    ];
+    return [...subject, { ...component, selectors: [ancestors] }];
+  });
+}
+
+function isCombinator(component: Selector[number]) {
+  return component.type === "combinator";
 }
 
 function parseComponents(
