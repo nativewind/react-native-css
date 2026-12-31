@@ -14,6 +14,7 @@ import {
   batch,
   createStaticObservable,
   family,
+  needsPresses,
   type Observable,
   type VariableContextValue,
 } from "../native/reactivity";
@@ -136,17 +137,13 @@ function createStyleCollection(): StyleCollectionType {
         ]);
 
         if (options.s) {
-          // Only a Pressable takes focus on a TV or a desktop, and only on a desktop does it report hover
-          const isDesktop = Platform.OS !== "ios" && Platform.OS !== "android";
-          const takesFocus = isDesktop || Platform.isTV;
-
           for (const style of options.s) {
             StyleCollection.styles(style[0]).set(style[1]);
 
             for (const rule of style[1]) {
               if (!rule.cq || rule.m?.some(isForAnotherPlatform)) continue;
               for (const { n, p } of rule.cq) {
-                if (p?.a || (isDesktop && p?.h) || (takesFocus && p?.f)) {
+                if (p && needsPresses(p)) {
                   StyleCollection.pressableContainers(
                     n ?? DEFAULT_CONTAINER_NAME,
                   ).set(true);

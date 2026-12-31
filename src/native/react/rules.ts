@@ -57,7 +57,9 @@ import {
   INTERACTION_FOCUS,
   INTERACTION_HOVER,
   INTERACTION_LAYOUT,
+  PRESSABLE_FOR_CONTENT,
   PROVIDES_DIRECTION,
+  TAKES_PRESSES,
   type ComponentState,
   type Config,
 } from "./useNativeCss";
@@ -239,6 +241,7 @@ export function updateRules(
   let animated = false;
   let pressable = false;
   let checkedInteractions = false;
+  let pressFlags = 0;
 
   for (const config of configs) {
     const source = currentProps?.[config.source];
@@ -324,14 +327,20 @@ export function updateRules(
       if (rule.c) {
         containers ??= [];
         // Once pressable it stays so, and has nothing left to ask
-        if (!activeFamily.has(weakKey) && needsPressable(rule.c, getRead())) {
+        const flags = (state.interactions ?? 0) | pressFlags;
+        if (
+          !(flags & (PRESSABLE_FOR_CONTENT | TAKES_PRESSES)) &&
+          needsPressable(rule.c, getRead())
+        ) {
           activeFamily(weakKey);
+          pressFlags |= PRESSABLE_FOR_CONTENT;
         }
         checkedInteractions = true;
       }
 
       if (rule.p) {
         checkedInteractions = true;
+        if (rule.p.a) pressFlags |= TAKES_PRESSES;
         // will-change-pressable sets nothing. Add its handlers without observing them, so a hover: or active: added later knows the current state
         if (rule.p.a && !rule.d && !rule.v && !rule.c) {
           hoverFamily(weakKey);
@@ -461,7 +470,7 @@ export function updateRules(
     };
   }
 
-  let interactions = (state.interactions ?? 0) | providesDirection;
+  let interactions = (state.interactions ?? 0) | providesDirection | pressFlags;
   if (checkedInteractions) {
     if (!(interactions & INTERACTION_HOVER) && hoverFamily.has(weakKey)) {
       interactions |= INTERACTION_HOVER;

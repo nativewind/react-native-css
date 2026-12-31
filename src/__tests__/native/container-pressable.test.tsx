@@ -1,4 +1,11 @@
-import { Platform, Pressable, Text, TextInput } from "react-native";
+import { useEffect } from "react";
+import {
+  Platform,
+  Pressable,
+  Text,
+  TextInput,
+  type ViewProps,
+} from "react-native";
 
 import {
   act,
@@ -7,10 +14,18 @@ import {
   screen,
   userEvent,
 } from "@testing-library/react-native";
+import { styled } from "react-native-css";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
 
 const RED = { color: "#f00" };
+
+/** Whether an element takes a press that starts on it, rather than leaving it to what's around it */
+function takesPresses(testID: string) {
+  const { onStartShouldSetResponder } = screen.getByTestId(testID)
+    .props as ViewProps;
+  return onStartShouldSetResponder?.({} as never) ?? false;
+}
 
 afterEach(() => {
   jest.restoreAllMocks();
@@ -120,7 +135,7 @@ test("asking one group about :active leaves a differently named group alone", ()
   ).toBeUndefined();
 });
 
-test("a query without a container name asks every container about :active", () => {
+test("a query without a container name can ask any container about :active", () => {
   registerCSS(`
     .group\\/item[data-state="on"] .other { color: blue; }
     :where(*:active) .child { color: red; }
@@ -230,4 +245,172 @@ test.each([
   fireEvent(screen.getByTestId("group"), "pressIn");
 
   expect(screen.getByTestId("child")).toHaveStyle(RED);
+});
+
+describe("a group in an app that asks another group of its name about :active", () => {
+  beforeEach(() => {
+    registerCSS(`
+      .group:active .asks { color: red; }
+      .group:hover .asks-hover { color: red; }
+      .group:focus .asks-focus { color: red; }
+      .group[data-state="on"] .other { color: blue; }
+      .own:active { opacity: 0.5; }
+    `);
+  });
+
+  test("leaves an enclosing Pressable's press alone, and is no control itself", async () => {
+    const onPress = jest.fn();
+    render(
+      <>
+        <View testID="asked" className="group">
+          <View className="asks" />
+        </View>
+        <Pressable onPress={onPress}>
+          <View testID="group" className="group">
+            <Text testID="label">Card</Text>
+          </View>
+        </Pressable>
+      </>,
+    );
+    await userEvent.setup().press(screen.getByTestId("label"));
+
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(takesPresses("asked")).toBe(true);
+    expect(screen.getByTestId("group").props).toMatchObject({
+      accessible: false,
+      focusable: false,
+    });
+  });
+
+  test("takes presses once something inside asks, without re-mounting it", () => {
+    const mounted = jest.fn();
+    function MountCounter() {
+      useEffect(() => {
+        mounted();
+      }, []);
+      return null;
+    }
+    const tree = (className: string) => (
+      <View testID="group" className="group">
+        <MountCounter />
+        <View testID="child" className={className} />
+      </View>
+    );
+
+    render(tree("other"));
+    expect(takesPresses("group")).toBe(false);
+
+    screen.rerender(tree("asks"));
+    fireEvent(screen.getByTestId("group"), "pressIn");
+
+    expect(screen.getByTestId("child")).toHaveStyle(RED);
+    // Android keeps a view disabled until it's told otherwise
+    expect(screen.getByTestId("group").props).toMatchObject({
+      accessible: true,
+      accessibilityState: { disabled: false },
+      focusable: true,
+    });
+    expect(mounted).toHaveBeenCalledTimes(1);
+  });
+
+  test("starts like the last group with its classes, and still ends up right", () => {
+    const rendered = jest.fn();
+    // Renders again whenever the group does, as it has a class
+    const Sibling = styled(
+      (_props: ViewProps) => {
+        rendered();
+        return null;
+      },
+      { className: "style" },
+    );
+    const mount = (className: string) => {
+      rendered.mockClear();
+      render(
+        <View testID="group" className="group like-the-last">
+          <Sibling className="other" />
+          <View className={className} />
+        </View>,
+      );
+      const result = [takesPresses("group"), rendered.mock.calls.length];
+      screen.unmount();
+      return result;
+    };
+
+    expect(["asks", "asks", "other", "other"].map(mount)).toStrictEqual([
+      [true, 2],
+      [true, 1],
+      [false, 2],
+      [false, 1],
+    ]);
+  });
+
+  test.each([
+    ["its own active: class", { className: "group own" }],
+    ["will-change-pressable", { className: "group will-change-pressable" }],
+    ["a press handler", { onLongPress: jest.fn() }],
+    ["an accessibility prop", { accessibilityLabel: "Card" }],
+  ])("takes presses with %s", (_, props) => {
+    render(<View testID="group" className="group" {...props} />);
+
+    expect(takesPresses("group")).toBe(true);
+    expect(screen.getByTestId("group").props.accessible).toBe(true);
+  });
+
+  test("keeps its own disabled state", () => {
+    render(
+      <View
+        testID="group"
+        className="group"
+        accessibilityState={{ disabled: true, selected: true }}
+      />,
+    );
+
+    expect(screen.getByTestId("group")).toHaveProp(
+      "accessibilityState",
+      expect.objectContaining({ disabled: true, selected: true }),
+    );
+  });
+
+  test.each([
+    ["hover", "android", false, false],
+    ["hover", "macos", false, true],
+    ["focus", "android", false, false],
+    ["focus", "android", true, true],
+    ["focus", "windows", false, true],
+  ])(
+    "asked about :%s on %s (TV: %s) takes presses: %s",
+    (state, os, isTV, expected) => {
+      jest.replaceProperty(Platform, "OS", os as "ios");
+      jest.spyOn(Platform, "isTV", "get").mockReturnValue(isTV);
+      render(
+        <View testID="group" className="group">
+          <View className={`asks-${state}`} />
+        </View>,
+      );
+
+      expect(takesPresses("group")).toBe(expected);
+    },
+  );
+});
+
+test("a query without a container name asks only the nearest container", () => {
+  registerCSS(`
+    .group[data-state="on"] .other { color: blue; }
+    :where(*:active) .child { color: red; }
+  `);
+
+  render(
+    <View testID="outer" className="group">
+      <View testID="nearest" className="group">
+        <View className="child" />
+      </View>
+      <View testID="sibling" className="group" />
+    </View>,
+  );
+
+  expect(["outer", "nearest", "sibling"].map(takesPresses)).toStrictEqual([
+    false,
+    true,
+    false,
+  ]);
 });

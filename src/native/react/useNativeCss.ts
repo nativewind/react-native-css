@@ -54,6 +54,13 @@ export const INTERACTION_FOCUS = 4;
 export const INTERACTION_LAYOUT = 8;
 /** Not an interaction: an inline direction made this element a variable provider. Kept here as every render already reads these */
 export const PROVIDES_DIRECTION = 16;
+/** Not an interaction: a class of its own needs this element's presses */
+export const TAKES_PRESSES = 32;
+/**
+ * Not an interaction: this became a Pressable as a container. It has to be one from the start, as becoming one later
+ * re-mounts what's inside, but takes no presses until something inside turns out to need them
+ */
+export const PRESSABLE_FOR_CONTENT = 64;
 
 const defaultConfigs: Config[] = [
   { source: "className", target: "style", keepsProvider: false },
@@ -133,6 +140,12 @@ interface CssController extends ControllerHolder, Effect {
   renderedVersion: number | undefined;
   commitEffect: (() => (() => void) | void) | undefined;
   commitDeps: [ComponentState] | undefined;
+  /** Whether this has rendered a View that is a Pressable for what's inside it */
+  pressableForContent: boolean;
+  /** Whether something on screen has needed its presses */
+  askedForPresses: boolean;
+  /** Whether it was rendered as if something had, before that was known */
+  assumedPresses: boolean;
 }
 
 function CssController(this: CssController) {
@@ -148,6 +161,9 @@ function CssController(this: CssController) {
   this.renderedVersion = undefined;
   this.commitEffect = undefined;
   this.commitDeps = undefined;
+  this.pressableForContent = false;
+  this.askedForPresses = false;
+  this.assumedPresses = false;
 }
 
 CssController.prototype.run = function run(this: CssController) {
@@ -163,6 +179,28 @@ CssController.prototype.run = function run(this: CssController) {
     this.dispatch({ _c: this, pending: next, pendingAt: this.commits });
   }
 };
+
+CssController.prototype.onAskedForPresses = function onAskedForPresses(
+  this: CssController,
+) {
+  if (this.askedForPresses) return;
+  this.askedForPresses = true;
+  const { interactions = 0 } = (this.committed ?? this.rendered)!;
+  if (
+    this.pressableForContent &&
+    !this.assumedPresses &&
+    !(interactions & TAKES_PRESSES)
+  ) {
+    // No style depends on it, so what was last derived is rendered again
+    this.dispatch(copyHolder);
+  }
+};
+
+/**
+ * The classes of containers that something inside needed the presses of. Finding out takes a second render, which the
+ * next one with the same classes, such as the next card in a list, mostly saves by assuming the same
+ */
+const askedClassNames = new Set<unknown>();
 
 interface StyleEffect extends Effect {
   _controller: CssController;
@@ -204,6 +242,17 @@ function createCommitEffect(
 ) {
   return () => {
     const { ruleEffect, styleEffect, stylesObs } = state;
+    // What's inside has committed by now, so whether it needs the presses is known
+    if (controller.pressableForContent) {
+      const className = state.currentProps?.[state.configs[0]!.source];
+      if (controller.askedForPresses) {
+        askedClassNames.add(className);
+      } else if (controller.assumedPresses) {
+        controller.assumedPresses = false;
+        askedClassNames.delete(className);
+        controller.dispatch(copyHolder);
+      }
+    }
     if (controller.committed !== state) {
       controller.committed = state;
       controller.commits++;
@@ -475,6 +524,18 @@ export function useNativeCss(
   const component = type;
   if (type === View && props?.onPress) {
     type = Pressable;
+    if (state.interactions! & PRESSABLE_FOR_CONTENT) {
+      controller.pressableForContent = true;
+      controller.assumedPresses =
+        controller.committed === undefined &&
+        askedClassNames.has(originalProps?.[configs[0]!.source]);
+      const takesPresses =
+        controller.askedForPresses ||
+        controller.assumedPresses ||
+        Boolean(state.interactions! & TAKES_PRESSES) ||
+        isOwnControl(originalProps);
+      props = switchPresses(props, takesPresses);
+    }
   }
 
   if (state.animated) {
@@ -515,6 +576,29 @@ export function useNativeCss(
   }
 
   return createElement(type, props);
+}
+
+/** Props that give a View presses of its own, or have a screen reader read it out, which would call it disabled */
+const OWN_CONTROL =
+  /^(on(Long)?Press|accessib|aria-|role$|focusable$|tabIndex$)/;
+
+function isOwnControl(props: Record<string, any> | undefined | null) {
+  for (const name in props) {
+    const value = props[name];
+    if (value != null && value !== false && OWN_CONTROL.test(name)) return true;
+  }
+  return false;
+}
+
+/** The props of a container that became a Pressable for what's inside it. Switching it on or off re-mounts nothing */
+function switchPresses(props: Record<string, any>, on: boolean) {
+  if (!on) {
+    return { ...props, disabled: true, accessible: false, focusable: false };
+  }
+  // Android keeps a view disabled until it's told otherwise
+  const { accessibilityState } = props;
+  const disabled = accessibilityState?.disabled ?? false;
+  return { ...props, accessibilityState: { ...accessibilityState, disabled } };
 }
 
 function isStringArray(value: unknown): value is string[] {
