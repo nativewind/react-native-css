@@ -8,11 +8,11 @@ import {
 import { INLINE_RULE_SYMBOL } from "../../utilities/inline-rule";
 import { getInteractionHandler } from "../react/interaction";
 import {
+  ANSWERS_ACTIVE,
   INTERACTION_ACTIVE,
   INTERACTION_FOCUS,
   INTERACTION_HOVER,
   INTERACTION_LAYOUT,
-  INTERACTION_TOUCH,
   type ComponentState,
   type Config,
 } from "../react/useNativeCss";
@@ -237,8 +237,7 @@ export const stylesFamily = family(
 );
 
 // A view inside may stop a touch from reaching the containers around it, but not hide the end of one they already follow
-const touchHandlers = [
-  "onTouchStart",
+const touchEndHandlers = [
   "onTouchMoveCapture",
   "onTouchEndCapture",
   "onTouchCancelCapture",
@@ -252,7 +251,8 @@ function handlesPresses(props: Record<string, any> | undefined | null) {
       props.onPressIn ||
       props.onPressOut ||
       props.onPressMove ||
-      props.onLongPress)
+      props.onLongPress ||
+      props.disabled)
   );
 }
 
@@ -260,6 +260,7 @@ function applyInteractions(
   state: ComponentState,
   result: Record<string, any>,
   inline: Record<string, any> | undefined | null,
+  isPressable: boolean | undefined,
 ) {
   const interactions = state.interactions;
   if (!interactions) return;
@@ -279,25 +280,31 @@ function applyInteractions(
     );
   }
 
-  const answersFromTouches =
-    interactions & INTERACTION_TOUCH &&
-    !(interactions & INTERACTION_ACTIVE) &&
-    !handlesPresses(inline);
-
-  if (answersFromTouches) {
-    // Unlike a press, touch events reach every ancestor, and none of them has to claim the touch
-    for (const type of touchHandlers) {
-      result[type] = getInteractionHandler(weakKey, type, inline?.[type]);
+  if (interactions & (INTERACTION_ACTIVE | ANSWERS_ACTIVE)) {
+    if (
+      isPressable ||
+      interactions & INTERACTION_ACTIVE ||
+      handlesPresses(inline)
+    ) {
+      result.onPress = getInteractionHandler(
+        weakKey,
+        "onPress",
+        inline?.onPress,
+      );
+    } else {
+      // Unlike a press, a touch reaches every ancestor, and none of them has to claim it
+      result.onTouchStart = getInteractionHandler(
+        weakKey,
+        "onTouchStart",
+        inline?.onTouchStart,
+      );
     }
-  } else if (interactions & (INTERACTION_ACTIVE | INTERACTION_TOUCH)) {
-    result.onPress = getInteractionHandler(
-      weakKey,
-      "onPress",
-      inline?.onPress,
-    );
-  }
-
-  if (interactions & (INTERACTION_ACTIVE | INTERACTION_TOUCH)) {
+    if (interactions & ANSWERS_ACTIVE && !isPressable) {
+      // Even if it handles presses now, as it may have started to during a touch
+      for (const type of touchEndHandlers) {
+        result[type] = getInteractionHandler(weakKey, type, inline?.[type]);
+      }
+    }
     // A View ignores these, but a component that is pressable anyway may not pass touch handlers on
     result.onPressIn = getInteractionHandler(
       weakKey,
@@ -341,11 +348,12 @@ export function getSingleConfigStyledProps(
   left: Record<string, any> | undefined,
   leftStyleOnly: boolean,
   inline: Record<string, any> | undefined | null,
+  isPressable?: boolean,
 ) {
   if (!inline) {
     const result = left ? { ...left } : {};
     if (state?.interactions) {
-      applyInteractions(state, result, inline);
+      applyInteractions(state, result, inline, isPressable);
     }
     return result;
   }
@@ -423,7 +431,7 @@ export function getSingleConfigStyledProps(
   }
 
   if (state?.interactions) {
-    applyInteractions(state, result, inline);
+    applyInteractions(state, result, inline, isPressable);
   }
 
   return result;
@@ -435,6 +443,8 @@ export function getStyledProps(
   adaptProps?: (
     props: Record<string, any> | undefined,
   ) => Record<string, any> | undefined,
+  /** A Pressable reports its own press, even without press props */
+  isPressable?: boolean,
 ) {
   // Unsubscribed: the component subscribes once the render commits
   const styledProps = state.stylesObs?.get();
@@ -452,6 +462,7 @@ export function getStyledProps(
           styledProps?.normal,
           Boolean(styledProps?.normalStyleOnly),
           inline,
+          isPressable,
         );
       }
       if (
@@ -467,6 +478,7 @@ export function getStyledProps(
           styledProps?.normal,
           Boolean(styledProps?.normalStyleOnly),
           inline,
+          isPressable,
         );
       }
     }
@@ -522,7 +534,7 @@ export function getStyledProps(
 
   if (state.interactions) {
     result ??= {};
-    applyInteractions(state, result, inline);
+    applyInteractions(state, result, inline, isPressable);
   }
 
   // Restore correctly-merged target props that may have been overwritten

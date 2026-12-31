@@ -1,5 +1,9 @@
+import { Activity, type ElementType } from "react";
+
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Pressable } from "react-native-css/components/Pressable";
+import { ScrollView } from "react-native-css/components/ScrollView";
+import { Text } from "react-native-css/components/Text";
 import { TouchableOpacity } from "react-native-css/components/TouchableOpacity";
 import { View } from "react-native-css/components/View";
 import { registerCSS } from "react-native-css/jest";
@@ -288,6 +292,38 @@ test("a group lets go once the finger moves away, as it does to scroll", () => {
   expect(jest.getTimerCount()).toBe(0);
 });
 
+test("a group shows a touch that scrolls right away as long as a quick tap", () => {
+  registerCSS(groupActive);
+  render(
+    <View testID={containerID} className="group/item">
+      {child}
+    </View>,
+  );
+  const container = screen.getByTestId(containerID);
+
+  fireEvent(container, "touchStart", touchAt(100, [1]));
+  act(() => {
+    jest.advanceTimersByTime(16);
+  });
+  fireEvent(container, "touchMoveCapture", touchAt(80, [1]));
+  const setTimeout = jest.spyOn(globalThis, "setTimeout");
+  for (let pageY = 60; pageY > 0; pageY -= 20) {
+    fireEvent(container, "touchMoveCapture", touchAt(pageY, [1]));
+  }
+  // The rest of the scroll costs nothing
+  expect(setTimeout).not.toHaveBeenCalled();
+  setTimeout.mockRestore();
+
+  act(() => {
+    jest.advanceTimersByTime(113);
+  });
+  expect(screen.getByTestId(childID)).toHaveStyle(RED);
+  act(() => {
+    jest.advanceTimersByTime(1);
+  });
+  expect(screen.getByTestId(childID)).not.toHaveStyle(RED);
+});
+
 test("a group doesn't follow a touch that went down elsewhere at the same moment", () => {
   registerCSS(groupActive);
   render(
@@ -329,6 +365,58 @@ test("a group lets go when the view under the finger is removed, as nothing repo
   expect(jest.getTimerCount()).toBe(0);
 });
 
+test("a group ignores a touch on a view that is gone before the group hears about it", () => {
+  registerCSS(groupActive);
+  render(
+    <View testID={containerID} className="group/item">
+      {child}
+    </View>,
+  );
+
+  fireEvent(screen.getByTestId(containerID), "touchStart", {
+    ...touchEvent([1], [1]),
+    target: { isConnected: false },
+  });
+
+  expect(screen.getByTestId(childID)).not.toHaveStyle(RED);
+});
+
+test("a group that is hidden or unmounted during a touch lets go", () => {
+  registerCSS(groupActive);
+  render(<Held />);
+  const touchAndWait = (leave: () => void) => {
+    // Hiding a view leaves it connected
+    fireEvent(screen.getByTestId(containerID), "touchStart", {
+      ...touchEvent([1], [1]),
+      target: { isConnected: true },
+    });
+    expect(screen.getByTestId(childID)).toHaveStyle(RED);
+    leave();
+    waitForTap();
+    expect(jest.getTimerCount()).toBe(0);
+  };
+
+  touchAndWait(() => {
+    screen.rerender(<Held mode="hidden" />);
+  });
+  screen.rerender(<Held />);
+  expect(screen.getByTestId(childID)).not.toHaveStyle(RED);
+
+  touchAndWait(() => {
+    screen.unmount();
+  });
+});
+
+function Held({ mode = "visible" }: { mode?: "visible" | "hidden" }) {
+  return (
+    <Activity mode={mode}>
+      <View testID={containerID} className="group/item">
+        {child}
+      </View>
+    </Activity>
+  );
+}
+
 test("a touch in a Modal is only for the groups inside that Modal", () => {
   registerCSS(groupActive);
   render(
@@ -348,6 +436,44 @@ test("a touch in a Modal is only for the groups inside that Modal", () => {
 
   fireEvent(container, "touchStart", { ...event, currentTarget: inner });
   expect(screen.getByTestId(childID)).toHaveStyle(RED);
+});
+
+test("the end of a touch in a Modal doesn't end the one on the group behind it", () => {
+  registerCSS(groupActive);
+  render(
+    <View testID={containerID} className="group/item">
+      {child}
+    </View>,
+  );
+  const container = screen.getByTestId(containerID);
+  const target = { parentNode: { nodeName: "RN:ModalHostView" } };
+
+  // Both windows number their touches from 0
+  fireEvent(container, "touchStart", touchEvent([0], [0]));
+  fireEvent(container, "touchStart", { ...touchEvent([0], [0]), target });
+  fireEvent(container, "touchEndCapture", { ...touchEvent([], [0]), target });
+  waitForTap();
+  expect(screen.getByTestId(childID)).toHaveStyle(RED);
+});
+
+test("a group ignores a touch event without touches, as a test may send", () => {
+  registerCSS(groupActive);
+  const onTouchStart = jest.fn();
+  render(
+    <View
+      testID={containerID}
+      className="group/item"
+      onTouchStart={onTouchStart}
+    >
+      {child}
+    </View>,
+  );
+
+  fireEvent(screen.getByTestId(childID), "touchStart");
+  fireEvent(screen.getByTestId(childID), "touchStart", { nativeEvent: {} });
+
+  expect(onTouchStart).toHaveBeenCalledTimes(2);
+  expect(screen.getByTestId(childID)).not.toHaveStyle(RED);
 });
 
 test("a quick tap shows for as long as it does on a Pressable", () => {
@@ -419,6 +545,98 @@ test.each([
     expect(screen.getByTestId(childID)).not.toHaveStyle(RED);
   },
 );
+
+test("a Pressable answers :active from its own press only, even without press handlers", () => {
+  registerCSS(groupActive);
+  render(
+    <Pressable testID={containerID} className="group/item">
+      {child}
+    </Pressable>,
+  );
+  const { props } = screen.getByTestId(containerID);
+
+  expect(props.onStartShouldSetResponder).toBeInstanceOf(Function);
+  expect(props.onTouchStart).toBeUndefined();
+});
+
+test.each<[string, ElementType]>([
+  ["View", View],
+  ["Text", Text],
+  ["Pressable", Pressable],
+])("a disabled %s isn't :active", (_, Type) => {
+  registerCSS(groupActive);
+  render(
+    <Type testID={containerID} className="group/item" disabled>
+      {child}
+    </Type>,
+  );
+
+  fireEvent(
+    screen.getByTestId(containerID),
+    "touchStart",
+    touchEvent([1], [1]),
+  );
+
+  expect(screen.getByTestId(childID)).not.toHaveStyle(RED);
+});
+
+test.each<[string, ElementType, object]>([
+  ["Pressable", Pressable, { onPress: () => undefined }],
+  ["Text", Text, { onPress: () => undefined }],
+  ["ScrollView", ScrollView, { onPress: () => undefined }],
+  ["ScrollView", ScrollView, { className: "group/item own" }],
+])(
+  "a %s that starts to handle presses during a touch lets go",
+  (_, Type, change) => {
+    registerCSS(`${groupActive} .own:active { opacity: 0.5; }`);
+    const group = (props = {}) => (
+      <Type testID={containerID} className="group/item" {...props}>
+        {child}
+      </Type>
+    );
+    const target = { isConnected: true };
+    render(group());
+    // Fires only what the element listens to, as a touch does
+    const send = (
+      name: "onTouchStart" | "onTouchEndCapture",
+      event: object,
+    ) => {
+      act(() => {
+        const { props } = screen.getByTestId(containerID);
+        (props[name] as ((event: object) => void) | undefined)?.(event);
+      });
+    };
+
+    send("onTouchStart", { ...touchEvent([1], [1]), target });
+    screen.rerender(group(change));
+    send("onTouchEndCapture", { ...touchEvent([], [1]), target });
+    waitForTap();
+
+    expect(screen.getByTestId(childID)).not.toHaveStyle(RED);
+    expect(jest.getTimerCount()).toBe(0);
+  },
+);
+
+test("a press ends a touch that went missing, as when a View becomes a Pressable during it on React Native 0.81", () => {
+  registerCSS(groupActive);
+  const group = (props = {}) => (
+    <View testID={containerID} className="group/item" {...props}>
+      {child}
+    </View>
+  );
+  render(group());
+
+  fireEvent(
+    screen.getByTestId(containerID),
+    "touchStart",
+    touchEvent([1], [1]),
+  );
+  screen.rerender(group({ onPress: () => undefined }));
+  fireEvent(screen.getByTestId(containerID), "pressIn");
+  fireEvent(screen.getByTestId(containerID), "pressOut");
+
+  expect(screen.getByTestId(childID)).not.toHaveStyle(RED);
+});
 
 test.each(["onPress", "onPressIn", "onPressOut", "onPressMove", "onLongPress"])(
   "a group with %s is a Pressable, and :active only when it's pressed itself",

@@ -56,11 +56,11 @@ import {
   MAX_PLAN_CACHE,
 } from "./static-plan";
 import {
+  ANSWERS_ACTIVE,
   INTERACTION_ACTIVE,
   INTERACTION_FOCUS,
   INTERACTION_HOVER,
   INTERACTION_LAYOUT,
-  INTERACTION_TOUCH,
   PROVIDES_DIRECTION,
   type ComponentState,
   type Config,
@@ -229,6 +229,9 @@ export function updateRules(
   let providesDirection = state.interactions
     ? state.interactions & PROVIDES_DIRECTION
     : 0;
+  let answersActive = state.interactions
+    ? state.interactions & ANSWERS_ACTIVE
+    : 0;
   let variables: VariableContextValue | undefined = providesDirection
     ? inheritedVariables
     : undefined;
@@ -327,12 +330,11 @@ export function updateRules(
 
       if (rule.c) {
         containers ??= [];
-        const family = answersFromTouches()
-          ? containerActiveFamily
-          : activeFamily;
         // Once it answers it keeps doing so, and has nothing left to ask
-        if (!family.has(weakKey) && isAsked(rule.c, getRead())) {
-          family(weakKey);
+        if (!answersActive && isAsked(rule.c, getRead())) {
+          answersActive = ANSWERS_ACTIVE;
+          containerActiveFamily(weakKey);
+          if (!answersFromTouches()) activeFamily(weakKey);
         }
         checkedInteractions = true;
       }
@@ -468,19 +470,14 @@ export function updateRules(
     };
   }
 
-  let interactions = (state.interactions ?? 0) | providesDirection;
+  let interactions =
+    (state.interactions ?? 0) | providesDirection | answersActive;
   if (checkedInteractions) {
     if (!(interactions & INTERACTION_HOVER) && hoverFamily.has(weakKey)) {
       interactions |= INTERACTION_HOVER;
     }
     if (!(interactions & INTERACTION_ACTIVE) && activeFamily.has(weakKey)) {
       interactions |= INTERACTION_ACTIVE;
-    }
-    if (
-      !(interactions & INTERACTION_TOUCH) &&
-      containerActiveFamily.has(weakKey)
-    ) {
-      interactions |= INTERACTION_TOUCH;
     }
     if (!(interactions & INTERACTION_FOCUS) && focusFamily.has(weakKey)) {
       interactions |= INTERACTION_FOCUS;

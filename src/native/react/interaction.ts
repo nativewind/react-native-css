@@ -12,6 +12,7 @@ import {
   focusFamily,
   hoverFamily,
   weakFamily,
+  type Effect,
 } from "../reactivity";
 
 const mainCache = new WeakMap<
@@ -38,9 +39,9 @@ interface FollowedTouch {
 
 /** What a view tells about its place in the tree. React Native has none of it before 0.82 */
 interface ViewNode {
-  isConnected?: boolean;
-  nodeName?: string;
-  parentNode?: ViewNode | null;
+  readonly isConnected?: boolean;
+  readonly nodeName?: string;
+  readonly parentNode?: ViewNode | null;
 }
 
 /** How far a finger may move before React Native no longer takes it for a long press */
@@ -57,14 +58,26 @@ const activities = weakFamily((): Activity => {
  * started to scroll on iOS, where the touch carries on
  */
 function followTouches(
-  { touches: followed }: Activity,
+  weakKey: WeakKey,
   isStart: boolean,
-  { nativeEvent, target }: GestureResponderEvent,
+  event: GestureResponderEvent | undefined,
 ) {
+  const activity = activities(weakKey);
+  const followed = activity.touches;
+  if (!isStart && followed.size === 0) return;
+
+  const { touches, changedTouches, targetTouches } = (event?.nativeEvent ??
+    {}) as Partial<NativeTouchEvent> & { targetTouches?: NativeTouchEvent[] };
+  // A test may send an event without them
+  if (!touches || !changedTouches) return;
+
+  const view = event!.target as ViewNode | null | undefined;
+  if (isStart && isInModal(view, event!.currentTarget)) return;
+
   for (const [identifier, start] of followed) {
-    const touch = nativeEvent.touches.find(
-      (it) => it.identifier === identifier,
-    );
+    // Every event of a touch comes from the view it went down on. A Modal numbers its touches separately, so don't mix them up
+    if (!isStart && start.view !== view) continue;
+    const touch = touches.find((it) => it.identifier === identifier);
     if (
       !touch ||
       Math.hypot(touch.pageX - start.pageX, touch.pageY - start.pageY) >
@@ -73,19 +86,22 @@ function followTouches(
       followed.delete(identifier);
     }
   }
-  if (!isStart) return;
 
-  const { changedTouches, targetTouches } =
-    nativeEvent as typeof nativeEvent & { targetTouches?: NativeTouchEvent[] };
-  for (const { identifier, pageX, pageY } of changedTouches) {
-    // iOS also lists the touches that went down elsewhere at the same moment
-    if (
-      !targetTouches ||
-      targetTouches.some((it) => it.identifier === identifier)
-    ) {
-      followed.set(identifier, { pageX, pageY, view: target });
+  // A view that is already gone won't report the end of its touch
+  if (isStart && view?.isConnected !== false) {
+    for (const { identifier, pageX, pageY } of changedTouches) {
+      // iOS also lists the touches that went down elsewhere at the same moment
+      if (
+        !targetTouches ||
+        targetTouches.some((it) => it.identifier === identifier)
+      ) {
+        followed.set(identifier, { pageX, pageY, view });
+        activity.since = Date.now();
+      }
     }
+    if (view?.isConnected && followed.size > 0) watchTouches(weakKey);
   }
+  updateActivity(weakKey, MIN_DURATION);
 }
 
 /** A Modal is in front of the container it's written in, so a touch inside it isn't inside the container */
@@ -103,8 +119,12 @@ function isInModal(view: ViewNode | null | undefined, container: unknown) {
 function watchTouches(weakKey: WeakKey) {
   const activity = activities(weakKey);
   activity.watching ??= setInterval(() => {
+    // An element that observes nothing is unmounted, or hidden by an <Activity>
+    const isGone = (weakKey as Effect)._reads === undefined;
     for (const [identifier, { view }] of activity.touches) {
-      if (view?.isConnected === false) activity.touches.delete(identifier);
+      if (isGone || view?.isConnected === false) {
+        activity.touches.delete(identifier);
+      }
     }
     if (activity.touches.size === 0) updateActivity(weakKey, 0);
   }, MIN_DURATION);
@@ -128,7 +148,10 @@ function updateActivity(weakKey: WeakKey, minimum: number) {
   }
   const remaining = activity.since + minimum - Date.now();
   if (remaining > 0 && isActive.get()) {
-    activity.ending = setTimeout(() => isActive.set(false), remaining);
+    activity.ending = setTimeout(() => {
+      activity.ending = undefined;
+      isActive.set(false);
+    }, remaining);
   } else {
     isActive.set(false);
   }
@@ -205,28 +228,23 @@ export function getInteractionHandler(
         case "onPressIn":
         case "onPressOut": {
           const pressed = type === "onPressIn";
-          // Creating it would make a container that answers from touches a Pressable
+          // Creating these would make the element answer for a state no rule asks it about
           if (activeFamily.has(weakKey)) activeFamily(weakKey).set(pressed);
-          activities(weakKey).pressed = pressed;
-          updateActivity(weakKey, 0);
+          if (containerActiveFamily.has(weakKey)) {
+            const activity = activities(weakKey);
+            activity.pressed = pressed;
+            // A press outlasts the touch it came from, whose end may have been missed
+            if (!pressed) activity.touches.clear();
+            updateActivity(weakKey, 0);
+          }
           break;
         }
         case "onTouchStart":
         case "onTouchMoveCapture":
         case "onTouchEndCapture":
-        case "onTouchCancelCapture": {
-          const isStart =
-            type === "onTouchStart" &&
-            !isInModal(event.target, event.currentTarget);
-          const activity = activities(weakKey);
-          followTouches(activity, isStart, event);
-          if (isStart) {
-            activity.since = Date.now();
-            if (event.target?.isConnected) watchTouches(weakKey);
-          }
-          updateActivity(weakKey, MIN_DURATION);
+        case "onTouchCancelCapture":
+          followTouches(weakKey, type === "onTouchStart", event);
           break;
-        }
         case "onFocus":
           focusFamily(weakKey).set(true);
           break;

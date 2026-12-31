@@ -109,7 +109,12 @@ test("a query without a container name asks every container about :active", () =
     </View>,
   );
 
-  fireEvent(screen.getByTestId("group"), "pressIn");
+  fireEvent(screen.getByTestId("group"), "touchStart", {
+    nativeEvent: {
+      touches: [{ identifier: 1 }],
+      changedTouches: [{ identifier: 1 }],
+    },
+  });
 
   expect(screen.getByTestId("child")).toHaveStyle(RED);
 });
@@ -208,7 +213,12 @@ test.each([
   act(() => {
     registerCSS(css);
   });
-  fireEvent(screen.getByTestId("group"), "pressIn");
+  fireEvent(screen.getByTestId("group"), "touchStart", {
+    nativeEvent: {
+      touches: [{ identifier: 1 }],
+      changedTouches: [{ identifier: 1 }],
+    },
+  });
 
   expect(screen.getByTestId("child")).toHaveStyle(RED);
   expect(onMount).toHaveBeenCalledTimes(1);
