@@ -11,8 +11,8 @@ import {
 } from "react-native-css";
 
 import { keepProvider } from "../utilities/keep-provider";
+import { hasClassNamePolyfill, useListParts } from "../utilities/list-parts";
 import { copyComponentProperties } from "./copyComponentProperties";
-import { hasClassNamePolyfill, useListParts } from "./list-parts";
 
 const mapping: StyledConfiguration<typeof RNVirtualizedList> = keepProvider({
   className: "style",

@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
 
-import { INLINE_RULE_SYMBOL } from "../utilities/inline-rule";
+import { INLINE_RULE_SYMBOL } from "./inline-rule";
 
 /** Whether React Native's own lists render our View, which is only known on native, once a stylesheet has loaded */
 export function hasClassNamePolyfill(): boolean {
@@ -43,24 +43,29 @@ interface PartProps {
 /** Moves a list's header and footer classes into their styles, unless `enabled` is false */
 export function useListParts<P extends object>(allProps: P, enabled = true): P {
   const props: PartProps = allProps;
+  const headerClass = props.ListHeaderComponentClassName;
+  const footerClass = props.ListFooterComponentClassName;
   const hasHeader = enabled && Boolean(props.ListHeaderComponent);
   const hasFooter = enabled && Boolean(props.ListFooterComponent);
-  const ListHeaderComponentStyle = usePartStyle(
+  const headerStyle = usePartStyle(
     props.ListHeaderComponentStyle,
-    props.ListHeaderComponentClassName,
+    headerClass,
     hasHeader,
   );
-  const ListFooterComponentStyle = usePartStyle(
+  const footerStyle = usePartStyle(
     props.ListFooterComponentStyle,
-    props.ListFooterComponentClassName,
+    footerClass,
     hasFooter,
   );
-  if (!hasHeader && !hasFooter) return allProps;
-  return {
-    ...allProps,
-    ListHeaderComponentStyle,
-    ListHeaderComponentClassName: undefined,
-    ListFooterComponentStyle,
-    ListFooterComponentClassName: undefined,
-  };
+  if (!enabled || !(hasHeader || hasFooter || headerClass || footerClass)) {
+    return allProps;
+  }
+
+  const result: PartProps = { ...props };
+  if (hasHeader) result.ListHeaderComponentStyle = headerStyle;
+  if (hasFooter) result.ListFooterComponentStyle = footerStyle;
+  // Without a header or footer too, or React Native passes them on to its native view
+  delete result.ListHeaderComponentClassName;
+  delete result.ListFooterComponentClassName;
+  return result as P;
 }

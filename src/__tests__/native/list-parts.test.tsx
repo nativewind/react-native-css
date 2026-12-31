@@ -5,12 +5,14 @@ import {
   type StyleProp,
 } from "react-native";
 
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import { FlatList } from "react-native-css/components/FlatList";
+import { ScrollView } from "react-native-css/components/ScrollView";
+import { SectionList } from "react-native-css/components/SectionList";
 import { View } from "react-native-css/components/View";
 import { VirtualizedList } from "react-native-css/components/VirtualizedList";
 import { registerCSS } from "react-native-css/jest";
-import { StyleCollection } from "react-native-css/native";
+import { StyleCollection, vars } from "react-native-css/native";
 
 const mounted = jest.fn();
 
@@ -21,12 +23,17 @@ function Child({ testID }: { testID: string }) {
   return <View testID={testID} className="child" />;
 }
 
-/** The style of the View React Native puts around a part */
-function partStyle(testID: string) {
+/** The View React Native puts around a part */
+function part(testID: string) {
   let node = screen.getByTestId(testID).parent;
   while (node && (node.type as unknown) !== "View") node = node.parent;
+  if (!node) throw new Error("The part isn't in a View");
+  return node;
+}
+
+function partStyle(testID: string) {
   return StyleSheet.flatten(
-    (node?.props as { style?: StyleProp<object> }).style,
+    (part(testID).props as { style?: StyleProp<object> }).style,
   );
 }
 
@@ -46,7 +53,7 @@ const lists = {
   ),
 };
 
-/** With globalClassNamePolyfill, React Native's list renders our View, and the stylesheet says so */
+/** With globalClassNamePolyfill, React Native's list renders our View and ScrollView, and the stylesheet says so */
 function enablePolyfill() {
   StyleCollection.classNamePolyfill = true;
 
@@ -54,7 +61,10 @@ function enablePolyfill() {
   const list = RNVirtualizedList.prototype as unknown as {
     render: () => unknown;
   };
-  const { View: RNView } = RN;
+  const { View: RNView, ScrollView: RNScrollView } = RN;
+  // Inherited in Jest's mock, so our wrapper doesn't copy it
+  const { Context } = RNScrollView as unknown as { Context: unknown };
+  const CssScrollView = Object.assign(ScrollView, { Context });
   const { render: renderList } = list;
   let inList = false;
   jest.spyOn(list, "render").mockImplementation(function (this: unknown) {
@@ -68,6 +78,9 @@ function enablePolyfill() {
   jest
     .spyOn(RN, "View", "get")
     .mockImplementation(() => (inList ? View : RNView));
+  jest
+    .spyOn(RN, "ScrollView", "get")
+    .mockImplementation(() => (inList ? CssScrollView : RNScrollView));
 }
 
 beforeEach(() => {
@@ -82,6 +95,10 @@ beforeEach(() => {
     }
     .read { height: var(--size); padding: 2px }
     .move { translate: 8px }
+    .press:active { opacity: 0.5 }
+    .group .child { margin: 3px }
+    .query { container-type: inline-size }
+    @container (min-width: 100px) { .child { top: 1px } }
   `);
 });
 
@@ -117,17 +134,44 @@ describe.each(Object.keys(lists) as (keyof typeof lists)[])("%s", (name) => {
     },
   );
 
-  test("a header class still applies without the polyfill", () => {
+  test.each(["Header", "Footer"])(
+    "a %s class still applies without the polyfill",
+    (part) => {
+      render(
+        lists[name]({
+          className: "list",
+          [`List${part}Component`]: <Child testID="content" />,
+          [`List${part}ComponentClassName`]: "part",
+        }),
+      );
+
+      expect(partStyle("content")).toMatchObject({ color: "#f00", padding: 2 });
+      expect(screen.getByTestId("content")).toHaveStyle({ width: 5 });
+    },
+  );
+
+  test("a header's group, container and vars() stay in the header", () => {
+    enablePolyfill();
     render(
       lists[name]({
-        className: "list",
         ListHeaderComponent: <Child testID="content" />,
-        ListHeaderComponentClassName: "part",
+        ListHeaderComponentClassName: "group query",
+        ListHeaderComponentStyle: vars({ "--size": "7px" }),
       }),
     );
+    fireEvent(part("content"), "layout", {
+      nativeEvent: { layout: { width: 200, height: 20 } },
+    });
 
-    expect(partStyle("content")).toMatchObject({ color: "#f00", padding: 2 });
-    expect(screen.getByTestId("content")).toHaveStyle({ width: 5 });
+    expect(screen.getByTestId("content")).toHaveStyle({
+      margin: 3,
+      top: 1,
+      width: 7,
+    });
+    const row = screen.getByTestId("row");
+    expect(row).not.toHaveStyle({ margin: 3 });
+    expect(row).not.toHaveStyle({ top: 1 });
+    expect(row).not.toHaveStyle({ width: 7 });
   });
 });
 
@@ -157,6 +201,56 @@ test("a transform class leaves an inverted list's header upright", () => {
 
   expect(partStyle("content")).toStrictEqual({ transform: [{ scaleY: -1 }] });
 });
+
+test("active: works on a header class", () => {
+  enablePolyfill();
+  render(
+    lists.FlatList({
+      ListHeaderComponent: <Child testID="content" />,
+      ListHeaderComponentClassName: "press",
+    }),
+  );
+  // The header itself has to take the press, not the list around it
+  expect(part("content").props).toHaveProperty("onStartShouldSetResponder");
+  fireEvent(part("content"), "pressIn");
+
+  expect(partStyle("content")).toStrictEqual({ opacity: 0.5 });
+});
+
+test.each([
+  ["FlatList", lists.FlatList],
+  ["VirtualizedList", lists.VirtualizedList],
+  [
+    "SectionList",
+    (props: object) => (
+      <SectionList
+        sections={[{ data: [1] }]}
+        keyExtractor={String}
+        renderItem={() => <Child testID="row" />}
+        {...props}
+      />
+    ),
+  ],
+])(
+  "%s keeps the classes of an absent header and footer to itself",
+  (_, list) => {
+    enablePolyfill();
+    render(
+      list({
+        testID: "list",
+        ListHeaderComponent: null,
+        ListHeaderComponentClassName: "part",
+        ListFooterComponentClassName: "part",
+      }),
+    );
+
+    expect(
+      Object.keys(screen.getByTestId("list").props).filter((prop) =>
+        prop.endsWith("ClassName"),
+      ),
+    ).toStrictEqual([]);
+  },
+);
 
 test("adding a header class re-mounts nothing", () => {
   enablePolyfill();

@@ -11,8 +11,8 @@ import {
   type StyledProps,
 } from "react-native-css";
 
+import { useListParts } from "../utilities/list-parts";
 import { copyComponentProperties } from "./copyComponentProperties";
-import { useListParts } from "./list-parts";
 
 const mapping: StyledConfiguration<typeof RNSectionList> = {
   className: "style",
