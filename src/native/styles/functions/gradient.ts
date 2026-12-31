@@ -53,6 +53,13 @@ export function stripGradientInterpolation(args: string): string {
   return args;
 }
 
+// Lengths resolve to bare numbers, but React Native only reads a stop position
+// that ends in "px" or "%" and discards the whole gradient otherwise.
+const joinTokens = (tokens: unknown[]) =>
+  tokens
+    .map((token) => (typeof token === "number" ? `${token}px` : token))
+    .join(" ");
+
 export const gradient: StyleFunctionResolver = (resolveValue, value) => {
   const args = resolveValue(value[2]);
 
@@ -68,11 +75,11 @@ export const gradient: StyleFunctionResolver = (resolveValue, value) => {
         const item = args[i];
         if (item !== undefined) {
           if (i > 0) joinedArgs += ", ";
-          joinedArgs += item.join(" ");
+          joinedArgs += joinTokens(item);
         }
       }
     } else {
-      joinedArgs = args.join(" ");
+      joinedArgs = joinTokens(args);
     }
   } else if (
     typeof args === "string" ||
