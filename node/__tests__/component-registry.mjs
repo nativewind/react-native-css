@@ -38,6 +38,15 @@ const wrappers = [
   "View",
   "VirtualizedList",
 ];
+// Exported by react-native-tvos and not by react-native
+const tvExports = [
+  "TVEventControl",
+  "TVEventHandler",
+  "TVFocusGuideView",
+  "TVMenuControl",
+  "TVTextScrollView",
+  "useTVEventHandler",
+];
 
 /** @param {string} format */
 function registry(format) {
@@ -126,6 +135,21 @@ for (const format of ["commonjs", "module"]) {
         result.requests,
         wrappers.map((name) => "./" + name),
       );
+    },
+  );
+  void test(
+    format + " component registry forwards the react-native-tvos exports",
+    () => {
+      const result = registry(format);
+      for (const name of tvExports) {
+        assert.equal(result.exports[name], undefined);
+        result.core[name] = { name, module: "react-native" };
+        assert.equal(
+          result.exports[name],
+          result.core[name],
+          "Incorrect core forwarding: " + name,
+        );
+      }
     },
   );
 }
