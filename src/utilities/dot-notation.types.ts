@@ -52,9 +52,12 @@ type ExtractStyleObject<T> = RemoveRegisteredStyle<
   RemoveFalsy<UnwrapRecursiveArray<T extends StyleProp<infer U> ? U : T>>
 >;
 
+// A host element's DOM-like interface. It links to its parent and children, so its paths never end
+type HostNode = { readonly nodeType: number; readonly parentNode: unknown };
+
 // Check if something is a non-array plain object
 type IsPlainObject<T> = T extends object
-  ? T extends Function | Component | ReactElement
+  ? T extends Function | Component | ReactElement | HostNode
     ? false
     : T extends readonly any[]
       ? false
@@ -96,8 +99,7 @@ type ResolvePath<T, Parts extends readonly any[]> = Parts extends [
 type UnexpandedKey =
   | "style"
   | `${string}Style`
-  | `${string}Ref`
-  // Reanimated's CSS animation and transition styles
+  // Reanimated's animated props, which are typed like its styles
   | "animatedProps";
 
 export type DotNotation<

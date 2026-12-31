@@ -5,6 +5,7 @@ import {
   StatusBar,
   TextInput,
   View,
+  type HostInstance,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
@@ -74,7 +75,8 @@ rootStyled(Animated.createAnimatedComponent(View), { className: "style" });
 
 function Paths(_props: {
   contentContainerStyle?: StyleProp<ViewStyle>;
-  listRef?: Ref<View>;
+  inputProps?: { ref?: Ref<HostInstance> };
+  listRef?: Ref<HostInstance>;
   trackColor?: { true?: string };
 }) {
   return null;
@@ -86,8 +88,8 @@ rootStyled(Paths, {
     nativeStyleMapping: { fill: "trackColor.true" },
   },
 });
-// Paths below styles and refs are not expanded, so they are not checked
-rootStyled(Paths, { a: "contentContainerStyle.typo", b: "listRef.typo" });
+// Paths below styles are not expanded, so they are not checked
+rootStyled(Paths, { a: "contentContainerStyle.typo" });
 // @ts-expect-error A path below any other prop must exist.
 rootStyled(Paths, { a: "trackColor.typo" });
 
