@@ -63,6 +63,11 @@ export function useRemountWarning(
 function warnOnRemount(previous: Rendered, next: Rendered) {
   // After the last class goes, name the props that had them
   const source = next.classNames || previous.classNames || "an inline style";
+  const pressableChanged =
+    Boolean(next.state?.pressable) !== Boolean(previous.state?.pressable);
+  const remounted =
+    next.type !== previous.type ||
+    next.textIsPressable !== previous.textIsPressable;
 
   if (next.provider !== previous.provider) {
     if ((next.state?.interactions ?? 0) & PROVIDES_DIRECTION) {
@@ -75,20 +80,23 @@ function warnOnRemount(previous: Rendered, next: Rendered) {
       );
     }
   } else if (next.containers !== previous.containers) {
-    warnStateChange(source, "a container", "will-change-container");
+    // A group asked about :active becomes a Pressable as well, which will-change-container doesn't prepare for
+    if (pressableChanged && remounted) {
+      warnStateChange(
+        source,
+        "a container that can be pressed",
+        "will-change-container will-change-pressable",
+      );
+    } else {
+      warnStateChange(source, "a container", "will-change-container");
+    }
   } else {
-    const remounted =
-      next.type !== previous.type ||
-      next.textIsPressable !== previous.textIsPressable;
-
     if (
       remounted &&
       Boolean(next.state?.animated) !== Boolean(previous.state?.animated)
     ) {
       warnStateChange(source, "an animation", "will-change-animation");
-    } else if (
-      Boolean(next.state?.pressable) !== Boolean(previous.state?.pressable)
-    ) {
+    } else if (pressableChanged) {
       if (remounted || (next.onPress && remountedBy.has(next.onPress))) {
         warnStateChange(source, "a pressable state", "will-change-pressable");
       }

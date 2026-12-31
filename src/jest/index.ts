@@ -21,6 +21,7 @@ export const testID = "react-native-css";
 
 beforeEach(() => {
   StyleCollection.styles.clear();
+  StyleCollection.pressableContainers.clear();
   resetVariableRegistries();
   dimensions.set(Dimensions.get("window"));
   Appearance.setColorScheme(
