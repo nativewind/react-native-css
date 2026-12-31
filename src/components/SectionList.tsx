@@ -1,15 +1,8 @@
-import {
-  createElement,
-  useMemo,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { createElement, type ReactElement, type ReactNode } from "react";
 import {
   Platform,
   SectionList as RNSectionList,
   type SectionListProps,
-  type StyleProp,
-  type ViewStyle,
 } from "react-native";
 
 import {
@@ -18,7 +11,7 @@ import {
   type StyledProps,
 } from "react-native-css";
 
-import { INLINE_RULE_SYMBOL } from "../utilities/inline-rule";
+import { useListParts } from "../utilities/list-parts";
 import { copyComponentProperties } from "./copyComponentProperties";
 
 const mapping: StyledConfiguration<typeof RNSectionList> = {
@@ -28,27 +21,6 @@ const mapping: StyledConfiguration<typeof RNSectionList> = {
   contentContainerClassName: "contentContainerStyle",
 };
 
-/**
- * Passes the class of a header or footer on in its style. React Native gives
- * that style to a View inside the list, which is ours with
- * `globalClassNamePolyfill` and resolves the class there. Resolving it on the
- * list would pass the variables it sets to the rows, and miss the list's own
- */
-function usePartStyle(
-  style: StyleProp<ViewStyle>,
-  className: string | undefined,
-  hasPart: boolean,
-): StyleProp<ViewStyle> {
-  return useMemo(() => {
-    if (!hasPart) return style;
-    // Keeps the variable provider there from the start, even without a class, as adding it later would remount the part
-    const rule = {
-      [INLINE_RULE_SYMBOL]: `will-change-variable ${className ?? ""}`.trim(),
-    };
-    return [rule, style] as StyleProp<ViewStyle>;
-  }, [style, className, hasPart]);
-}
-
 // `className` and `contentContainerClassName` are left to the ScrollView
 // inside the list. Resolving them here would let a transform undo `inverted`,
 // and a new variable reset the list
@@ -56,24 +28,7 @@ function useNativeSectionList(
   type: typeof RNSectionList,
   allProps: StyledProps<SectionListProps<any, any>, typeof mapping>, // eslint-disable-line @typescript-eslint/no-explicit-any
 ): ReactElement {
-  const {
-    ListHeaderComponentClassName,
-    ListFooterComponentClassName,
-    ...props
-  } = allProps;
-  return createElement(type, {
-    ...props,
-    ListHeaderComponentStyle: usePartStyle(
-      props.ListHeaderComponentStyle,
-      ListHeaderComponentClassName,
-      Boolean(props.ListHeaderComponent),
-    ),
-    ListFooterComponentStyle: usePartStyle(
-      props.ListFooterComponentStyle,
-      ListFooterComponentClassName,
-      Boolean(props.ListFooterComponent),
-    ),
-  });
+  return createElement(type, useListParts(allProps));
 }
 
 // On web the ScrollView inside may not be ours, and the browser does the rest

@@ -8,6 +8,7 @@ import {
 } from "react-native-css";
 
 import { keepProvider } from "../utilities/keep-provider";
+import { hasClassNamePolyfill, useListParts } from "../utilities/list-parts";
 import { copyComponentProperties } from "./copyComponentProperties";
 
 const mapping: StyledConfiguration<typeof RNFlatList> = keepProvider({
@@ -18,10 +19,22 @@ const mapping: StyledConfiguration<typeof RNFlatList> = keepProvider({
   contentContainerClassName: "contentContainerStyle",
 });
 
+// With the polyfill, the View around the header or footer resolves its class
+const polyfillMapping: StyledConfiguration<typeof RNFlatList> = keepProvider({
+  className: "style",
+  columnWrapperClassName: "columnWrapperStyle",
+  contentContainerClassName: "contentContainerStyle",
+});
+
 export const FlatList = copyComponentProperties(RNFlatList, function <
   ItemT,
 >(props: StyledProps<FlatListProps<ItemT>, typeof mapping>) {
-  return useCssElement(RNFlatList, props, mapping);
+  const polyfill = hasClassNamePolyfill();
+  return useCssElement(
+    RNFlatList,
+    useListParts(props, polyfill),
+    polyfill ? polyfillMapping : mapping,
+  );
 }) as unknown as typeof RNFlatList &
   (<ItemT>(
     props: StyledProps<
