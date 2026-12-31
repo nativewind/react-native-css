@@ -8,11 +8,12 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
-import { Image, Pressable, StyleSheet, View } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 
 import { VariableContext } from "react-native-css/native-internal";
 
 import type { StyledConfiguration } from "../../runtime.types";
+import { isDeepEqual } from "../../utilities/equality";
 import { KEEPS_PROVIDER } from "../../utilities/keep-provider";
 import {
   hasSpecialStyleEntry,
@@ -27,6 +28,7 @@ import {
   readsAreCurrent,
   weakFamily,
   type ContainerContextValue,
+  type ContainerRegistration,
   type Effect,
   type RenderReads,
   type VariableContextValue,
@@ -37,8 +39,10 @@ import {
   getStyledProps,
   stylesFamily,
 } from "../styles";
+import { PressableView } from "./pressable-view";
 import { useRemountWarning } from "./remount-warnings";
 import { updateRules } from "./rules";
+import { evictOldest, MAX_PLAN_CACHE } from "./static-plan";
 
 export type Config = {
   source: string;
@@ -54,11 +58,18 @@ export const INTERACTION_FOCUS = 4;
 export const INTERACTION_LAYOUT = 8;
 /** Not an interaction: an inline direction made this element a variable provider. Kept here as every render already reads these */
 export const PROVIDES_DIRECTION = 16;
+/** Not an interaction: a class of its own needs this element's presses */
+export const TAKES_PRESSES = 32;
+/**
+ * Not an interaction: this became a Pressable as a container. It has to be one from the start, as becoming one later
+ * re-mounts what's inside, but takes no presses until something inside turns out to need them
+ */
+export const PRESSABLE_FOR_CONTENT = 64;
 
 const defaultConfigs: Config[] = [
   { source: "className", target: "style", keepsProvider: false },
 ];
-const UNSTYLED_DEPS: readonly unknown[] = [null];
+const UNSTYLED_DEPS: readonly unknown[] = [null, undefined];
 
 function noopLayoutEffect() {}
 
@@ -132,7 +143,20 @@ interface CssController extends ControllerHolder, Effect {
   /** The stylesObs.version that render read, and the effect and deps made for it */
   renderedVersion: number | undefined;
   commitEffect: (() => (() => void) | void) | undefined;
-  commitDeps: [ComponentState] | undefined;
+  commitDeps: [ComponentState, Presses | undefined] | undefined;
+  /** The `presses` that render had, and the ones React shows */
+  renderedPresses: Presses | undefined;
+  committedPresses: Presses | undefined;
+  /** Whether something on screen has needed its presses */
+  askedForPresses: boolean;
+  /** What this container last handed down, and what that was made from */
+  published:
+    | {
+        names: string[];
+        own: ContainerRegistration;
+        containers: ContainerContextValue;
+      }
+    | undefined;
 }
 
 function CssController(this: CssController) {
@@ -148,6 +172,10 @@ function CssController(this: CssController) {
   this.renderedVersion = undefined;
   this.commitEffect = undefined;
   this.commitDeps = undefined;
+  this.renderedPresses = undefined;
+  this.committedPresses = undefined;
+  this.askedForPresses = false;
+  this.published = undefined;
 }
 
 CssController.prototype.run = function run(this: CssController) {
@@ -163,6 +191,61 @@ CssController.prototype.run = function run(this: CssController) {
     this.dispatch({ _c: this, pending: next, pendingAt: this.commits });
   }
 };
+
+CssController.prototype.onAskedForPresses = function onAskedForPresses(
+  this: CssController,
+) {
+  if (this.askedForPresses) return;
+  this.askedForPresses = true;
+  // No style depends on it, so what was last derived is rendered again. If it's only now going on screen, its commit does this
+  if (this.committedPresses === "off") this.dispatch(copyHolder);
+};
+
+/**
+ * For the classes of a container, whether something inside mostly needed its presses: above 0 if so. Finding out takes
+ * a second render, which the next one with those classes, such as the next card in a list, mostly saves by guessing
+ */
+export const pressGuesses = new Map<string, number>();
+
+function getGuessKey(state: ComponentState): string | undefined {
+  const className = state.currentProps?.[state.configs[0]!.source];
+  return typeof className === "string" ? className : undefined;
+}
+
+function learnPresses(state: ComponentState, asked: boolean) {
+  const key = getGuessKey(state);
+  if (key === undefined) return;
+  const guess = pressGuesses.get(key) ?? 0;
+  if (!pressGuesses.has(key) && pressGuesses.size >= MAX_PLAN_CACHE) {
+    evictOldest(pressGuesses);
+  }
+  // Kept within 2, so it follows a change soon, but not a single exception
+  pressGuesses.set(
+    key,
+    asked ? Math.min(guess + 1, 2) : Math.max(guess - 1, -2),
+  );
+}
+
+/** Whether a container that is a Pressable for what's inside it takes presses. A guess is settled when it commits */
+type Presses = "off" | "on" | "guessed";
+
+function getPresses(
+  controller: CssController,
+  state: ComponentState,
+  props: Record<string, any> | undefined | null,
+): Presses {
+  if (
+    controller.askedForPresses ||
+    state.interactions! & TAKES_PRESSES ||
+    isOwnControl(props)
+  ) {
+    return "on";
+  }
+  const key = controller.committed ? undefined : getGuessKey(state);
+  return key !== undefined && (pressGuesses.get(key) ?? 0) > 0
+    ? "guessed"
+    : "off";
+}
 
 interface StyleEffect extends Effect {
   _controller: CssController;
@@ -201,9 +284,17 @@ function createCommitEffect(
   controller: CssController,
   state: ComponentState,
   readVersion: number | undefined,
+  presses: Presses | undefined,
 ) {
   return () => {
     const { ruleEffect, styleEffect, stylesObs } = state;
+    controller.committedPresses = presses;
+    // What's inside has committed by now, so whether it needs the presses is known
+    if (presses === "off" || presses === "guessed") {
+      const asked = controller.askedForPresses;
+      if (controller.committed === undefined) learnPresses(state, asked);
+      if (asked === (presses === "off")) controller.dispatch(copyHolder);
+    }
     if (controller.committed !== state) {
       controller.committed = state;
       controller.commits++;
@@ -312,7 +403,7 @@ export function useNativeCss(
     useLayoutEffect(noopLayoutEffect, UNSTYLED_DEPS);
     const component = type;
     if (type === View && originalProps?.onPress) {
-      type = Pressable;
+      type = PressableView;
     }
     if (process.env.NODE_ENV !== "production") {
       useRemountWarning(
@@ -453,10 +544,21 @@ export function useNativeCss(
     type === Image ? adaptImageProps : undefined,
   );
 
+  const component = type;
+  let presses: Presses | undefined;
+  if (type === View && props?.onPress) {
+    type = PressableView;
+    if (state.interactions! & PRESSABLE_FOR_CONTENT) {
+      presses = getPresses(controller, state, originalProps);
+      if (presses === "off") props = { ...props, takesPresses: false };
+    }
+  }
+
   const readVersion = state.stylesObs?.version;
-  if (controller.rendered !== state) {
+  if (controller.rendered !== state || controller.renderedPresses !== presses) {
     controller.rendered = state;
-    controller.commitDeps = [state];
+    controller.renderedPresses = presses;
+    controller.commitDeps = [state, presses];
     controller.commitEffect = undefined;
   }
   if (
@@ -468,14 +570,10 @@ export function useNativeCss(
       controller,
       state,
       readVersion,
+      presses,
     );
   }
   useLayoutEffect(controller.commitEffect, controller.commitDeps);
-
-  const component = type;
-  if (type === View && props?.onPress) {
-    type = Pressable;
-  }
 
   if (state.animated) {
     type = animatedComponentFamily(type);
@@ -496,16 +594,12 @@ export function useNativeCss(
   if (state.containers) {
     let containers = inheritedContainers;
     if (state.containers.length > 0) {
-      // Republished every render, even when this component's own rules did not change: a descendant can ask after its props or the containers above it
-      const own = {
-        key: state.ruleEffect,
-        props: originalProps,
-        scope: inheritedContainers,
-      };
-      containers = { ...inheritedContainers };
-      for (const name of state.containers) {
-        containers[name] = own;
-      }
+      containers = publishContainers(
+        controller,
+        state.containers,
+        originalProps,
+        inheritedContainers,
+      );
     }
     props = {
       value: containers,
@@ -515,6 +609,53 @@ export function useNativeCss(
   }
 
   return createElement(type, props);
+}
+
+/**
+ * Props that make a View a control of its own, or something for a screen reader to stop at, as it does at a Pressable.
+ * Not the ones that hide it or only describe what's inside, such as `accessibilityElementsHidden`
+ */
+const OWN_CONTROL =
+  /^(on(Long)?Press|onPress(In|Move|Out)|android_ripple|onAccessibility\w+|onMagicTap|accessible|accessibility(Actions|Hint|Label|LabelledBy|RespondsToUserInteraction|Role|State|Value)|aria-(busy|checked|disabled|expanded|label|labelledby|selected|value\w+)|role|focusable|tabIndex|screenReaderFocusable|isTVSelectable|hasTVPreferredFocus)$/;
+
+function isOwnControl(props: Record<string, any> | undefined | null) {
+  for (const name in props) {
+    const value = props[name];
+    if (value == null) continue;
+    // Turns the others off, but is a value like any other in aria-checked or aria-valuenow
+    const isOff = value === false || value === -1;
+    if (isOff && !name.startsWith("aria-")) continue;
+    if (OWN_CONTROL.test(name)) return true;
+    if (name === "importantForAccessibility" && value === "yes") return true;
+  }
+  return false;
+}
+
+/**
+ * What a container hands down. A descendant can ask after its props or the containers above it, so it's new when those
+ * are, but not when only the container's own state changed: that would re-render everything styled inside
+ */
+function publishContainers(
+  controller: CssController,
+  names: string[],
+  props: Record<string, any> | undefined | null,
+  scope: ContainerContextValue,
+): ContainerContextValue {
+  const last = controller.published;
+  if (
+    last?.own.props === props &&
+    last?.own.scope === scope &&
+    isDeepEqual(last.names, names)
+  ) {
+    return last.containers;
+  }
+  const own = { key: controller, props, scope };
+  const containers = { ...scope };
+  for (const name of names) {
+    containers[name] = own;
+  }
+  controller.published = { names, own, containers };
+  return containers;
 }
 
 function isStringArray(value: unknown): value is string[] {

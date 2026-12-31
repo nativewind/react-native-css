@@ -4,11 +4,15 @@ import {
   AccessibilityInfo,
   Appearance,
   Dimensions,
+  Platform,
   type ColorSchemeName,
   type LayoutRectangle,
 } from "react-native";
 
-import type { StyleDescriptor } from "react-native-css/compiler";
+import type {
+  PseudoClassesQuery,
+  StyleDescriptor,
+} from "react-native-css/compiler";
 
 import type { ReducedMotionPreference } from "../runtime.types";
 import { VAR_SYMBOL } from "../utilities/var-symbol";
@@ -18,6 +22,8 @@ export type Effect = {
   observers?: Set<Observable<any, any>> | undefined;
   /** What `observeReads` subscribed the effect to */
   _reads?: RenderReads | undefined;
+  /** Called when something on screen observes a state of this element that it only reports if it takes presses */
+  onAskedForPresses?(): void;
   run(): void;
 };
 
@@ -669,6 +675,15 @@ export interface ContainerRegistration {
 
 export type ContainerContextValue = Record<string, ContainerRegistration>;
 
+/**
+ * Whether a View can't report a state asked for here. Only a Pressable reports :active, takes focus on a TV or a
+ * desktop, and reports hover on a desktop. Nothing reports hover on a phone
+ */
+export function needsPresses({ a, h, f }: PseudoClassesQuery): boolean {
+  const isDesktop = Platform.OS !== "ios" && Platform.OS !== "android";
+  return Boolean(a || (h && isDesktop) || (f && (isDesktop || Platform.isTV)));
+}
+
 // The exports map sends import and require to two builds, so one app can evaluate this module twice; one pinned object keeps a single copy of every observable, context and listener
 function createReactivityState() {
   const observableBatch: ObservableBatch = {};
@@ -720,12 +735,25 @@ function createReactivityState() {
     return observable<LayoutRectangle | undefined>(undefined);
   });
 
+  // An element's state. Where only a Pressable reports it, observing it asks the element to take presses
+  const interactionFamily = (query: PseudoClassesQuery) =>
+    weakFamily((key: WeakKey) => {
+      const state = observable<boolean>(false) as ObservableInternal<boolean>;
+      if (needsPresses(query)) {
+        state._addObserver = (effect) => {
+          addObserver.call(state, effect);
+          (key as Partial<Effect>).onAskedForPresses?.();
+        };
+      }
+      return state as Observable<boolean>;
+    });
+
   return {
     observableBatch,
 
-    hoverFamily: weakFamily(() => observable(false)),
-    activeFamily: weakFamily(() => observable<boolean>(false)),
-    focusFamily: weakFamily(() => observable<boolean>(false)),
+    hoverFamily: interactionFamily({ h: 1 }),
+    activeFamily: interactionFamily({ a: 1 }),
+    focusFamily: interactionFamily({ f: 1 }),
 
     dimensions,
     vw,
