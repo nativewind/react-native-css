@@ -1,5 +1,9 @@
 /* eslint-disable */
-import type { GestureResponderEvent, LayoutChangeEvent } from "react-native";
+import type {
+  GestureResponderEvent,
+  LayoutChangeEvent,
+  NativeTouchEvent,
+} from "react-native";
 
 import {
   activeFamily,
@@ -7,6 +11,7 @@ import {
   containerLayoutFamily,
   focusFamily,
   hoverFamily,
+  weakFamily,
 } from "../reactivity";
 
 const mainCache = new WeakMap<
@@ -14,36 +19,119 @@ const mainCache = new WeakMap<
   Map<InteractionType, WeakMap<Function, (event: any) => void>>
 >();
 
-/** The touches each container follows: those that went down inside it and are still on screen. */
-const containerTouches = new WeakMap<WeakKey, ReadonlySet<string>>();
+/** What makes a container `:active`: its own press, or the touches that went down inside it */
+interface Activity {
+  pressed: boolean;
+  touches: Map<NativeTouchEvent["identifier"], FollowedTouch>;
+  /** When it last became `:active` */
+  since: number;
+  ending?: ReturnType<typeof setTimeout> | undefined;
+  watching?: ReturnType<typeof setInterval> | undefined;
+}
+
+interface FollowedTouch {
+  pageX: number;
+  pageY: number;
+  /** The view it went down on */
+  view: ViewNode | null | undefined;
+}
+
+/** What a view tells about its place in the tree. React Native has none of it before 0.82 */
+interface ViewNode {
+  isConnected?: boolean;
+  nodeName?: string;
+  parentNode?: ViewNode | null;
+}
+
+/** How far a finger may move before React Native no longer takes it for a long press */
+const MAX_DRIFT = 10;
+/** How long a Pressable stays pressed at least, so that a quick tap shows */
+const MIN_DURATION = 130;
+
+const activities = weakFamily((): Activity => {
+  return { pressed: false, touches: new Map(), since: 0 };
+});
 
 /**
- * A container is `:active` until the last touch that went down inside it ends. A touch whose
- * end never reached it — its target left the screen first — is dropped at the next touch event,
- * because it is no longer among the touches on screen.
+ * Follows the touches that went down inside a container until they end or move away. Only the move tells that a list
+ * started to scroll on iOS, where the touch carries on
  */
-function followContainerTouches(
-  weakKey: WeakKey,
-  event: GestureResponderEvent,
-  phase: "down" | "up",
+function followTouches(
+  { touches: followed }: Activity,
+  isStart: boolean,
+  { nativeEvent, target }: GestureResponderEvent,
 ) {
-  const onScreen = new Set(
-    event.nativeEvent.touches.map((touch) => touch.identifier),
-  );
-  const following = new Set(
-    [...(containerTouches.get(weakKey) ?? [])].filter((identifier) =>
-      onScreen.has(identifier),
-    ),
-  );
-  for (const touch of event.nativeEvent.changedTouches) {
-    if (phase === "down") {
-      following.add(touch.identifier);
-    } else {
-      following.delete(touch.identifier);
+  for (const [identifier, start] of followed) {
+    const touch = nativeEvent.touches.find(
+      (it) => it.identifier === identifier,
+    );
+    if (
+      !touch ||
+      Math.hypot(touch.pageX - start.pageX, touch.pageY - start.pageY) >
+        MAX_DRIFT
+    ) {
+      followed.delete(identifier);
     }
   }
-  containerTouches.set(weakKey, following);
-  containerActiveFamily(weakKey).set(following.size > 0);
+  if (!isStart) return;
+
+  const { changedTouches, targetTouches } =
+    nativeEvent as typeof nativeEvent & { targetTouches?: NativeTouchEvent[] };
+  for (const { identifier, pageX, pageY } of changedTouches) {
+    // iOS also lists the touches that went down elsewhere at the same moment
+    if (
+      !targetTouches ||
+      targetTouches.some((it) => it.identifier === identifier)
+    ) {
+      followed.set(identifier, { pageX, pageY, view: target });
+    }
+  }
+}
+
+/** A Modal is in front of the container it's written in, so a touch inside it isn't inside the container */
+function isInModal(view: ViewNode | null | undefined, container: unknown) {
+  for (let node = view; node && node !== container; node = node.parentNode) {
+    if (node.nodeName === "RN:ModalHostView") return true;
+  }
+  return false;
+}
+
+/**
+ * Once the view under a finger is removed, nothing reports that the finger lifts, so look whether it's still there.
+ * Without `isConnected`, the container only lets go at the next touch inside it
+ */
+function watchTouches(weakKey: WeakKey) {
+  const activity = activities(weakKey);
+  activity.watching ??= setInterval(() => {
+    for (const [identifier, { view }] of activity.touches) {
+      if (view?.isConnected === false) activity.touches.delete(identifier);
+    }
+    if (activity.touches.size === 0) updateActivity(weakKey, 0);
+  }, MIN_DURATION);
+}
+
+function updateActivity(weakKey: WeakKey, minimum: number) {
+  const activity = activities(weakKey);
+  const isActive = containerActiveFamily(weakKey);
+  if (activity.ending !== undefined) {
+    clearTimeout(activity.ending);
+    activity.ending = undefined;
+  }
+  if (activity.watching !== undefined && activity.touches.size === 0) {
+    clearInterval(activity.watching);
+    activity.watching = undefined;
+  }
+
+  if (activity.pressed || activity.touches.size > 0) {
+    isActive.set(true);
+    return;
+  }
+  const remaining = activity.since + minimum - Date.now();
+  if (remaining > 0 && isActive.get()) {
+    activity.ending = setTimeout(() => isActive.set(false), remaining);
+  } else {
+    isActive.set(false);
+  }
 }
 
 type Handler = (event: unknown) => void;
@@ -56,8 +144,9 @@ export type InteractionType =
   | "onPressIn"
   | "onPressOut"
   | "onTouchStart"
-  | "onTouchEnd"
-  | "onTouchCancel"
+  | "onTouchMoveCapture"
+  | "onTouchEndCapture"
+  | "onTouchCancelCapture"
   | "onFocus"
   | "onBlur";
 
@@ -69,8 +158,9 @@ const defaultHandlers: Record<InteractionType, Handler> = {
   onPressIn: () => {},
   onPressOut: () => {},
   onTouchStart: () => {},
-  onTouchEnd: () => {},
-  onTouchCancel: () => {},
+  onTouchMoveCapture: () => {},
+  onTouchEndCapture: () => {},
+  onTouchCancelCapture: () => {},
   onFocus: () => {},
   onBlur: () => {},
 };
@@ -113,24 +203,30 @@ export function getInteractionHandler(
         case "onPress":
           break;
         case "onPressIn":
-          activeFamily(weakKey).set(true);
-          containerActiveFamily(weakKey).set(true);
+        case "onPressOut": {
+          const pressed = type === "onPressIn";
+          // Creating it would make a container that answers from touches a Pressable
+          if (activeFamily.has(weakKey)) activeFamily(weakKey).set(pressed);
+          activities(weakKey).pressed = pressed;
+          updateActivity(weakKey, 0);
           break;
-        case "onPressOut":
-          activeFamily(weakKey).set(false);
-          containerActiveFamily(weakKey).set(false);
-          break;
+        }
         case "onTouchStart":
-          followContainerTouches(
-            weakKey,
-            event as GestureResponderEvent,
-            "down",
-          );
+        case "onTouchMoveCapture":
+        case "onTouchEndCapture":
+        case "onTouchCancelCapture": {
+          const isStart =
+            type === "onTouchStart" &&
+            !isInModal(event.target, event.currentTarget);
+          const activity = activities(weakKey);
+          followTouches(activity, isStart, event);
+          if (isStart) {
+            activity.since = Date.now();
+            if (event.target?.isConnected) watchTouches(weakKey);
+          }
+          updateActivity(weakKey, MIN_DURATION);
           break;
-        case "onTouchEnd":
-        case "onTouchCancel":
-          followContainerTouches(weakKey, event as GestureResponderEvent, "up");
-          break;
+        }
         case "onFocus":
           focusFamily(weakKey).set(true);
           break;

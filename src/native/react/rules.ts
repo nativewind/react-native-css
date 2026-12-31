@@ -651,9 +651,7 @@ function isAsked(names: string[], get: Getter) {
  * which would take the touch. A TV's remote only presses a Pressable, and only that reports hover and focus on a desktop.
  */
 function answersFromTouches() {
-  return (
-    (Platform.OS === "ios" || Platform.OS === "android") && !Platform.isTV
-  );
+  return (Platform.OS === "ios" || Platform.OS === "android") && !Platform.isTV;
 }
 
 /**

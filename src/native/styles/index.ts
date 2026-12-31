@@ -236,6 +236,26 @@ export const stylesFamily = family(
   },
 );
 
+// A view inside may stop a touch from reaching the containers around it, but not hide the end of one they already follow
+const touchHandlers = [
+  "onTouchStart",
+  "onTouchMoveCapture",
+  "onTouchEndCapture",
+  "onTouchCancelCapture",
+] as const;
+
+/** Whether an element's props say it's there to be pressed. A container then is `:active` when it is, and not when a button inside it is */
+function handlesPresses(props: Record<string, any> | undefined | null) {
+  return (
+    props &&
+    (props.onPress ||
+      props.onPressIn ||
+      props.onPressOut ||
+      props.onPressMove ||
+      props.onLongPress)
+  );
+}
+
 function applyInteractions(
   state: ComponentState,
   result: Record<string, any>,
@@ -259,15 +279,26 @@ function applyInteractions(
     );
   }
 
-  if (
-    interactions & INTERACTION_ACTIVE ||
-    (interactions & INTERACTION_TOUCH && inline?.onPress)
-  ) {
+  const answersFromTouches =
+    interactions & INTERACTION_TOUCH &&
+    !(interactions & INTERACTION_ACTIVE) &&
+    !handlesPresses(inline);
+
+  if (answersFromTouches) {
+    // Unlike a press, touch events reach every ancestor, and none of them has to claim the touch
+    for (const type of touchHandlers) {
+      result[type] = getInteractionHandler(weakKey, type, inline?.[type]);
+    }
+  } else if (interactions & (INTERACTION_ACTIVE | INTERACTION_TOUCH)) {
     result.onPress = getInteractionHandler(
       weakKey,
       "onPress",
       inline?.onPress,
     );
+  }
+
+  if (interactions & (INTERACTION_ACTIVE | INTERACTION_TOUCH)) {
+    // A View ignores these, but a component that is pressable anyway may not pass touch handlers on
     result.onPressIn = getInteractionHandler(
       weakKey,
       "onPressIn",
@@ -277,23 +308,6 @@ function applyInteractions(
       weakKey,
       "onPressOut",
       inline?.onPressOut,
-    );
-  } else if (interactions & INTERACTION_TOUCH) {
-    // Touch events bubble to every ancestor without a responder claim, so observing them leaves the subtree's gestures alone.
-    result.onTouchStart = getInteractionHandler(
-      weakKey,
-      "onTouchStart",
-      inline?.onTouchStart,
-    );
-    result.onTouchEnd = getInteractionHandler(
-      weakKey,
-      "onTouchEnd",
-      inline?.onTouchEnd,
-    );
-    result.onTouchCancel = getInteractionHandler(
-      weakKey,
-      "onTouchCancel",
-      inline?.onTouchCancel,
     );
   }
 

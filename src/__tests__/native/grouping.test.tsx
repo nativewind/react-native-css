@@ -57,12 +57,7 @@ test("group - active", () => {
 
   expect(child.props.style).toStrictEqual(undefined);
 
-  fireEvent(parent, "touchStart", {
-    nativeEvent: {
-      touches: [{ identifier: 1 }],
-      changedTouches: [{ identifier: 1 }],
-    },
-  });
+  fireEvent(parent, "pressIn");
 
   expect(child.props.style).toStrictEqual({ backgroundColor: "#f00" });
 });
@@ -83,16 +78,9 @@ test("group - active (animated) supplies changed and restored transition targets
     });
   };
   expectStyle("#000");
-  fireEvent(screen.getByTestId(parentID), "touchStart", {
-    nativeEvent: {
-      touches: [{ identifier: 1 }],
-      changedTouches: [{ identifier: 1 }],
-    },
-  });
+  fireEvent(screen.getByTestId(parentID), "pressIn");
   expectStyle("#f00");
-  fireEvent(screen.getByTestId(parentID), "touchEnd", {
-    nativeEvent: { touches: [], changedTouches: [{ identifier: 1 }] },
-  });
+  fireEvent(screen.getByTestId(parentID), "pressOut");
   expectStyle("#000");
 });
 
