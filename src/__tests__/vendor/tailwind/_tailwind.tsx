@@ -1,4 +1,8 @@
-import type { PropsWithChildren, ReactElement } from "react";
+import {
+  isValidElement,
+  type PropsWithChildren,
+  type ReactElement,
+} from "react";
 
 import { compile as compileTailwindCss } from "@tailwindcss/node";
 import {
@@ -81,7 +85,7 @@ export async function render(
   }
 
   const compiled = registerCSS(output, {
-    debug: Boolean(debug),
+    debug,
     inlineVariables,
   });
 
@@ -127,6 +131,11 @@ function getClassNames(
   component: ReactElement<PropsWithChildren>,
   classNames = new Set<string>(),
 ) {
+  // Children can also be strings, numbers, booleans or nested arrays
+  if (!isValidElement<PropsWithChildren>(component)) {
+    return classNames;
+  }
+
   if (
     typeof component.props === "object" &&
     "className" in component.props &&

@@ -1,4 +1,4 @@
-import { View } from "react-native-css/components";
+import { Text, View } from "react-native-css/components";
 
 import { render } from "./_tailwind";
 
@@ -67,4 +67,19 @@ test("a render whose CSS only excludes a path compiles its classes", async () =>
   });
 
   expect(stylesheet().s?.map(([name]) => name)).toStrictEqual(["left-0"]);
+});
+
+test("a render with text children compiles the classes around them", async () => {
+  const count = 1;
+  const { stylesheet } = await render(
+    <Text className="left-0">
+      Items: {count}
+      <Text className="left-1">more</Text>
+    </Text>,
+  );
+
+  expect(stylesheet().s?.map(([name]) => name)).toStrictEqual([
+    "left-0",
+    "left-1",
+  ]);
 });
