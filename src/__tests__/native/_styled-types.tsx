@@ -74,9 +74,11 @@ rootStyled(Base, { customClassName: "missing" });
 rootStyled(Animated.createAnimatedComponent(View), { className: "style" });
 
 function Paths(_props: {
+  barStyle?: "default" | "light-content";
   contentContainerStyle?: StyleProp<ViewStyle>;
   inputProps?: { ref?: Ref<HostInstance> };
   listRef?: Ref<HostInstance>;
+  style?: never;
   trackColor?: { true?: string };
 }) {
   return null;
@@ -92,6 +94,12 @@ rootStyled(Paths, {
 rootStyled(Paths, { a: "contentContainerStyle.typo" });
 // @ts-expect-error A path below any other prop must exist.
 rootStyled(Paths, { a: "trackColor.typo" });
+// @ts-expect-error A string has no paths below it, whatever its prop is called.
+rootStyled(Paths, { a: "barStyle.typo" });
+// @ts-expect-error A style prop typed never is no target.
+rootStyled(Paths, { a: "style" });
+// @ts-expect-error A style prop must exist.
+rootStyled(Paths, { a: "missingStyle.color" });
 
 export const components = [
   <CssView className="p-4" />,

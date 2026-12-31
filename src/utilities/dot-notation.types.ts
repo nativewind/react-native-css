@@ -102,6 +102,13 @@ type UnexpandedKey =
   // Reanimated's animated props, which are typed like its styles
   | "animatedProps";
 
+// Such a prop can still be never, a string (barStyle) or a function, which have no paths below them
+type Expandable<Key, Value> = Key extends UnexpandedKey
+  ? NonNullable<Value> extends Primitive | Function
+    ? Value
+    : unknown
+  : Value;
+
 export type DotNotation<
   T,
   Depth extends unknown[] = [],
@@ -110,8 +117,8 @@ export type DotNotation<
 > = Depth["length"] extends MaxDepth
   ? never
   : Key extends string
-    ? unknown extends (Key extends UnexpandedKey ? unknown : T[Key])
-      ? Key | `${Key}.${string}` | `${Key}[number]${string}`
+    ? unknown extends Expandable<Key, T[Key]>
+      ? Key | `${Key}.${string}`
       : // Handle StyleProp<T> and clean unions
         ExtractStyleObject<NonNullable<T[Key]>> extends infer Cleaned
         ? Cleaned extends Primitive
