@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, Ref } from "react";
 import {
   Modal,
   ScrollView,
@@ -19,6 +19,7 @@ import { Text as CssText } from "react-native-css/components/Text";
 import { View as CssView } from "react-native-css/components/View";
 import { styled as nativeStyled } from "react-native-css/native";
 import { styled as webStyled } from "react-native-css/web";
+import Animated from "react-native-reanimated";
 
 interface Props {
   required: number;
@@ -67,6 +68,28 @@ export const rejected = [
 
 // @ts-expect-error An explicit mapping must name a real target property.
 rootStyled(Base, { customClassName: "missing" });
+
+// Too many paths to spell out, which failed with TS2589
+rootStyled(Animated.createAnimatedComponent(View), { className: "style" });
+
+function Paths(_props: {
+  contentContainerStyle?: StyleProp<ViewStyle>;
+  listRef?: Ref<View>;
+  trackColor?: { true?: string };
+}) {
+  return null;
+}
+rootStyled(Paths, {
+  a: "contentContainerStyle.backgroundColor",
+  b: {
+    target: "trackColor.true",
+    nativeStyleMapping: { fill: "trackColor.true" },
+  },
+});
+// Paths below styles and refs are not expanded, so they are not checked
+rootStyled(Paths, { a: "contentContainerStyle.typo", b: "listRef.typo" });
+// @ts-expect-error A path below any other prop must exist.
+rootStyled(Paths, { a: "trackColor.typo" });
 
 export const components = [
   <CssView className="p-4" />,

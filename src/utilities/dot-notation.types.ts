@@ -91,6 +91,15 @@ type ResolvePath<T, Parts extends readonly any[]> = Parts extends [
 
 // ---------- Dot Notation Utility ----------
 
+// Spelling out every path below these props makes a union too large to type-check
+// (TS2590), so any path below them is accepted
+type UnexpandedKey =
+  | "style"
+  | `${string}Style`
+  | `${string}Ref`
+  // Reanimated's CSS animation and transition styles
+  | "animatedProps";
+
 export type DotNotation<
   T,
   Depth extends unknown[] = [],
@@ -99,23 +108,27 @@ export type DotNotation<
 > = Depth["length"] extends MaxDepth
   ? never
   : Key extends string
-    ? unknown extends T[Key]
-      ? Key | `${Key}.${string}`
-      : // Handle StyleProp<T> and clean unions
-        ExtractStyleObject<NonNullable<T[Key]>> extends infer Cleaned
-        ? Cleaned extends Primitive
-          ? Key
-          : Cleaned extends readonly (infer E)[]
-            ? E extends Primitive
-              ? Key | `${Key}[number]`
-              :
-                  | Key
-                  | `${Key}[number]`
-                  | `${Key}[number].${DotNotation<E, [...Depth, 0], MaxDepth>}`
-            : IsPlainObject<Cleaned> extends true
-              ? Key | `${Key}.${DotNotation<Cleaned, [...Depth, 0], MaxDepth>}`
-              : Key
-        : never
+    ? Key extends UnexpandedKey
+      ? Key | `${Key}.${string}` | `${Key}[number]${string}`
+      : unknown extends T[Key]
+        ? Key | `${Key}.${string}`
+        : // Handle StyleProp<T> and clean unions
+          ExtractStyleObject<NonNullable<T[Key]>> extends infer Cleaned
+          ? Cleaned extends Primitive
+            ? Key
+            : Cleaned extends readonly (infer E)[]
+              ? E extends Primitive
+                ? Key | `${Key}[number]`
+                :
+                    | Key
+                    | `${Key}[number]`
+                    | `${Key}[number].${DotNotation<E, [...Depth, 0], MaxDepth>}`
+              : IsPlainObject<Cleaned> extends true
+                ?
+                    | Key
+                    | `${Key}.${DotNotation<Cleaned, [...Depth, 0], MaxDepth>}`
+                : Key
+          : never
     : never;
 
 // ---------- Resolve Dot Path ----------
