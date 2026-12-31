@@ -623,12 +623,15 @@ export function useNativeCss(
  * ones that hide it or only describe what's inside, such as `accessibilityElementsHidden`
  */
 const OWN_CONTROL =
-  /^(on(Long)?Press|onPress(In|Out)|onAccessibility\w+|onMagicTap|accessible|accessibility(Actions|Hint|Label|LabelledBy|Role|State|Value)|aria-(busy|checked|disabled|expanded|label|labelledby|selected|value\w+)|role|focusable|tabIndex|screenReaderFocusable|isTVSelectable|hasTVPreferredFocus)$/;
+  /^(on(Long)?Press|onPress(In|Move|Out)|android_ripple|onAccessibility\w+|onMagicTap|accessible|accessibility(Actions|Hint|Label|LabelledBy|RespondsToUserInteraction|Role|State|Value)|aria-(busy|checked|disabled|expanded|label|labelledby|selected|value\w+)|role|focusable|tabIndex|screenReaderFocusable|isTVSelectable|hasTVPreferredFocus)$/;
 
 function isOwnControl(props: Record<string, any> | undefined | null) {
   for (const name in props) {
     const value = props[name];
-    if (value == null || value === false || value === -1) continue;
+    if (value == null) continue;
+    // Turns the others off, but is a value like any other in aria-checked or aria-valuenow
+    const isOff = value === false || value === -1;
+    if (isOff && !name.startsWith("aria-")) continue;
     if (OWN_CONTROL.test(name)) return true;
     if (name === "importantForAccessibility" && value === "yes") return true;
   }

@@ -396,6 +396,11 @@ describe("a group in an app that asks another group of its name about :active", 
     ["its own active: class", { className: "group own" }],
     ["will-change-pressable", { className: "group will-change-pressable" }],
     ["a press handler", { onLongPress: jest.fn() }],
+    ["only onPressMove", { onPressMove: jest.fn() } as ViewProps],
+    ["aria-disabled={false}", { "aria-disabled": false }],
+    ["aria-checked={false}", { "aria-checked": false }],
+    ["aria-expanded={false}", { "aria-expanded": false }],
+    ["aria-valuenow={-1}", { "aria-valuenow": -1 }],
     ["an accessibility prop", { accessibilityLabel: "Card" }],
     [
       "a screen reader told to stop at it",
@@ -409,6 +414,8 @@ describe("a group in an app that asks another group of its name about :active", 
   });
 
   test.each([
+    { accessible: false },
+    { focusable: false },
     { tabIndex: -1 },
     { accessibilityElementsHidden: true },
     { accessibilityViewIsModal: true },
