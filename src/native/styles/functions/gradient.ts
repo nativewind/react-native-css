@@ -54,10 +54,11 @@ export function stripGradientInterpolation(args: string): string {
 }
 
 // Lengths resolve to bare numbers, but React Native only reads a stop position
-// that ends in "px" or "%" and discards the whole gradient otherwise.
+// that ends in "px" or "%" and discards the whole gradient otherwise. NaN and
+// Infinity get no unit, as React Native would read "NaNpx" as a position.
 const joinTokens = (tokens: unknown[]) =>
   tokens
-    .map((token) => (typeof token === "number" ? `${token}px` : token))
+    .map((token) => (Number.isFinite(token) ? `${token as number}px` : token))
     .join(" ");
 
 export const gradient: StyleFunctionResolver = (resolveValue, value) => {

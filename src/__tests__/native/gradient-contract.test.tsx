@@ -329,3 +329,20 @@ describe("lengths in a gradient that reads a variable keep their unit", () => {
     expect(processBackgroundImage(value)).toHaveLength(1);
   });
 });
+
+test.each([NaN, Infinity])(
+  "a variable set to %s drops the gradient",
+  (position) => {
+    registerCSS(
+      `.subject { background-image: linear-gradient(red var(--pos), blue); }`,
+    );
+    render(
+      <View style={vars({ "--pos": position })}>
+        <View testID="subject" className="subject" />
+      </View>,
+    );
+    const value =
+      screen.getByTestId("subject").props.style.experimental_backgroundImage;
+    expect(processBackgroundImage(value)).toEqual([]);
+  },
+);
