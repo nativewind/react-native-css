@@ -108,27 +108,23 @@ export type DotNotation<
 > = Depth["length"] extends MaxDepth
   ? never
   : Key extends string
-    ? Key extends UnexpandedKey
+    ? unknown extends (Key extends UnexpandedKey ? unknown : T[Key])
       ? Key | `${Key}.${string}` | `${Key}[number]${string}`
-      : unknown extends T[Key]
-        ? Key | `${Key}.${string}`
-        : // Handle StyleProp<T> and clean unions
-          ExtractStyleObject<NonNullable<T[Key]>> extends infer Cleaned
-          ? Cleaned extends Primitive
-            ? Key
-            : Cleaned extends readonly (infer E)[]
-              ? E extends Primitive
-                ? Key | `${Key}[number]`
-                :
-                    | Key
-                    | `${Key}[number]`
-                    | `${Key}[number].${DotNotation<E, [...Depth, 0], MaxDepth>}`
-              : IsPlainObject<Cleaned> extends true
-                ?
-                    | Key
-                    | `${Key}.${DotNotation<Cleaned, [...Depth, 0], MaxDepth>}`
-                : Key
-          : never
+      : // Handle StyleProp<T> and clean unions
+        ExtractStyleObject<NonNullable<T[Key]>> extends infer Cleaned
+        ? Cleaned extends Primitive
+          ? Key
+          : Cleaned extends readonly (infer E)[]
+            ? E extends Primitive
+              ? Key | `${Key}[number]`
+              :
+                  | Key
+                  | `${Key}[number]`
+                  | `${Key}[number].${DotNotation<E, [...Depth, 0], MaxDepth>}`
+            : IsPlainObject<Cleaned> extends true
+              ? Key | `${Key}.${DotNotation<Cleaned, [...Depth, 0], MaxDepth>}`
+              : Key
+        : never
     : never;
 
 // ---------- Resolve Dot Path ----------
