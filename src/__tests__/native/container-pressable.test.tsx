@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { Profiler, useEffect } from "react";
 import {
   Platform,
   Pressable,
@@ -282,23 +282,30 @@ describe("a group in an app that asks another group of its name about :active", 
     });
   });
 
-  test("takes presses once something inside asks, without re-mounting it", () => {
+  test("takes presses once something inside asks, re-mounting and re-rendering nothing else", () => {
     const mounted = jest.fn();
-    function MountCounter() {
-      useEffect(() => {
-        mounted();
-      }, []);
-      return null;
-    }
+    const rendered = jest.fn();
+    const Sibling = styled(
+      (_props: ViewProps) => {
+        rendered();
+        useEffect(() => {
+          mounted();
+        }, []);
+        return null;
+      },
+      { className: "style" },
+    );
+    const sibling = <Sibling className="other" />;
     const tree = (className: string) => (
       <View testID="group" className="group">
-        <MountCounter />
+        {sibling}
         <View testID="child" className={className} />
       </View>
     );
 
     render(tree("other"));
     expect(takesPresses("group")).toBe(false);
+    rendered.mockClear();
 
     screen.rerender(tree("asks"));
     fireEvent(screen.getByTestId("group"), "pressIn");
@@ -311,34 +318,33 @@ describe("a group in an app that asks another group of its name about :active", 
       focusable: true,
     });
     expect(mounted).toHaveBeenCalledTimes(1);
+    // Only for the new props its group was given
+    expect(rendered).toHaveBeenCalledTimes(1);
   });
 
-  test("starts like the last group with its classes, and still ends up right", () => {
-    const rendered = jest.fn();
-    // Renders again whenever the group does, as it has a class
-    const Sibling = styled(
-      (_props: ViewProps) => {
-        rendered();
-        return null;
-      },
-      { className: "style" },
-    );
+  test("starts the way most groups with its classes ended up, and still ends up right", () => {
     const mount = (className: string) => {
-      rendered.mockClear();
+      const onRender = jest.fn();
       render(
-        <View testID="group" className="group like-the-last">
-          <Sibling className="other" />
-          <View className={className} />
-        </View>,
+        <Profiler id="group" onRender={onRender}>
+          <View testID="group" className="group like-the-others">
+            <View className={className} />
+          </View>
+        </Profiler>,
       );
-      const result = [takesPresses("group"), rendered.mock.calls.length];
+      const result = [takesPresses("group"), onRender.mock.calls.length];
       screen.unmount();
       return result;
     };
 
-    expect(["asks", "asks", "other", "other"].map(mount)).toStrictEqual([
+    expect(
+      ["asks", "asks", "other", "asks", "other", "other", "other"].map(mount),
+    ).toStrictEqual([
       [true, 2],
       [true, 1],
+      [false, 2],
+      [true, 1],
+      [false, 2],
       [false, 2],
       [false, 1],
     ]);

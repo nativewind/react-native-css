@@ -13,6 +13,7 @@ import { Image, Pressable, StyleSheet, View } from "react-native";
 import { VariableContext } from "react-native-css/native-internal";
 
 import type { StyledConfiguration } from "../../runtime.types";
+import { isDeepEqual } from "../../utilities/equality";
 import { KEEPS_PROVIDER } from "../../utilities/keep-provider";
 import {
   hasSpecialStyleEntry,
@@ -27,6 +28,7 @@ import {
   readsAreCurrent,
   weakFamily,
   type ContainerContextValue,
+  type ContainerRegistration,
   type Effect,
   type RenderReads,
   type VariableContextValue,
@@ -146,6 +148,16 @@ interface CssController extends ControllerHolder, Effect {
   askedForPresses: boolean;
   /** Whether it was rendered as if something had, before that was known */
   assumedPresses: boolean;
+  /** Whether it has rendered without taking presses, which switching on has to undo */
+  wasSwitchedOff: boolean;
+  /** What this container last handed down, and what that was made from */
+  published:
+    | {
+        names: string[];
+        own: ContainerRegistration;
+        containers: ContainerContextValue;
+      }
+    | undefined;
 }
 
 function CssController(this: CssController) {
@@ -164,6 +176,8 @@ function CssController(this: CssController) {
   this.pressableForContent = false;
   this.askedForPresses = false;
   this.assumedPresses = false;
+  this.wasSwitchedOff = false;
+  this.published = undefined;
 }
 
 CssController.prototype.run = function run(this: CssController) {
@@ -197,10 +211,10 @@ CssController.prototype.onAskedForPresses = function onAskedForPresses(
 };
 
 /**
- * The classes of containers that something inside needed the presses of. Finding out takes a second render, which the
- * next one with the same classes, such as the next card in a list, mostly saves by assuming the same
+ * For the classes of a container, whether something inside mostly needed its presses: above 0 if so. Finding out takes
+ * a second render, which the next one with those classes, such as the next card in a list, mostly saves by assuming it
  */
-const askedClassNames = new Set<unknown>();
+const askedByClassName = new Map<unknown, number>();
 
 interface StyleEffect extends Effect {
   _controller: CssController;
@@ -243,14 +257,15 @@ function createCommitEffect(
   return () => {
     const { ruleEffect, styleEffect, stylesObs } = state;
     // What's inside has committed by now, so whether it needs the presses is known
-    if (controller.pressableForContent) {
+    if (controller.pressableForContent && controller.committed === undefined) {
       const className = state.currentProps?.[state.configs[0]!.source];
+      const asked = askedByClassName.get(className) ?? 0;
+      // Kept within 2, so it follows a change soon, but not a single exception
       if (controller.askedForPresses) {
-        askedClassNames.add(className);
-      } else if (controller.assumedPresses) {
-        controller.assumedPresses = false;
-        askedClassNames.delete(className);
-        controller.dispatch(copyHolder);
+        askedByClassName.set(className, Math.min(asked + 1, 2));
+      } else {
+        askedByClassName.set(className, Math.max(asked - 1, -2));
+        if (controller.assumedPresses) controller.dispatch(copyHolder);
       }
     }
     if (controller.committed !== state) {
@@ -528,13 +543,16 @@ export function useNativeCss(
       controller.pressableForContent = true;
       controller.assumedPresses =
         controller.committed === undefined &&
-        askedClassNames.has(originalProps?.[configs[0]!.source]);
+        (askedByClassName.get(originalProps?.[configs[0]!.source]) ?? 0) > 0;
       const takesPresses =
         controller.askedForPresses ||
         controller.assumedPresses ||
         Boolean(state.interactions! & TAKES_PRESSES) ||
         isOwnControl(originalProps);
-      props = switchPresses(props, takesPresses);
+      controller.wasSwitchedOff ||= !takesPresses;
+      if (controller.wasSwitchedOff) {
+        props = switchPresses(props, takesPresses);
+      }
     }
   }
 
@@ -557,16 +575,12 @@ export function useNativeCss(
   if (state.containers) {
     let containers = inheritedContainers;
     if (state.containers.length > 0) {
-      // Republished every render, even when this component's own rules did not change: a descendant can ask after its props or the containers above it
-      const own = {
-        key: state.ruleEffect,
-        props: originalProps,
-        scope: inheritedContainers,
-      };
-      containers = { ...inheritedContainers };
-      for (const name of state.containers) {
-        containers[name] = own;
-      }
+      containers = publishContainers(
+        controller,
+        state.containers,
+        originalProps,
+        inheritedContainers,
+      );
     }
     props = {
       value: containers,
@@ -599,6 +613,33 @@ function switchPresses(props: Record<string, any>, on: boolean) {
   const { accessibilityState } = props;
   const disabled = accessibilityState?.disabled ?? false;
   return { ...props, accessibilityState: { ...accessibilityState, disabled } };
+}
+
+/**
+ * What a container hands down. A descendant can ask after its props or the containers above it, so it's new when those
+ * are, but not when only the container's own state changed: that would re-render everything styled inside
+ */
+function publishContainers(
+  controller: CssController,
+  names: string[],
+  props: Record<string, any> | undefined | null,
+  scope: ContainerContextValue,
+): ContainerContextValue {
+  const last = controller.published;
+  if (
+    last?.own.props === props &&
+    last?.own.scope === scope &&
+    isDeepEqual(last.names, names)
+  ) {
+    return last.containers;
+  }
+  const own = { key: controller, props, scope };
+  const containers = { ...scope };
+  for (const name of names) {
+    containers[name] = own;
+  }
+  controller.published = { names, own, containers };
+  return containers;
 }
 
 function isStringArray(value: unknown): value is string[] {
