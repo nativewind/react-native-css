@@ -12,9 +12,9 @@ import type { WarningLevel } from "./warnings";
 export type GlobalClassNamePolyfill = boolean | "no-svg";
 
 export interface WithReactNativeCSSOptions extends CompilerOptions {
-  /* Specify the path to the TypeScript environment file. Defaults types-env.d.ts */
+  /** Specify the path to the TypeScript environment file. Defaults "react-native-css-env.d.ts" */
   typescriptEnvPath?: string | undefined;
-  /* Disable generation of the types-env.d.ts file. Defaults false */
+  /** Disable generation of the TypeScript environment file. Defaults false */
   disableTypeScriptGeneration?: boolean | undefined;
   /**
    * Add className to all React Native primitives (and third-party shims such
@@ -30,7 +30,6 @@ export interface WithReactNativeCSSOptions extends CompilerOptions {
    * `Animated.createAnimatedComponent(View)` or `styled(Animated.View)`.
    */
   globalClassNamePolyfill?: GlobalClassNamePolyfill | undefined;
-  hexColors?: boolean | undefined;
   /** How native builds print the compiler's warnings. Defaults "summary" */
   warnings?: WarningLevel | undefined;
 }
