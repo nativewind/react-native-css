@@ -92,6 +92,16 @@ Import Tailwind's utilities outside a cascade layer. React Native Web's own styl
 
 More documentation coming soon.
 
+### TypeScript
+
+If TypeScript reports `TS2882: Cannot find module or type declarations for side-effect import` on your CSS import (for example `import "./global.css";`), declare CSS files as modules. Create a `css.d.ts` file in your project root:
+
+```ts
+declare module "*.css";
+```
+
+The file must not contain a top-level `import` or `export`, otherwise the declaration does not take effect. Alternatively, turn off the check with `"noUncheckedSideEffectImports": false` in your `tsconfig.json`.
+
 ## Usage
 
 You can use the library by importing the React Native components directly from `react-native-css/components`:
