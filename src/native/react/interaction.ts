@@ -11,6 +11,7 @@ import {
   containerLayoutFamily,
   focusFamily,
   hoverFamily,
+  pressedElements,
   weakFamily,
   type Effect,
 } from "../reactivity";
@@ -20,9 +21,8 @@ const mainCache = new WeakMap<
   Map<InteractionType, WeakMap<Function, (event: any) => void>>
 >();
 
-/** What makes a container `:active`: its own press, or the touches that went down inside it */
+/** The touches that went down inside a container. They make it `:active`, as its own press does */
 interface Activity {
-  pressed: boolean;
   touches: Map<NativeTouchEvent["identifier"], FollowedTouch>;
   /** When it last became `:active` */
   since: number;
@@ -50,7 +50,7 @@ const MAX_DRIFT = 10;
 const MIN_DURATION = 130;
 
 const activities = weakFamily((): Activity => {
-  return { pressed: false, touches: new Map(), since: 0 };
+  return { touches: new Map(), since: 0 };
 });
 
 /**
@@ -142,7 +142,7 @@ function updateActivity(weakKey: WeakKey, minimum: number) {
     activity.watching = undefined;
   }
 
-  if (activity.pressed || activity.touches.size > 0) {
+  if (pressedElements.has(weakKey) || activity.touches.size > 0) {
     isActive.set(true);
     return;
   }
@@ -228,13 +228,13 @@ export function getInteractionHandler(
         case "onPressIn":
         case "onPressOut": {
           const pressed = type === "onPressIn";
+          if (pressed) pressedElements.add(weakKey);
+          else pressedElements.delete(weakKey);
           // Creating these would make the element answer for a state no rule asks it about
           if (activeFamily.has(weakKey)) activeFamily(weakKey).set(pressed);
           if (containerActiveFamily.has(weakKey)) {
-            const activity = activities(weakKey);
-            activity.pressed = pressed;
             // A press outlasts the touch it came from, whose end may have been missed
-            if (!pressed) activity.touches.clear();
+            if (!pressed) activities(weakKey).touches.clear();
             updateActivity(weakKey, 0);
           }
           break;

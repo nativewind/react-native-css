@@ -1,4 +1,4 @@
-import { Activity, type ElementType } from "react";
+import { Activity, useEffect, useState, type ElementType } from "react";
 
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Pressable } from "react-native-css/components/Pressable";
@@ -673,4 +673,136 @@ test("a group stays the same View whether it is pressed or not", () => {
 
   expect(host().props.onStartShouldSetResponder).toBeUndefined();
   expect(screen.getByTestId(childID)).toHaveStyle(RED);
+});
+
+/** A press as React Native's own press handling hears about it, which also decides when it reports the end */
+function press(name: "responderGrant" | "responderRelease") {
+  fireEvent(screen.getByTestId(containerID), name, {
+    persist: () => undefined,
+    currentTarget: { measure: () => undefined },
+    nativeEvent: { timestamp: Date.now(), pageX: 0, pageY: 0 },
+  });
+}
+
+function wait(duration: number) {
+  act(() => {
+    jest.advanceTimersByTime(duration);
+  });
+}
+
+function Mounted({ onMount }: { onMount: () => void }) {
+  useEffect(onMount, [onMount]);
+  return null;
+}
+
+test("a group whose onPress removes itself lets go after a quick tap, and isn't remounted", () => {
+  registerCSS(groupActive);
+  const onMount = jest.fn();
+  function Card() {
+    const [isOpen, setOpen] = useState(false);
+    const props = isOpen
+      ? {}
+      : {
+          onPress: () => {
+            setOpen(true);
+          },
+        };
+    return (
+      <View testID={containerID} className="group/item" {...props}>
+        {child}
+        <Mounted onMount={onMount} />
+      </View>
+    );
+  }
+  render(<Card />);
+
+  press("responderGrant");
+  wait(20);
+  press("responderRelease");
+  expect(screen.getByTestId(childID)).toHaveStyle(RED);
+
+  wait(110);
+  expect(screen.getByTestId(childID)).not.toHaveStyle(RED);
+  expect(onMount).toHaveBeenCalledTimes(1);
+
+  press("responderGrant");
+  expect(screen.getByTestId(childID)).toHaveStyle(RED);
+});
+
+test("a group whose onPress is removed while it's held stays :active until the finger lifts", () => {
+  registerCSS(groupActive);
+  const group = (props = {}) => (
+    <View testID={containerID} className="group/item" {...props}>
+      {child}
+    </View>
+  );
+  render(group({ onPress: () => undefined }));
+
+  press("responderGrant");
+  wait(200);
+  screen.rerender(group());
+  wait(200);
+  expect(screen.getByTestId(childID)).toHaveStyle(RED);
+
+  press("responderRelease");
+  expect(screen.getByTestId(childID)).not.toHaveStyle(RED);
+});
+
+test("a pressed element that becomes a group is :active", () => {
+  registerCSS(`${groupActive} .own:active { opacity: 0.5; }`);
+  const group = (className: string) => (
+    <View testID={containerID} className={className}>
+      {child}
+    </View>
+  );
+  render(group("will-change-container own"));
+
+  press("responderGrant");
+  screen.rerender(group("will-change-container own group/item"));
+  expect(screen.getByTestId(containerID)).toHaveStyle({ opacity: 0.5 });
+  expect(screen.getByTestId(childID)).toHaveStyle(RED);
+
+  wait(130);
+  press("responderRelease");
+  expect(screen.getByTestId(containerID)).not.toHaveStyle({ opacity: 0.5 });
+  expect(screen.getByTestId(childID)).not.toHaveStyle(RED);
+});
+
+test("a pressed group that gets an active: class shows it", () => {
+  registerCSS(`${groupActive} .own:active { opacity: 0.5; }`);
+  const group = (className: string) => (
+    <Pressable testID={containerID} className={className}>
+      {child}
+    </Pressable>
+  );
+  render(group("group/item"));
+
+  press("responderGrant");
+  screen.rerender(group("group/item own"));
+  expect(screen.getByTestId(containerID)).toHaveStyle({ opacity: 0.5 });
+
+  wait(130);
+  press("responderRelease");
+  expect(screen.getByTestId(containerID)).not.toHaveStyle({ opacity: 0.5 });
+  expect(screen.getByTestId(childID)).not.toHaveStyle(RED);
+});
+
+test("disabling a group for a while doesn't remount it", () => {
+  registerCSS(groupActive);
+  const onMount = jest.fn();
+  const group = (props = {}) => (
+    <View testID={containerID} className="group/item" {...props}>
+      {child}
+      <Mounted onMount={onMount} />
+    </View>
+  );
+  render(group());
+
+  screen.rerender(group({ disabled: true }));
+  screen.rerender(group());
+
+  expect(onMount).toHaveBeenCalledTimes(1);
+  expect(
+    screen.getByTestId(containerID).props.onStartShouldSetResponder,
+  ).toBeUndefined();
 });

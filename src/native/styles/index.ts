@@ -243,17 +243,25 @@ const touchEndHandlers = [
   "onTouchCancelCapture",
 ] as const;
 
+/** Once pressable a container stays so. Without its Pressable, it would miss the end of a press and remount what's inside */
+const pressHandlers = new WeakSet<WeakKey>();
+
 /** Whether an element's props say it's there to be pressed. A container then is `:active` when it is, and not when a button inside it is */
-function handlesPresses(props: Record<string, any> | undefined | null) {
-  return (
-    props &&
-    (props.onPress ||
-      props.onPressIn ||
-      props.onPressOut ||
-      props.onPressMove ||
-      props.onLongPress ||
-      props.disabled)
-  );
+function handlesPresses(
+  weakKey: WeakKey,
+  props: Record<string, any> | undefined | null,
+) {
+  if (
+    props?.onPress ||
+    props?.onPressIn ||
+    props?.onPressOut ||
+    props?.onPressMove ||
+    props?.onLongPress
+  ) {
+    pressHandlers.add(weakKey);
+    return true;
+  }
+  return pressHandlers.has(weakKey);
 }
 
 function applyInteractions(
@@ -284,14 +292,14 @@ function applyInteractions(
     if (
       isPressable ||
       interactions & INTERACTION_ACTIVE ||
-      handlesPresses(inline)
+      handlesPresses(weakKey, inline)
     ) {
       result.onPress = getInteractionHandler(
         weakKey,
         "onPress",
         inline?.onPress,
       );
-    } else {
+    } else if (!inline?.disabled) {
       // Unlike a press, a touch reaches every ancestor, and none of them has to claim it
       result.onTouchStart = getInteractionHandler(
         weakKey,

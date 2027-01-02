@@ -478,6 +478,21 @@ test("a View whose onPress left before an :active rule arrives warns", () => {
   });
 });
 
+test("an :active rule that reaches a group after its onPress did says nothing", () => {
+  registerCSS(`.group:active .child { margin: 1px; }`);
+
+  expect(
+    renderChanges(
+      components.View({ className: "group" }),
+      components.View({ className: "group", onPress }),
+      components.View({ className: "group press", onPress }),
+    ),
+  ).toEqual([
+    { logs: [], remounts: 1 },
+    { logs: [], remounts: 0 },
+  ]);
+});
+
 test("a rule change that is replaced before it shows says nothing", () => {
   const element = (className: string) => components.View({ className });
   render(element("plain"));
