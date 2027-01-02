@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Platform, Pressable, Text, TextInput } from "react-native";
 
 import {
@@ -75,27 +76,7 @@ test("a container leaves an enclosing Pressable's press alone", async () => {
   expect(onPress).toHaveBeenCalledTimes(1);
 });
 
-test("a group a rule asks about :active still answers it through a press", () => {
-  registerCSS(`
-    .group\\/item .other { color: blue; }
-    .group\\/item:active .child { color: red; }
-  `);
-
-  render(
-    <View testID="group" className="group/item">
-      <View testID="child" className="child" />
-    </View>,
-  );
-
-  const group = screen.getByTestId("group");
-  expect(group.props.onStartShouldSetResponder).toBeInstanceOf(Function);
-
-  fireEvent(group, "pressIn");
-
-  expect(screen.getByTestId("child")).toHaveStyle(RED);
-});
-
-test("asking one group about :active leaves a differently named group alone", () => {
+test("only a group some rule asks about :active watches the touches inside it", () => {
   registerCSS(`
     .group\\/a:active .child { color: red; }
     .group\\/b[data-state="on"] .child { color: red; }
@@ -112,12 +93,8 @@ test("asking one group about :active leaves a differently named group alone", ()
     </>,
   );
 
-  expect(
-    screen.getByTestId("a").props.onStartShouldSetResponder,
-  ).toBeInstanceOf(Function);
-  expect(
-    screen.getByTestId("b").props.onStartShouldSetResponder,
-  ).toBeUndefined();
+  expect(screen.getByTestId("a").props.onTouchStart).toBeInstanceOf(Function);
+  expect(screen.getByTestId("b").props.onTouchStart).toBeUndefined();
 });
 
 test("a query without a container name asks every container about :active", () => {
@@ -132,12 +109,21 @@ test("a query without a container name asks every container about :active", () =
     </View>,
   );
 
-  fireEvent(screen.getByTestId("group"), "pressIn");
+  fireEvent(screen.getByTestId("group"), "touchStart", {
+    nativeEvent: {
+      touches: [{ identifier: 1 }],
+      changedTouches: [{ identifier: 1 }],
+    },
+  });
 
   expect(screen.getByTestId("child")).toHaveStyle(RED);
 });
 
 test.each([
+  ["active", "ios", false, false],
+  ["active", "android", false, false],
+  ["active", "ios", true, true],
+  ["active", "macos", false, true],
   ["focus", "ios", false, false],
   ["focus", "ios", true, true],
   ["focus", "macos", false, true],
@@ -160,7 +146,7 @@ test.each([
   },
 );
 
-test("a rule for another platform doesn't make a group pressable", () => {
+test("a rule for another platform doesn't ask a group", () => {
   jest.replaceProperty(Platform, "OS", "android");
   registerCSS(`
     @media ios { .group\\/a:active .child { color: red; } }
@@ -174,12 +160,8 @@ test("a rule for another platform doesn't make a group pressable", () => {
     </>,
   );
 
-  expect(
-    screen.getByTestId("a").props.onStartShouldSetResponder,
-  ).toBeUndefined();
-  expect(
-    screen.getByTestId("b").props.onStartShouldSetResponder,
-  ).toBeInstanceOf(Function);
+  expect(screen.getByTestId("a").props.onTouchStart).toBeUndefined();
+  expect(screen.getByTestId("b").props.onTouchStart).toBeInstanceOf(Function);
 });
 
 test("a group that stays a View answers :focus from what's inside it", () => {
@@ -213,13 +195,17 @@ test.each([
   ["its name", `.group\\/item:active .child { color: red; }`],
   ["every container", `:where(*:active) .child { color: red; }`],
 ])("a mounted group answers :active once CSS that asks %s loads", (_, css) => {
-  // Adding the handlers re-mounts the group, which is logged
-  jest.spyOn(console, "log").mockImplementation(() => undefined);
+  const onMount = jest.fn();
+  function Mounted() {
+    useEffect(onMount, []);
+    return null;
+  }
   registerCSS(`.group\\/item[data-state="on"] .other { color: blue; }`);
 
   render(
     <View testID="group" className="group/item">
       <View testID="child" className="child" />
+      <Mounted />
     </View>,
   );
 
@@ -227,7 +213,13 @@ test.each([
   act(() => {
     registerCSS(css);
   });
-  fireEvent(screen.getByTestId("group"), "pressIn");
+  fireEvent(screen.getByTestId("group"), "touchStart", {
+    nativeEvent: {
+      touches: [{ identifier: 1 }],
+      changedTouches: [{ identifier: 1 }],
+    },
+  });
 
   expect(screen.getByTestId("child")).toHaveStyle(RED);
+  expect(onMount).toHaveBeenCalledTimes(1);
 });

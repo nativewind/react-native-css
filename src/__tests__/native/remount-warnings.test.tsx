@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Platform,
   Animated as RNAnimated,
   Text as RNText,
   View as RNView,
@@ -169,7 +170,8 @@ describe.each(Object.keys(components) as ComponentName[])("%s", (name) => {
   });
 });
 
-test("names both classes for a group that has to be a Pressable", () => {
+test("names both classes for a group that has to be a Pressable, as on a TV", () => {
+  const isTV = jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
   registerCSS(`.group:active .child { margin: 1px; }`);
   const both = "will-change-container will-change-pressable";
 
@@ -191,6 +193,7 @@ test("names both classes for a group that has to be a Pressable", () => {
       components.View({ className: `${both} group` }),
     ),
   ).toEqual([{ logs: [], remounts: 0 }]);
+  isTV.mockRestore();
 });
 
 // The class names of each className prop, and the ones the warning names
@@ -473,6 +476,21 @@ test("a View whose onPress left before an :active rule arrives warns", () => {
     logs: [remountWarning.pressable("className 'press'")],
     remounts: 1,
   });
+});
+
+test("an :active rule that reaches a group after its onPress did says nothing", () => {
+  registerCSS(`.group:active .child { margin: 1px; }`);
+
+  expect(
+    renderChanges(
+      components.View({ className: "group" }),
+      components.View({ className: "group", onPress }),
+      components.View({ className: "group press", onPress }),
+    ),
+  ).toEqual([
+    { logs: [], remounts: 1 },
+    { logs: [], remounts: 0 },
+  ]);
 });
 
 test("a rule change that is replaced before it shows says nothing", () => {

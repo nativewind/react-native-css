@@ -40,7 +40,7 @@ interface StyleCollectionType {
   inject: (options: ReactNativeCssStyleSheet) => void;
   /** Incremented whenever any stylesheet class entry is updated or cleared */
   version: number;
-  /** Whether some rule asks a container of this name for a state only a Pressable reports. Observable, as CSS can load after it mounts */
+  /** Whether some rule asks a container of this name for a state a View doesn't report by itself. Observable, as CSS can load after it mounts */
   pressableContainers: ReturnType<typeof family<string, Observable<boolean>>>;
 }
 

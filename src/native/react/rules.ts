@@ -1,4 +1,6 @@
 /* eslint-disable */
+import { Platform } from "react-native";
+
 import type {
   InlineVariable,
   StyleDescriptor,
@@ -27,7 +29,7 @@ import {
 } from "../conditions/guards";
 import { getDeepPath } from "../objects";
 import {
-  activeFamily,
+  containerActiveFamily,
   containerLayoutFamily,
   EMPTY_READS,
   focusFamily,
@@ -53,6 +55,7 @@ import {
   MAX_PLAN_CACHE,
 } from "./static-plan";
 import {
+  ANSWERS_ACTIVE,
   INTERACTION_ACTIVE,
   INTERACTION_FOCUS,
   INTERACTION_HOVER,
@@ -225,6 +228,9 @@ export function updateRules(
   let providesDirection = state.interactions
     ? state.interactions & PROVIDES_DIRECTION
     : 0;
+  let answersActive = state.interactions
+    ? state.interactions & ANSWERS_ACTIVE
+    : 0;
   let variables: VariableContextValue | undefined = providesDirection
     ? inheritedVariables
     : undefined;
@@ -239,6 +245,8 @@ export function updateRules(
   let animated = false;
   let pressable = false;
   let checkedInteractions = false;
+  /** Whether a rule needs the element to report its press */
+  let reportsPress = false;
 
   for (const config of configs) {
     const source = currentProps?.[config.source];
@@ -323,20 +331,24 @@ export function updateRules(
 
       if (rule.c) {
         containers ??= [];
-        // Once pressable it stays so, and has nothing left to ask
-        if (!activeFamily.has(weakKey) && needsPressable(rule.c, getRead())) {
-          activeFamily(weakKey);
+        // Once it answers it keeps doing so, and has nothing left to ask
+        if (!answersActive && isAsked(rule.c, getRead())) {
+          answersActive = ANSWERS_ACTIVE;
+          containerActiveFamily(weakKey);
+          if (!answersFromTouches()) reportsPress = true;
         }
         checkedInteractions = true;
       }
 
       if (rule.p) {
         checkedInteractions = true;
-        // will-change-pressable sets nothing. Add its handlers without observing them, so a hover: or active: added later knows the current state
-        if (rule.p.a && !rule.d && !rule.v && !rule.c) {
-          hoverFamily(weakKey);
-          activeFamily(weakKey);
-          continue;
+        if (rule.p.a) {
+          reportsPress = true;
+          // will-change-pressable sets nothing. Add its handlers without observing them, so a hover: or active: added later knows the current state
+          if (!rule.d && !rule.v && !rule.c) {
+            hoverFamily(weakKey);
+            continue;
+          }
         }
       }
 
@@ -461,14 +473,14 @@ export function updateRules(
     };
   }
 
-  let interactions = (state.interactions ?? 0) | providesDirection;
+  let interactions =
+    (state.interactions ?? 0) | providesDirection | answersActive;
   if (checkedInteractions) {
     if (!(interactions & INTERACTION_HOVER) && hoverFamily.has(weakKey)) {
       interactions |= INTERACTION_HOVER;
     }
-    if (!(interactions & INTERACTION_ACTIVE) && activeFamily.has(weakKey)) {
-      interactions |= INTERACTION_ACTIVE;
-    }
+    // Not whether `activeFamily` has it, as a render that React discarded may have added it there
+    if (reportsPress) interactions |= INTERACTION_ACTIVE;
     if (!(interactions & INTERACTION_FOCUS) && focusFamily.has(weakKey)) {
       interactions |= INTERACTION_FOCUS;
     }
@@ -621,17 +633,24 @@ export function updateRules(
 }
 
 /**
- * Press handlers make a container a Pressable, so it only gets them if some rule asks it for a state
- * a View doesn't report, such as `:active`. A nameless query resolves to the nearest container of any
- * kind, so it asks every container.
+ * Whether some rule asks a container with one of these names for a state a View doesn't report, such as `:active`.
+ * A nameless query resolves to the nearest container of any kind, so it asks every container.
  */
-function needsPressable(names: string[], get: Getter) {
+function isAsked(names: string[], get: Getter) {
   const asked = StyleCollection.pressableContainers;
   if (get(asked(DEFAULT_CONTAINER_NAME))) return true;
   for (const name of names) {
     if (name !== DEFAULT_CONTAINER_NAME && get(asked(name))) return true;
   }
   return false;
+}
+
+/**
+ * A phone reports every touch to the views around it, so a container can answer `:active` without being a Pressable,
+ * which would take the touch. A TV's remote only presses a Pressable, and only that reports hover and focus on a desktop.
+ */
+function answersFromTouches() {
+  return (Platform.OS === "ios" || Platform.OS === "android") && !Platform.isTV;
 }
 
 /**

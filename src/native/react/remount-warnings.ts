@@ -97,7 +97,13 @@ function warnOnRemount(previous: Rendered, next: Rendered) {
     ) {
       warnStateChange(source, "an animation", "will-change-animation");
     } else if (pressableChanged) {
-      if (remounted || (next.onPress && remountedBy.has(next.onPress))) {
+      if (
+        remounted ||
+        // One it already had re-mounted nothing now
+        (next.onPress &&
+          next.onPress !== previous.onPress &&
+          remountedBy.has(next.onPress))
+      ) {
         warnStateChange(source, "a pressable state", "will-change-pressable");
       }
     } else if (remounted && next.onPress) {

@@ -720,11 +720,20 @@ function createReactivityState() {
     return observable<LayoutRectangle | undefined>(undefined);
   });
 
+  // A class that arrives during a press may be the first to ask about it
+  const pressedElements = new WeakSet<WeakKey>();
+  const isPressed = (key: WeakKey) =>
+    observable<boolean>(pressedElements.has(key));
+
   return {
     observableBatch,
 
     hoverFamily: weakFamily(() => observable(false)),
-    activeFamily: weakFamily(() => observable<boolean>(false)),
+    /** Elements that report a press and haven't reported its end */
+    pressedElements,
+    activeFamily: weakFamily(isPressed),
+    /** A container's `:active` as its queries read it, apart from `activeFamily`, whose presence makes an element pressable */
+    containerActiveFamily: weakFamily(isPressed),
     focusFamily: weakFamily(() => observable<boolean>(false)),
 
     dimensions,
@@ -759,7 +768,9 @@ globalThis.__react_native_css_reactivity ??= createReactivityState();
 export const {
   observableBatch,
   hoverFamily,
+  pressedElements,
   activeFamily,
+  containerActiveFamily,
   focusFamily,
   dimensions,
   vw,
