@@ -243,25 +243,25 @@ const touchEndHandlers = [
   "onTouchCancelCapture",
 ] as const;
 
-/** Once pressable a container stays so. Without its Pressable, it would miss the end of a press and remount what's inside */
-const pressHandlers = new WeakSet<WeakKey>();
+/**
+ * Containers that React has shown handling presses, which stay pressable. Without its Pressable, one would miss the end
+ * of a press and remount what's inside. Only a commit may add to it, as React can discard a render
+ */
+export const pressHandlers = new WeakSet<WeakKey>();
 
 /** Whether an element's props say it's there to be pressed. A container then is `:active` when it is, and not when a button inside it is */
 function handlesPresses(
   weakKey: WeakKey,
   props: Record<string, any> | undefined | null,
 ) {
-  if (
+  return (
     props?.onPress ||
     props?.onPressIn ||
     props?.onPressOut ||
     props?.onPressMove ||
-    props?.onLongPress
-  ) {
-    pressHandlers.add(weakKey);
-    return true;
-  }
-  return pressHandlers.has(weakKey);
+    props?.onLongPress ||
+    pressHandlers.has(weakKey)
+  );
 }
 
 function applyInteractions(

@@ -35,6 +35,7 @@ import { animatedComponentFamily } from "../reanimated";
 import {
   getSingleConfigStyledProps,
   getStyledProps,
+  pressHandlers,
   stylesFamily,
 } from "../styles";
 import { useRemountWarning } from "./remount-warnings";
@@ -60,7 +61,8 @@ export const ANSWERS_ACTIVE = 32;
 const defaultConfigs: Config[] = [
   { source: "className", target: "style", keepsProvider: false },
 ];
-const UNSTYLED_DEPS: readonly unknown[] = [null];
+// As long as `commitDeps`, as an element can get its first class later
+const UNSTYLED_DEPS: readonly unknown[] = [null, false];
 
 function noopLayoutEffect() {}
 
@@ -133,8 +135,10 @@ interface CssController extends ControllerHolder, Effect {
   rendered: ComponentState | undefined;
   /** The stylesObs.version that render read, and the effect and deps made for it */
   renderedVersion: number | undefined;
+  /** Whether that render made a container handle presses */
+  renderedPresses: boolean;
   commitEffect: (() => (() => void) | void) | undefined;
-  commitDeps: [ComponentState] | undefined;
+  commitDeps: [ComponentState, boolean] | undefined;
 }
 
 function CssController(this: CssController) {
@@ -148,6 +152,7 @@ function CssController(this: CssController) {
   this.latest = undefined;
   this.rendered = undefined;
   this.renderedVersion = undefined;
+  this.renderedPresses = false;
   this.commitEffect = undefined;
   this.commitDeps = undefined;
 }
@@ -203,9 +208,11 @@ function createCommitEffect(
   controller: CssController,
   state: ComponentState,
   readVersion: number | undefined,
+  handlesPresses: boolean,
 ) {
   return () => {
     const { ruleEffect, styleEffect, stylesObs } = state;
+    if (handlesPresses) pressHandlers.add(ruleEffect);
     if (controller.committed !== state) {
       controller.committed = state;
       controller.commits++;
@@ -457,9 +464,16 @@ export function useNativeCss(
   );
 
   const readVersion = state.stylesObs?.version;
-  if (controller.rendered !== state) {
+  const handlesPresses = Boolean(
+    state.interactions && state.interactions & ANSWERS_ACTIVE && props?.onPress,
+  );
+  if (
+    controller.rendered !== state ||
+    controller.renderedPresses !== handlesPresses
+  ) {
     controller.rendered = state;
-    controller.commitDeps = [state];
+    controller.renderedPresses = handlesPresses;
+    controller.commitDeps = [state, handlesPresses];
     controller.commitEffect = undefined;
   }
   if (
@@ -471,6 +485,7 @@ export function useNativeCss(
       controller,
       state,
       readVersion,
+      handlesPresses,
     );
   }
   useLayoutEffect(controller.commitEffect, controller.commitDeps);

@@ -29,7 +29,6 @@ import {
 } from "../conditions/guards";
 import { getDeepPath } from "../objects";
 import {
-  activeFamily,
   containerActiveFamily,
   containerLayoutFamily,
   EMPTY_READS,
@@ -246,6 +245,8 @@ export function updateRules(
   let animated = false;
   let pressable = false;
   let checkedInteractions = false;
+  /** Whether a rule needs the element to report its press */
+  let reportsPress = false;
 
   for (const config of configs) {
     const source = currentProps?.[config.source];
@@ -334,18 +335,20 @@ export function updateRules(
         if (!answersActive && isAsked(rule.c, getRead())) {
           answersActive = ANSWERS_ACTIVE;
           containerActiveFamily(weakKey);
-          if (!answersFromTouches()) activeFamily(weakKey);
+          if (!answersFromTouches()) reportsPress = true;
         }
         checkedInteractions = true;
       }
 
       if (rule.p) {
         checkedInteractions = true;
-        // will-change-pressable sets nothing. Add its handlers without observing them, so a hover: or active: added later knows the current state
-        if (rule.p.a && !rule.d && !rule.v && !rule.c) {
-          hoverFamily(weakKey);
-          activeFamily(weakKey);
-          continue;
+        if (rule.p.a) {
+          reportsPress = true;
+          // will-change-pressable sets nothing. Add its handlers without observing them, so a hover: or active: added later knows the current state
+          if (!rule.d && !rule.v && !rule.c) {
+            hoverFamily(weakKey);
+            continue;
+          }
         }
       }
 
@@ -476,9 +479,8 @@ export function updateRules(
     if (!(interactions & INTERACTION_HOVER) && hoverFamily.has(weakKey)) {
       interactions |= INTERACTION_HOVER;
     }
-    if (!(interactions & INTERACTION_ACTIVE) && activeFamily.has(weakKey)) {
-      interactions |= INTERACTION_ACTIVE;
-    }
+    // Not whether `activeFamily` has it, as a render that React discarded may have added it there
+    if (reportsPress) interactions |= INTERACTION_ACTIVE;
     if (!(interactions & INTERACTION_FOCUS) && focusFamily.has(weakKey)) {
       interactions |= INTERACTION_FOCUS;
     }

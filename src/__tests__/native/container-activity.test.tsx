@@ -1,4 +1,12 @@
-import { Activity, useEffect, useState, type ElementType } from "react";
+import {
+  Activity,
+  startTransition,
+  Suspense,
+  use,
+  useEffect,
+  useState,
+  type ElementType,
+} from "react";
 
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Pressable } from "react-native-css/components/Pressable";
@@ -806,3 +814,48 @@ test("disabling a group for a while doesn't remount it", () => {
     screen.getByTestId(containerID).props.onStartShouldSetResponder,
   ).toBeUndefined();
 });
+
+const neverResolves = new Promise<never>(() => undefined);
+
+function NeverResolves() {
+  return use(neverResolves);
+}
+
+test.each<[string, object]>([
+  ["onPress", { onPress: () => undefined }],
+  ["an active: class", { className: "group/item own" }],
+  ["will-change-pressable", { className: "group/item will-change-pressable" }],
+])(
+  "a render with %s that React discards doesn't make a group pressable",
+  async (_, discarded) => {
+    registerCSS(`
+      ${groupActive}
+      .own:active { opacity: 0.5; }
+      .other { margin: 1px; }
+    `);
+    const onMount = jest.fn();
+    const group = (props: object, suspended = false) => (
+      <Suspense fallback={null}>
+        <View testID={containerID} className="group/item" {...props}>
+          {child}
+          <Mounted onMount={onMount} />
+        </View>
+        {suspended ? <NeverResolves /> : null}
+      </Suspense>
+    );
+    render(group({}));
+
+    await act(() => {
+      startTransition(() => {
+        screen.rerender(group(discarded, true));
+      });
+      return Promise.resolve();
+    });
+    screen.rerender(group({ className: "group/item other" }));
+
+    const host = screen.getByTestId(containerID);
+    expect(host).toHaveStyle({ margin: 1 });
+    expect(host.props.onStartShouldSetResponder).toBeUndefined();
+    expect(onMount).toHaveBeenCalledTimes(1);
+  },
+);
